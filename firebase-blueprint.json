@@ -1,0 +1,281 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public creator profile visible across Talent Unbound without exposing private PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the creator" },
+        "displayName": { "type": "string", "description": "Creator display name" },
+        "handle": { "type": "string", "description": "Unique creator @handle" },
+        "bio": { "type": "string", "description": "Creator biography" },
+        "avatarUrl": { "type": "string", "description": "Profile avatar URI or URL" },
+        "category": { "type": "string", "description": "Creator niche category" },
+        "visibility": { "type": "string", "enum": ["public"], "description": "Public profile visibility marker" },
+        "followersCount": { "type": "integer", "description": "Total followers count" },
+        "followingCount": { "type": "integer", "description": "Total following count" },
+        "totalLikes": { "type": "integer", "description": "Total likes across posts" },
+        "totalViews": { "type": "integer", "description": "Total views across posts and live streams" },
+        "verified": { "type": "boolean", "description": "Admin verified creator badge" },
+        "monetized": { "type": "boolean", "description": "Global monetization enabled status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "displayName", "handle", "visibility", "followersCount", "followingCount", "totalLikes", "totalViews", "verified", "monetized", "createdAt", "updatedAt"]
+    },
+    "PrivateAccount": {
+      "title": "PrivateAccount",
+      "description": "Owner-only PII, 2FA security hash, wallet balance, ad credit, card metadata, and blocked user list.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "twoFactorEnabled": { "type": "boolean" },
+        "twoFactorPinHash": { "type": "string" },
+        "walletBalanceUsd": { "type": "number" },
+        "adCreditUsd": { "type": "number" },
+        "totalEarningsUsd": { "type": "number" },
+        "cardLast4": { "type": "string" },
+        "cardBrand": { "type": "string" },
+        "payoutMethod": { "type": "string" },
+        "smsAlertsEnabled": { "type": "boolean" },
+        "emailAlertsEnabled": { "type": "boolean" },
+        "preferredLanguage": { "type": "string" },
+        "blockedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "twoFactorEnabled", "walletBalanceUsd", "adCreditUsd", "totalEarningsUsd", "smsAlertsEnabled", "emailAlertsEnabled", "preferredLanguage", "blockedUids", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Real-time activity notification for likes, comments, gifts, ads, and payouts.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "type": { "type": "string", "enum": ["LIKE", "COMMENT", "FOLLOW", "GIFT", "AD", "PAYOUT", "SYSTEM"] },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "targetId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "senderId", "senderName", "type", "title", "body", "read", "createdAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable financial ledger record for deposits, ad spend, gifts, and creator payouts.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["DEPOSIT", "AD_SPEND", "GIFT_SENT", "GIFT_EARNED", "AD_REVENUE", "PAYOUT"] },
+        "amountUsd": { "type": "number" },
+        "description": { "type": "string" },
+        "referenceLast4": { "type": "string" },
+        "status": { "type": "string", "enum": ["COMPLETED", "PENDING"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "amountUsd", "description", "status", "createdAt"]
+    },
+    "SocialPost": {
+      "title": "SocialPost",
+      "description": "Creator post supporting photos, videos, reels, monetization ads, and engagement counters.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorHandle": { "type": "string" },
+        "authorAvatar": { "type": "string" },
+        "caption": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["PHOTO", "VIDEO", "TEXT"] },
+        "mediaUrl": { "type": "string" },
+        "localDrawableKey": { "type": "string" },
+        "category": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "viewsCount": { "type": "integer" },
+        "sharesCount": { "type": "integer" },
+        "boosted": { "type": "boolean" },
+        "sponsored": { "type": "boolean" },
+        "monetizedAd": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorHandle", "caption", "mediaType", "category", "visibility", "likesCount", "commentsCount", "viewsCount", "sharesCount", "boosted", "sponsored", "monetizedAd", "createdAt", "updatedAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment on a social post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "postVisibility": { "type": "string", "enum": ["public"] },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "postVisibility", "authorId", "authorName", "text", "createdAt"]
+    },
+    "LiveStream": {
+      "title": "LiveStream",
+      "description": "TikTok-style live video broadcast room with real-time viewer and gift counters.",
+      "type": "object",
+      "properties": {
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "hostHandle": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string", "enum": ["LIVE", "ENDED"] },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "localDrawableKey": { "type": "string" },
+        "viewerCount": { "type": "integer" },
+        "giftsTotalUsd": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hostId", "hostName", "hostHandle", "title", "category", "status", "visibility", "viewerCount", "giftsTotalUsd", "createdAt", "updatedAt"]
+    },
+    "LiveMessage": {
+      "title": "LiveMessage",
+      "description": "Live chat message or virtual gift event inside a live stream room.",
+      "type": "object",
+      "properties": {
+        "streamId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "gift": { "type": "boolean" },
+        "giftName": { "type": "string" },
+        "giftAmountUsd": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["streamId", "visibility", "senderId", "senderName", "text", "gift", "giftAmountUsd", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Two-party private messenger conversation metadata.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array" },
+        "participantAId": { "type": "string" },
+        "participantAName": { "type": "string" },
+        "participantBId": { "type": "string" },
+        "participantBName": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "lastSenderId": { "type": "string" },
+        "encrypted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUids", "participantAId", "participantAName", "participantBId", "participantBName", "lastMessage", "lastSenderId", "encrypted", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Encrypted private message inside a conversation with denormalized memberUids.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "sharedPostId": { "type": "string" },
+        "sharedPostTitle": { "type": "string" },
+        "encrypted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "memberUids", "senderId", "senderName", "text", "encrypted", "createdAt"]
+    },
+    "AdCampaign": {
+      "title": "AdCampaign",
+      "description": "Creator ad boost campaign with daily budget, global targeting, and performance counters.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "postId": { "type": "string" },
+        "title": { "type": "string" },
+        "targetRegion": { "type": "string" },
+        "mediaFormat": { "type": "string", "enum": ["VIDEO", "PHOTO", "BOTH"] },
+        "dailyBudgetUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAUSED", "COMPLETED"] },
+        "impressions": { "type": "integer" },
+        "clicks": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "targetRegion", "mediaFormat", "dailyBudgetUsd", "status", "impressions", "clicks", "createdAt", "updatedAt"]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "Safety and content moderation report reviewed by platform admins.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["POST", "USER", "LIVE"] },
+        "targetId": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "REVIEWED", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/public_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public creator profiles and engagement stats."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateAccount" },
+      "description": "Private PII, wallet, card metadata, 2FA settings, and blocked user IDs."
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Per-user real-time notifications."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Immutable per-user wallet and monetization transaction ledger."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/SocialPost" },
+      "description": "Public creator posts, reels, and sponsored content."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Comments under a social post."
+    },
+    "/live_streams/{streamId}": {
+      "schema": { "$ref": "#/entities/LiveStream" },
+      "description": "Active and ended creator live streams."
+    },
+    "/live_streams/{streamId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/LiveMessage" },
+      "description": "Real-time live chat and virtual gift events."
+    },
+    "/conversations/{convId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private direct message conversations between two users."
+    },
+    "/conversations/{convId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Private messages inside a conversation."
+    },
+    "/ad_campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/AdCampaign" },
+      "description": "Creator ad boost campaigns."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "User and content moderation reports."
+    }
+  }
+}

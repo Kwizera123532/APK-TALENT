@@ -1,0 +1,6 @@
+{
+  "name": "Talent Unbound",
+  "description": "Global creator social platform with live streaming, virtual gifts, private messaging, ad campaigns, analytics, and creator monetization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
