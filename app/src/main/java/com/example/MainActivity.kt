@@ -116,6 +116,7 @@ import com.example.ui.theme.CyanSecondary
 import com.example.ui.theme.TalentUnboundTheme
 import com.example.util.NotificationHelper
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -139,6 +140,39 @@ fun AppRoot() {
     val prefs = remember(context) { UserPreferences(context) }
     val currentLanguage by prefs.languageFlow.collectAsStateWithLifecycle(initialValue = com.example.i18n.AppLanguage.SW)
     val darkTheme by prefs.darkThemeFlow.collectAsStateWithLifecycle(initialValue = true)
+
+    val firebaseReady = remember(context) {
+        FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+    }
+    if (!firebaseReady) {
+        TalentUnboundTheme(darkTheme = darkTheme) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Talent Unbound",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = CoralPrimary
+                    )
+                    Text(
+                        text = "Firebase config (google-services.json) is missing in this build. Add GOOGLE_SERVICES_JSON in GitHub Actions Secrets or include app/google-services.json before building the APK.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        return
+    }
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var openOnboardingWizard by remember { mutableStateOf(false) }
