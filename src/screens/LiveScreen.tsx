@@ -24,11 +24,16 @@ import {
   type SocialPost,
   type VirtualGift,
 } from '../types/talent';
+import {
+  toSafePublicCreator,
+  type SafePublicCreator,
+} from '../utils/guestAccess';
 import { formatCompactCount } from '../utils/securityUtils';
 
 interface LiveScreenProps {
   strings: AppStrings;
   currentUserId: string;
+  isGuest?: boolean;
   liveStreams: LiveStream[];
   profiles: PublicProfile[];
   posts: SocialPost[];
@@ -43,6 +48,8 @@ interface LiveScreenProps {
   onSendGift: (stream: LiveStream, gift: VirtualGift) => void;
   onViewCreatorProfile: (uid: string) => void;
   onOpenFeed: () => void;
+  onRequestGoLiveAuth?: () => void;
+  onRequestGiftAuth?: (stream: LiveStream) => void;
 }
 
 const DISCOVER_TABS = ['Explore', 'Creators', 'Videos', 'Music', 'Dance', 'Live'];
@@ -50,6 +57,7 @@ const DISCOVER_TABS = ['Explore', 'Creators', 'Videos', 'Music', 'Dance', 'Live'
 export function LiveScreen({
   strings,
   currentUserId,
+  isGuest = false,
   liveStreams,
   profiles,
   posts,
@@ -64,6 +72,8 @@ export function LiveScreen({
   onSendGift,
   onViewCreatorProfile,
   onOpenFeed,
+  onRequestGoLiveAuth,
+  onRequestGiftAuth,
 }: LiveScreenProps) {
   const [query, setQuery] = useState('');
   const [selectedTab, setSelectedTab] = useState('Explore');
@@ -73,11 +83,18 @@ export function LiveScreen({
   const [chatDraft, setChatDraft] = useState('');
   const [showGiftSheet, setShowGiftSheet] = useState(false);
 
+  const suspendedIds = new Set(
+    profiles.filter((p) => p.suspended).map((p) => p.userId),
+  );
   const activeStreams = liveStreams.filter(
-    (s) => s.status === 'LIVE' && !blockedUids.includes(s.hostId),
+    (s) =>
+      s.status === 'LIVE' &&
+      s.visibility === 'public' &&
+      !blockedUids.includes(s.hostId) &&
+      !suspendedIds.has(s.hostId),
   );
   const activeStream = activeStreamId
-    ? liveStreams.find((s) => s.id === activeStreamId) ?? null
+    ? activeStreams.find((s) => s.id === activeStreamId) ?? null
     : null;
 
   if (activeStream) {
@@ -178,7 +195,13 @@ export function LiveScreen({
             />
             <button
               type="button"
-              onClick={() => setShowGiftSheet(true)}
+              onClick={() => {
+                if (isGuest && onRequestGiftAuth) {
+                  onRequestGiftAuth(activeStream);
+                  return;
+                }
+                setShowGiftSheet(true);
+              }}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-tr from-[#ec008c] to-[#9333ea] text-white tu-glow-pink cursor-pointer"
               aria-label={strings.sendGift}
             >
@@ -246,28 +269,37 @@ export function LiveScreen({
   }
 
   const normalizedQ = query.trim().toLowerCase();
-  const visibleProfiles = profiles.filter((p) => {
-    if (blockedUids.includes(p.userId)) return false;
-    if (normalizedQ) {
-      return (
-        p.displayName.toLowerCase().includes(normalizedQ) ||
-        p.handle.toLowerCase().includes(normalizedQ) ||
-        (p.category ?? '').toLowerCase().includes(normalizedQ)
-      );
-    }
-    if (selectedTab === 'Explore' || selectedTab === 'Creators' || selectedTab === 'Live') {
-      return true;
-    }
-    return (p.category ?? '').toLowerCase() === selectedTab.toLowerCase();
-  });
+  const visibleProfiles = profiles
+    .filter((p) => !p.suspended && !blockedUids.includes(p.userId))
+    .map((p) => toSafePublicCreator(p))
+    .filter((p): p is SafePublicCreator => p !== null)
+    .filter((p) => {
+      if (normalizedQ) {
+        return (
+          p.displayName.toLowerCase().includes(normalizedQ) ||
+          p.handle.toLowerCase().includes(normalizedQ) ||
+          (p.category ?? '').toLowerCase().includes(normalizedQ)
+        );
+      }
+      if (selectedTab === 'Explore' || selectedTab === 'Creators' || selectedTab === 'Live') {
+        return true;
+      }
+      return (p.category ?? '').toLowerCase() === selectedTab.toLowerCase();
+    });
 
   const visiblePosts = posts.filter((p) => {
-    if (blockedUids.includes(p.authorId)) return false;
+    if (p.visibility !== 'public') return false;
+    if (blockedUids.includes(p.authorId) || suspendedIds.has(p.authorId)) return false;
     if (normalizedQ) {
+      const hashtagMatch = (p.hashtags ?? []).some((tag) =>
+        tag.toLowerCase().includes(normalizedQ),
+      );
       return (
         p.caption.toLowerCase().includes(normalizedQ) ||
         p.authorName.toLowerCase().includes(normalizedQ) ||
-        p.category.toLowerCase().includes(normalizedQ)
+        p.authorHandle.toLowerCase().includes(normalizedQ) ||
+        p.category.toLowerCase().includes(normalizedQ) ||
+        hashtagMatch
       );
     }
     if (selectedTab === 'Explore' || selectedTab === 'Videos') return true;
@@ -284,7 +316,13 @@ export function LiveScreen({
           </h1>
           <button
             type="button"
-            onClick={() => setShowGoLive(true)}
+            onClick={() => {
+              if (isGuest && onRequestGoLiveAuth) {
+                onRequestGoLiveAuth();
+                return;
+              }
+              setShowGoLive(true);
+            }}
             className="inline-flex items-center gap-1.5 rounded-full bg-[#ec008c] px-3.5 py-1.5 text-xs font-bold text-white tu-glow-pink cursor-pointer"
           >
             <Radio className="h-3.5 w-3.5" />
@@ -299,7 +337,7 @@ export function LiveScreen({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search creators, videos, sounds..."
+              placeholder="Search creators, #hashtags, videos..."
               className="w-full bg-transparent text-sm text-white placeholder-white/50 outline-none"
             />
           </div>

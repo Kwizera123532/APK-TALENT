@@ -114,11 +114,17 @@ export function PostMediaGraphic({
   mediaUrl,
   localDrawableKey,
   alt,
+  mediaType,
+  muted = true,
+  paused = false,
   className = '',
 }: {
   mediaUrl: string | null;
   localDrawableKey: string | null;
   alt: string;
+  mediaType?: 'PHOTO' | 'VIDEO' | 'TEXT';
+  muted?: boolean;
+  paused?: boolean;
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
@@ -132,6 +138,33 @@ export function PostMediaGraphic({
       >
         <span className="line-clamp-3">{alt}</span>
       </div>
+    );
+  }
+
+  const isPlayableVideo =
+    mediaType === 'VIDEO' &&
+    Boolean(safeMediaUrl) &&
+    (safeMediaUrl!.startsWith('blob:') || /\.(mp4|webm|mov)(\?|$)/i.test(safeMediaUrl!));
+
+  if (isPlayableVideo) {
+    return (
+      <video
+        src={src}
+        autoPlay={!paused}
+        loop
+        muted={muted}
+        playsInline
+        ref={(el) => {
+          if (!el) return;
+          if (paused) {
+            el.pause();
+          } else {
+            el.play().catch(() => {});
+          }
+        }}
+        onError={() => setFailed(true)}
+        className={`object-cover ${className}`}
+      />
     );
   }
 

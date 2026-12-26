@@ -262,8 +262,8 @@ service cloud.firestore {
     }
 
     match /public_profiles/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (existing().visibility == 'public' || isOwner(userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().visibility == 'public' || isAdminToken());
+      allow get: if isValidId(userId) && (existing().visibility == 'public' || isOwner(userId) || isAdmin());
+      allow list: if existing().visibility == 'public' || (isSignedIn() && isAdminToken());
 
       allow create: if isOwner(userId) && isValidId(userId) &&
                        incoming().userId == request.auth.uid &&
@@ -334,8 +334,8 @@ service cloud.firestore {
     }
 
     match /posts/{postId} {
-      allow get: if isSignedIn() && isValidId(postId) && (existing().visibility == 'public' || existing().authorId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().visibility == 'public' || existing().authorId == request.auth.uid || isAdminToken());
+      allow get: if isValidId(postId) && (existing().visibility == 'public' || (isSignedIn() && (existing().authorId == request.auth.uid || isAdmin())));
+      allow list: if existing().visibility == 'public' || (isSignedIn() && (existing().authorId == request.auth.uid || isAdminToken()));
 
       allow create: if isNotSuspended() && isValidId(postId) &&
                        incoming().authorId == request.auth.uid &&
@@ -355,8 +355,8 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(postId) && (existing().authorId == request.auth.uid || isModerator());
 
       match /comments/{commentId} {
-        allow get: if isSignedIn() && isValidId(commentId) && existing().postVisibility == 'public';
-        allow list: if isSignedIn() && existing().postVisibility == 'public';
+        allow get: if isValidId(commentId) && existing().postVisibility == 'public';
+        allow list: if existing().postVisibility == 'public';
         allow create: if isNotSuspended() && isValidId(commentId) &&
                          incoming().authorId == request.auth.uid &&
                          incoming().postId == postId &&
@@ -370,8 +370,8 @@ service cloud.firestore {
     }
 
     match /live_streams/{streamId} {
-      allow get: if isSignedIn() && isValidId(streamId) && (existing().visibility == 'public' || existing().hostId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().visibility == 'public' || existing().hostId == request.auth.uid || isAdminToken());
+      allow get: if isValidId(streamId) && (existing().visibility == 'public' || (isSignedIn() && (existing().hostId == request.auth.uid || isAdmin())));
+      allow list: if existing().visibility == 'public' || (isSignedIn() && (existing().hostId == request.auth.uid || isAdminToken()));
 
       allow create: if isSignedIn() && isValidId(streamId) &&
                        incoming().hostId == request.auth.uid &&
@@ -392,8 +392,8 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(streamId) && (existing().hostId == request.auth.uid || isModerator());
 
       match /messages/{msgId} {
-        allow get: if isSignedIn() && isValidId(msgId) && existing().visibility == 'public';
-        allow list: if isSignedIn() && existing().visibility == 'public';
+        allow get: if isValidId(msgId) && existing().visibility == 'public';
+        allow list: if existing().visibility == 'public';
         allow create: if isSignedIn() && isValidId(msgId) &&
                          incoming().senderId == request.auth.uid &&
                          incoming().streamId == streamId &&

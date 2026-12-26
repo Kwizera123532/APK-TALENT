@@ -890,6 +890,7 @@ export function saveDraftData(
   uid: string,
   draft: Omit<PostDraft, 'id' | 'updatedAt'> & { id?: string },
 ): TalentStoreData {
+  if (!uid || !state.privateAccounts[uid]) return state;
   const existing = state.drafts[uid] ?? [];
   const nextDraft: PostDraft = {
     id: draft.id || makeId('dft'),
@@ -931,6 +932,7 @@ export function markNotInterestedData(
   uid: string,
   postId: string,
 ): TalentStoreData {
+  if (!uid || !state.privateAccounts[uid]) return state;
   const existing = state.notInterestedPostIds[uid] ?? [];
   if (existing.includes(postId)) return state;
   return {
@@ -947,6 +949,7 @@ export function toggleCommentLikeData(
   uid: string,
   commentId: string,
 ): TalentStoreData {
+  if (!uid || !state.privateAccounts[uid]) return state;
   const existing = state.likedCommentIds[uid] ?? [];
   const next = existing.includes(commentId)
     ? existing.filter((id) => id !== commentId)
@@ -963,6 +966,7 @@ export function togglePinCommentData(
   postId: string,
   commentId: string,
 ): TalentStoreData {
+  if (!uid || !state.privateAccounts[uid]) return state;
   const post = state.posts.find((p) => p.id === postId);
   if (!post || post.authorId !== uid) return state;
   const currentPinned = state.pinnedCommentByPost[postId];
@@ -987,7 +991,7 @@ export function createPostData(
   },
 ): TalentStoreData {
   const author = state.profiles.find((p) => p.userId === uid);
-  if (author?.suspended) return state;
+  if (!uid || !state.privateAccounts[uid] || author?.suspended) return state;
   const safeMediaUrl =
     params.mediaUrl && isSafeHttpUrl(params.mediaUrl) ? params.mediaUrl : null;
   const now = Date.now();
@@ -1026,8 +1030,9 @@ export function likePostData(
   uid: string,
   postId: string,
 ): TalentStoreData {
+  if (!uid || !state.privateAccounts[uid]) return state;
   const post = state.posts.find((p) => p.id === postId);
-  if (!post) return state;
+  if (!post || post.visibility !== 'public') return state;
   const userLiked = state.likedPostIds[uid] ?? [];
   const alreadyLiked = userLiked.includes(postId);
   const delta = alreadyLiked ? -1 : 1;
@@ -1110,7 +1115,7 @@ export function addCommentData(
 ): TalentStoreData {
   const post = state.posts.find((p) => p.id === postId);
   const actor = state.profiles.find((p) => p.userId === uid);
-  if (!post || !text.trim() || actor?.suspended) return state;
+  if (!uid || !state.privateAccounts[uid] || !post || !text.trim() || actor?.suspended) return state;
   const now = Date.now();
   const comment: PostComment = {
     id: makeId('cmt'),
@@ -1185,7 +1190,7 @@ export function followCreatorData(
   uid: string,
   targetUid: string,
 ): TalentStoreData {
-  if (uid === targetUid) return state;
+  if (!uid || !state.privateAccounts[uid] || uid === targetUid) return state;
   const currentFollowed = state.followedUids[uid] ?? [];
   const alreadyFollowing = currentFollowed.includes(targetUid);
   const delta = alreadyFollowing ? -1 : 1;
@@ -1229,6 +1234,7 @@ export function startLiveStreamData(
   title: string,
   category: string,
 ): { next: TalentStoreData; streamId: string } {
+  if (!uid || !state.privateAccounts[uid]) return { next: state, streamId: '' };
   const host = state.profiles.find((p) => p.userId === uid);
   if (host?.suspended) return { next: state, streamId: '' };
   const streamId = makeId('live');
@@ -1277,7 +1283,7 @@ export function sendLiveMessageData(
   text: string,
 ): TalentStoreData {
   const sender = state.profiles.find((p) => p.userId === uid);
-  if (!text.trim() || sender?.suspended) return state;
+  if (!uid || !state.privateAccounts[uid] || !text.trim() || sender?.suspended) return state;
   const msg: LiveMessage = {
     id: makeId('lmsg'),
     streamId,
@@ -1511,7 +1517,7 @@ export function sendDirectMessageData(
   text: string,
 ): TalentStoreData {
   const sender = state.profiles.find((p) => p.userId === uid);
-  if (!text.trim() || sender?.suspended || !conv.memberUids.includes(uid)) return state;
+  if (!uid || !state.privateAccounts[uid] || !text.trim() || sender?.suspended || !conv.memberUids.includes(uid)) return state;
   const now = Date.now();
   const msg: ChatMessage = {
     id: makeId('dm'),

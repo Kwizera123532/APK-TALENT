@@ -16,6 +16,7 @@ interface AuthScreenProps {
   onSelectLanguage: (lang: AppLanguage) => void;
   onCreateAccount: () => void;
   onLogIn: () => void;
+  onContinueAsGuest?: () => void;
   onPublicDeleteAccount?: (email: string) => DeletionRequestRecord | null;
 }
 
@@ -25,6 +26,7 @@ export function AuthScreen({
   onSelectLanguage,
   onCreateAccount,
   onLogIn,
+  onContinueAsGuest,
   onPublicDeleteAccount,
 }: AuthScreenProps) {
   const [showLangMenu, setShowLangMenu] = useState(false);
@@ -162,9 +164,26 @@ export function AuthScreen({
             >
               {logInLabel}
             </button>
+
+            {onContinueAsGuest && (
+              <button
+                type="button"
+                onClick={onContinueAsGuest}
+                className="w-full pt-1 text-xs font-semibold text-[#d8b4fe] hover:text-white hover:underline cursor-pointer"
+              >
+                {isSw ? 'Endelea kutazama bila kuingia' : 'Continue watching videos'}
+              </button>
+            )}
           </div>
 
-          <div className="mt-6">
+          <ul className="mt-5 grid w-full grid-cols-2 gap-1.5 text-left text-[10px] text-[#b8a9cc]">
+            <li className="rounded-lg bg-white/5 px-2.5 py-1.5">• Like, comment &amp; follow</li>
+            <li className="rounded-lg bg-white/5 px-2.5 py-1.5">• Upload &amp; save drafts</li>
+            <li className="rounded-lg bg-white/5 px-2.5 py-1.5">• Go LIVE &amp; send gifts</li>
+            <li className="rounded-lg bg-white/5 px-2.5 py-1.5">• Creator Studio &amp; wallet</li>
+          </ul>
+
+          <div className="mt-5">
             <PWAInstallButton compact />
           </div>
 

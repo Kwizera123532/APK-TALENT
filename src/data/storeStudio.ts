@@ -534,6 +534,7 @@ export function submitReportData(
   targetId: string,
   reason: string,
 ): TalentStoreData {
+  if (!uid || !state.privateAccounts[uid]) return state;
   const now = Date.now();
   const report: ModerationReport = {
     id: makeId('rep'),

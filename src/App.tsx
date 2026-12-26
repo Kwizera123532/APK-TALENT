@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthScreen } from './components/AuthScreen';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import {
@@ -69,14 +70,23 @@ import { LiveScreen } from './screens/LiveScreen';
 import { LiveStudio } from './screens/LiveStudio';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { StudioScreen } from './screens/StudioScreen';
+import type {
+  PendingAction,
+  PendingActionPayload,
+} from './types/pendingAction';
 import {
   ADMIN_EMAIL,
+  GIFT_CATALOG,
   OFFICIAL_APP_ICON,
   type AppLanguage,
   type DeletionRequestRecord,
   type MediaType,
   type SocialPost,
 } from './types/talent';
+import {
+  claimPendingActionOnce,
+  createPendingAction,
+} from './utils/guestAccess';
 import {
   canAccessAdminConsole,
   validateUploadFile,
@@ -107,6 +117,9 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [twoFactorUnlocked, setTwoFactorUnlocked] = useState(true);
   const [pinInput, setPinInput] = useState('');
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [authPromptOpen, setAuthPromptOpen] = useState(false);
+  const consumedActionIdsRef = useRef<Set<string>>(new Set());
 
   // Create Post form state
   const [postCaption, setPostCaption] = useState('');
@@ -145,13 +158,16 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Periodically revoke expired sessions
+  // Periodically revoke expired sessions and return cleanly to guest feed
   useEffect(() => {
     if (!store.session?.expiresAt) return;
     const check = () => {
       if (store.session?.expiresAt && store.session.expiresAt <= Date.now()) {
         setStore((prev) => ({ ...prev, session: null }));
-        setToast('Session expired — please sign in again');
+        setPendingAction(null);
+        setAuthPromptOpen(false);
+        setActiveTab('home');
+        setToast('Session expired — continue watching as guest or sign in');
       }
     };
     check();
@@ -180,6 +196,160 @@ export function App() {
     });
   };
 
+  const executePendingAction = (
+    actionToRun: PendingAction | null,
+    baseState: TalentStoreData,
+    authedUid: string,
+  ): TalentStoreData => {
+    const claimed = claimPendingActionOnce(
+      actionToRun,
+      consumedActionIdsRef.current,
+    );
+    if (!claimed) return baseState;
+    setPendingAction(null);
+
+    switch (claimed.type) {
+      case 'LIKE_POST': {
+        const next = likePostData(baseState, authedUid, claimed.postId);
+        if (next !== baseState) setToast('Signed in! Your like was saved.');
+        return next;
+      }
+      case 'ADD_COMMENT': {
+        const next = addCommentData(
+          baseState,
+          authedUid,
+          claimed.postId,
+          claimed.text,
+        );
+        if (next !== baseState) setToast('Signed in! Your comment was posted.');
+        return next;
+      }
+      case 'FOLLOW_CREATOR': {
+        const next = followCreatorData(baseState, authedUid, claimed.targetUid);
+        if (next !== baseState) setToast('Signed in! Creator followed.');
+        return next;
+      }
+      case 'SAVE_POST': {
+        const target = baseState.posts.find((p) => p.id === claimed.postId);
+        if (!target || target.visibility !== 'public') return baseState;
+        setToast('Signed in! Video saved for offline viewing.');
+        return toggleSaveOfflineData(baseState, target, true);
+      }
+      case 'REPORT_POST': {
+        const next = submitReportData(
+          baseState,
+          authedUid,
+          'POST',
+          claimed.postId,
+          claimed.reason,
+        );
+        if (next !== baseState) {
+          setToast('Signed in! Report submitted to moderation.');
+        }
+        return next;
+      }
+      case 'NOT_INTERESTED': {
+        const next = markNotInterestedData(baseState, authedUid, claimed.postId);
+        if (next !== baseState) {
+          setToast('Got it — we will show less like this');
+        }
+        return next;
+      }
+      case 'TOGGLE_COMMENT_LIKE': {
+        const next = toggleCommentLikeData(baseState, authedUid, claimed.commentId);
+        if (next !== baseState) setToast('Signed in! Comment updated.');
+        return next;
+      }
+      case 'SEND_LIVE_MESSAGE': {
+        const next = sendLiveMessageData(
+          baseState,
+          authedUid,
+          claimed.streamId,
+          claimed.text,
+        );
+        if (next !== baseState) setToast('Signed in! Message sent to LIVE chat.');
+        return next;
+      }
+      case 'SEND_GIFT': {
+        const stream = baseState.liveStreams.find((s) => s.id === claimed.streamId);
+        const gift = GIFT_CATALOG.find((g) => g.id === claimed.giftId);
+        if (!stream || !gift) return baseState;
+        const { next, error } = sendVirtualGiftData(
+          baseState,
+          authedUid,
+          stream,
+          gift,
+          `gift_${crypto.randomUUID()}`,
+        );
+        setToast(
+          error ?? `Sent ${gift.emoji} ${gift.name}! (15% platform fee applied)`,
+        );
+        return next;
+      }
+      case 'OPEN_CREATE_SHEET':
+        setShowCreateSheet(true);
+        return baseState;
+      case 'OPEN_LIVE_STUDIO':
+        setShowLiveStudio(true);
+        return baseState;
+      case 'OPEN_MESSAGES': {
+        setInboxSubTab('chats');
+        if (claimed.targetCreatorUid) {
+          const creator = baseState.profiles.find(
+            (p) => p.userId === claimed.targetCreatorUid,
+          );
+          if (creator) {
+            const { next, convId } = getOrCreateConversationData(
+              baseState,
+              authedUid,
+              creator,
+            );
+            setActiveConvId(convId);
+            setActiveTab('inbox');
+            return next;
+          }
+        }
+        setActiveConvId(null);
+        setActiveTab('inbox');
+        return baseState;
+      }
+      case 'OPEN_STUDIO':
+        setActiveTab('studio');
+        return baseState;
+      case 'OPEN_OWN_PROFILE':
+        setViewedProfileUid(null);
+        setProfileSubView('profile');
+        setActiveTab('profile');
+        return baseState;
+      default:
+        return baseState;
+    }
+  };
+
+  const requireAuthOrPrompt = (payload: PendingActionPayload): boolean => {
+    if (session && twoFactorUnlocked) return true;
+    if (session && !twoFactorUnlocked) return false;
+    setPendingAction(createPendingAction(payload));
+    setAuthPromptOpen(true);
+    return false;
+  };
+
+  const handlePublicDeleteAccount = (email: string): DeletionRequestRecord | null => {
+    const normalized = email.trim().toLowerCase();
+    const entry = Object.entries(store.privateAccounts).find(
+      ([, acct]) => (acct.email ?? '').toLowerCase() === normalized,
+    );
+    if (!entry) return null;
+    const [targetUid] = entry;
+    const { next, record } = deleteAccountData(
+      store,
+      targetUid,
+      'PUBLIC_WEB_PORTAL',
+    );
+    setStore(next);
+    return record;
+  };
+
   const handleAuth = (forceOnboarding: boolean) => {
     const defaultSession = {
       uid: 'local_creator_01',
@@ -187,76 +357,89 @@ export function App() {
       displayName: 'MUSIC',
       photoUrl: OFFICIAL_APP_ICON,
     };
+    const actionToResume = pendingAction;
+    setAuthPromptOpen(false);
     setStore((prev) => {
       const next = bootstrapSession(prev, defaultSession, forceOnboarding);
       const acct = next.privateAccounts[defaultSession.uid];
-      if (!forceOnboarding && acct?.twoFactorEnabled && acct.twoFactorPinHash) {
+      const needs2FA =
+        !forceOnboarding && Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
+      if (needs2FA) {
         setTwoFactorUnlocked(false);
-      } else {
-        setTwoFactorUnlocked(true);
+        return next;
+      }
+      setTwoFactorUnlocked(true);
+      const isDoneOnboarding = next.onboardingDoneByUid[defaultSession.uid] ?? false;
+      if (isDoneOnboarding && actionToResume) {
+        return executePendingAction(actionToResume, next, defaultSession.uid);
       }
       return next;
     });
   };
 
-  if (!session) {
-    return (
-      <AuthScreen
-        currentLanguage={store.language}
-        recentDeletions={store.deletionRequests}
-        onSelectLanguage={setLanguage}
-        onCreateAccount={() => handleAuth(true)}
-        onLogIn={() => handleAuth(false)}
-        onPublicDeleteAccount={(email): DeletionRequestRecord | null => {
-          const normalized = email.trim().toLowerCase();
-          const entry = Object.entries(store.privateAccounts).find(
-            ([, acct]) => (acct.email ?? '').toLowerCase() === normalized,
-          );
-          if (!entry) return null;
-          const [targetUid] = entry;
-          const { next, record } = deleteAccountData(
-            store,
-            targetUid,
-            'PUBLIC_WEB_PORTAL',
-          );
-          setStore(next);
-          return record;
-        }}
-      />
-    );
-  }
+  const handleSignOut = () => {
+    setStore((prev) => ({ ...prev, session: null }));
+    setPendingAction(null);
+    setAuthPromptOpen(false);
+    setViewedProfileUid(null);
+    setShowCreateSheet(false);
+    setShowLiveStudio(false);
+    setActiveConvId(null);
+    setActiveTab('home');
+    setToast('Signed out — continue watching as guest');
+  };
 
-  const uid = session.uid;
-  const myProfile = store.profiles.find((p) => p.userId === uid) ?? null;
+  const isGuest = !session;
+  const uid = session?.uid ?? '';
+  const myProfile = uid
+    ? store.profiles.find((p) => p.userId === uid) ?? null
+    : null;
   const viewedProfile = viewedProfileUid
-    ? store.profiles.find((p) => p.userId === viewedProfileUid) ?? myProfile
+    ? store.profiles.find(
+        (p) =>
+          p.userId === viewedProfileUid &&
+          (!isGuest || (p.visibility === 'public' && !p.suspended)),
+      ) ?? myProfile
     : myProfile;
-  const isOwnProfile = !viewedProfileUid || viewedProfileUid === uid;
-  const privateAccount = store.privateAccounts[uid] ?? null;
+  const isOwnProfile = Boolean(uid) && (!viewedProfileUid || viewedProfileUid === uid);
+  const privateAccount = uid ? store.privateAccounts[uid] ?? null : null;
   const blockedUids = privateAccount?.blockedUids ?? [];
-  const likedPostIds = store.likedPostIds[uid] ?? [];
-  const followedUids = store.followedUids[uid] ?? [];
-  const notifications = store.notifications[uid] ?? [];
+  const likedPostIds = uid ? store.likedPostIds[uid] ?? [] : [];
+  const followedUids = uid ? store.followedUids[uid] ?? [] : [];
+  const notifications = uid ? store.notifications[uid] ?? [] : [];
   const unreadNotifsCount = notifications.filter((n) => !n.read).length;
-  const unreadMessagesCount = store.conversations
-    .filter((c) => c.memberUids.includes(uid))
-    .reduce((acc, c) => acc + (c.unreadCount ?? 0), 0);
-  const transactions = store.transactions[uid] ?? [];
-  const myPosts = store.posts.filter((p) => p.authorId === uid);
-  const savedOfflinePosts = store.offlinePosts.filter((p) => p.savedOffline);
-  const myCampaigns = store.adCampaigns.filter((c) => c.userId === uid);
+  const unreadMessagesCount = uid
+    ? store.conversations
+        .filter((c) => c.memberUids.includes(uid))
+        .reduce((acc, c) => acc + (c.unreadCount ?? 0), 0)
+    : 0;
+  const transactions = uid ? store.transactions[uid] ?? [] : [];
+  const myPosts = uid ? store.posts.filter((p) => p.authorId === uid) : [];
+  const savedOfflinePosts = isGuest
+    ? []
+    : store.offlinePosts.filter((p) => p.savedOffline);
+  const myCampaigns = uid
+    ? store.adCampaigns.filter((c) => c.userId === uid)
+    : [];
   const myRole = myProfile?.role ?? 'USER';
-  const isAdminUser =
-    session.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() ||
-    canAccessAdminConsole(myRole);
+  const isAdminUser = Boolean(
+    session &&
+      (session.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() ||
+        canAccessAdminConsole(myRole)),
+  );
   const visibleReports = isAdminUser
     ? store.reports
-    : store.reports.filter((r) => r.reporterId === uid);
+    : uid
+      ? store.reports.filter((r) => r.reporterId === uid)
+      : [];
   const studioActiveStream = studioStreamId
     ? store.liveStreams.find((s) => s.id === studioStreamId) ?? null
-    : store.liveStreams.find((s) => s.hostId === uid && s.status === 'LIVE') ?? null;
+    : uid
+      ? store.liveStreams.find((s) => s.hostId === uid && s.status === 'LIVE') ??
+        null
+      : null;
 
-  if (!twoFactorUnlocked && privateAccount?.twoFactorEnabled) {
+  if (session && !twoFactorUnlocked && privateAccount?.twoFactorEnabled) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-black p-6 text-white">
         <div className="w-full max-w-sm space-y-4 rounded-3xl tu-card-purple p-6 text-center">
@@ -287,6 +470,12 @@ export function App() {
               if (ok) {
                 setTwoFactorUnlocked(true);
                 setPinInput('');
+                if (pendingAction) {
+                  const actionToResume = pendingAction;
+                  setStore((prev) =>
+                    executePendingAction(actionToResume, prev, uid),
+                  );
+                }
               } else {
                 setToast('PIN si sahihi / Invalid 2FA PIN');
               }
@@ -300,8 +489,8 @@ export function App() {
     );
   }
 
-  const onboardingDone = store.onboardingDoneByUid[uid] ?? false;
-  if (!onboardingDone) {
+  const onboardingDone = session ? (store.onboardingDoneByUid[uid] ?? false) : true;
+  if (session && !onboardingDone) {
     return (
       <OnboardingScreen
         language={store.language}
@@ -310,6 +499,7 @@ export function App() {
         initialPhotoUrl={myProfile?.avatarUrl ?? session.photoUrl}
         onCheckHandle={(handle) => isHandleAvailable(store, uid, handle)}
         onComplete={(data) => {
+          const actionToResume = pendingAction;
           setStore((prev) => {
             const { next, error } = updateProfileData(prev, uid, {
               displayName: data.displayName,
@@ -324,7 +514,7 @@ export function App() {
               return prev;
             }
             const acct = next.privateAccounts[uid];
-            return {
+            const completed: TalentStoreData = {
               ...next,
               privateAccounts:
                 data.phone && acct
@@ -345,15 +535,26 @@ export function App() {
                 [uid]: true,
               },
             };
+            if (actionToResume) {
+              return executePendingAction(actionToResume, completed, uid);
+            }
+            return completed;
           });
           setToast('Akaunti yako imekamilika! Karibu Talent Unbound.');
         }}
-        onSkip={() =>
-          setStore((prev) => ({
-            ...prev,
-            onboardingDoneByUid: { ...prev.onboardingDoneByUid, [uid]: true },
-          }))
-        }
+        onSkip={() => {
+          const actionToResume = pendingAction;
+          setStore((prev) => {
+            const completed: TalentStoreData = {
+              ...prev,
+              onboardingDoneByUid: { ...prev.onboardingDoneByUid, [uid]: true },
+            };
+            if (actionToResume) {
+              return executePendingAction(actionToResume, completed, uid);
+            }
+            return completed;
+          });
+        }}
       />
     );
   }
@@ -414,48 +615,56 @@ export function App() {
             <FeedScreen
               strings={strings}
               currentUserId={uid}
+              isGuest={isGuest}
               isOnline={isOnline}
               preferredLanguage={store.language}
-              userInterests={store.interestsByUid[uid] ?? []}
+              userInterests={uid ? (store.interestsByUid[uid] ?? []) : []}
               posts={store.posts}
-              cachedOfflinePosts={store.offlinePosts}
+              cachedOfflinePosts={savedOfflinePosts}
               liveStreams={store.liveStreams}
               profiles={store.profiles}
               blockedUids={blockedUids}
-              notInterestedPostIds={store.notInterestedPostIds[uid] ?? []}
+              notInterestedPostIds={uid ? (store.notInterestedPostIds[uid] ?? []) : []}
               likedPostIds={likedPostIds}
-              likedCommentIds={store.likedCommentIds[uid] ?? []}
+              likedCommentIds={uid ? (store.likedCommentIds[uid] ?? []) : []}
               pinnedCommentByPost={store.pinnedCommentByPost}
               followedUids={followedUids}
               unreadMessagesCount={unreadMessagesCount}
               unreadNotifsCount={unreadNotifsCount}
               commentsByPost={store.comments}
-              onLikePost={(postId) =>
-                setStore((prev) => likePostData(prev, uid, postId))
-              }
+              onLikePost={(postId) => {
+                if (!requireAuthOrPrompt({ type: 'LIKE_POST', postId })) return;
+                setStore((prev) => likePostData(prev, uid, postId));
+              }}
               onSharePost={handleSharePost}
-              onAddComment={(postId, text) =>
-                setStore((prev) => addCommentData(prev, uid, postId, text))
-              }
+              onAddComment={(postId, text) => {
+                if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
+                setStore((prev) => addCommentData(prev, uid, postId, text));
+              }}
               onDeleteComment={(postId, commentId) => {
+                if (isGuest) return;
                 setStore((prev) => {
                   const res = deleteCommentData(prev, uid, postId, commentId);
                   setToast(res.ok ? 'Comment deleted' : res.error ?? 'Denied');
                   return res.next;
                 });
               }}
-              onToggleCommentLike={(commentId) =>
-                setStore((prev) => toggleCommentLikeData(prev, uid, commentId))
-              }
+              onToggleCommentLike={(commentId) => {
+                if (!requireAuthOrPrompt({ type: 'TOGGLE_COMMENT_LIKE', commentId })) return;
+                setStore((prev) => toggleCommentLikeData(prev, uid, commentId));
+              }}
               onTogglePinComment={(postId, commentId) => {
+                if (isGuest) return;
                 setStore((prev) => togglePinCommentData(prev, uid, postId, commentId));
                 setToast('Pinned comment updated');
               }}
               onNotInterested={(postId) => {
+                if (!requireAuthOrPrompt({ type: 'NOT_INTERESTED', postId })) return;
                 setStore((prev) => markNotInterestedData(prev, uid, postId));
                 setToast('Got it — we will show less like this');
               }}
               onDeletePost={(postId) => {
+                if (isGuest) return;
                 setStore((prev) => {
                   const res = deletePostData(prev, uid, postId);
                   setToast(res.ok ? 'Post permanently deleted' : res.error ?? 'Denied');
@@ -463,14 +672,17 @@ export function App() {
                 });
               }}
               onSaveOffline={(post) => {
+                if (!requireAuthOrPrompt({ type: 'SAVE_POST', postId: post.id })) return;
                 setStore((prev) => toggleSaveOfflineData(prev, post, true));
                 setToast('Saved for offline viewing');
               }}
               onFollowCreator={(targetUid) => {
+                if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
                 setStore((prev) => followCreatorData(prev, uid, targetUid));
                 setToast('Follow updated!');
               }}
               onBlockUser={(targetUid) => {
+                if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId: targetUid, reason: 'Block user' })) return;
                 setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
                 setToast(
                   blockedUids.includes(targetUid)
@@ -479,6 +691,7 @@ export function App() {
                 );
               }}
               onReportPost={(postId, reason) => {
+                if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId, reason })) return;
                 setStore((prev) =>
                   submitReportData(prev, uid, 'POST', postId, reason),
                 );
@@ -493,11 +706,13 @@ export function App() {
                 setActiveTab('discover');
               }}
               onOpenMessages={() => {
+                if (!requireAuthOrPrompt({ type: 'OPEN_MESSAGES' })) return;
                 setInboxSubTab('chats');
                 setActiveConvId(null);
                 setActiveTab('inbox');
               }}
               onOpenNotifications={() => {
+                if (!requireAuthOrPrompt({ type: 'OPEN_MESSAGES' })) return;
                 setInboxSubTab('notifications');
                 setActiveConvId(null);
                 setActiveTab('inbox');
@@ -510,6 +725,7 @@ export function App() {
             <LiveScreen
               strings={strings}
               currentUserId={uid}
+              isGuest={isGuest}
               liveStreams={store.liveStreams}
               profiles={store.profiles}
               posts={store.posts}
@@ -518,7 +734,18 @@ export function App() {
               privateAccount={privateAccount}
               blockedUids={blockedUids}
               onSelectStream={setActiveLiveId}
+              onRequestGoLiveAuth={() => {
+                requireAuthOrPrompt({ type: 'OPEN_LIVE_STUDIO' });
+              }}
+              onRequestGiftAuth={(stream) => {
+                requireAuthOrPrompt({
+                  type: 'SEND_GIFT',
+                  streamId: stream.id,
+                  giftId: GIFT_CATALOG[0]?.id ?? 'rose',
+                });
+              }}
               onStartLiveStream={(title, category) => {
+                if (!requireAuthOrPrompt({ type: 'OPEN_LIVE_STUDIO' })) return;
                 setStore((prev) => {
                   const { next, streamId } = startLiveStreamData(
                     prev,
@@ -526,20 +753,27 @@ export function App() {
                     title,
                     category,
                   );
-                  setActiveLiveId(streamId);
+                  if (streamId) setActiveLiveId(streamId);
                   return next;
                 });
               }}
               onEndLiveStream={(streamId) => {
+                if (isGuest) return;
                 setStore((prev) => endLiveStreamData(prev, streamId));
                 setToast('Live broadcast ended');
               }}
-              onSendLiveMessage={(streamId, text) =>
+              onSendLiveMessage={(streamId, text) => {
+                if (!requireAuthOrPrompt({ type: 'SEND_LIVE_MESSAGE', streamId, text })) {
+                  return;
+                }
                 setStore((prev) =>
                   sendLiveMessageData(prev, uid, streamId, text),
-                )
-              }
+                );
+              }}
               onSendGift={(stream, gift) => {
+                if (!requireAuthOrPrompt({ type: 'SEND_GIFT', streamId: stream.id, giftId: gift.id })) {
+                  return;
+                }
                 const idemKey = `gift_${crypto.randomUUID()}`;
                 setStore((prev) => {
                   const { next, error } = sendVirtualGiftData(
@@ -561,7 +795,21 @@ export function App() {
             />
           )}
 
-          {activeTab === 'inbox' && (
+          {activeTab === 'inbox' && isGuest && (
+            <div className="h-full overflow-y-auto bg-black pb-24 no-scrollbar">
+              <AuthScreen
+                currentLanguage={store.language}
+                recentDeletions={store.deletionRequests}
+                onSelectLanguage={setLanguage}
+                onCreateAccount={() => handleAuth(true)}
+                onLogIn={() => handleAuth(false)}
+                onContinueAsGuest={() => setActiveTab('home')}
+                onPublicDeleteAccount={handlePublicDeleteAccount}
+              />
+            </div>
+          )}
+
+          {activeTab === 'inbox' && !isGuest && (
             <ChatScreen
               key={inboxSubTab}
               strings={strings}
@@ -616,7 +864,46 @@ export function App() {
             />
           )}
 
-          {activeTab === 'studio' && (
+          {activeTab === 'studio' && isGuest && (
+            <div className="flex h-full flex-col items-center justify-center bg-black px-6 pb-28 text-center">
+              <div className="w-full max-w-sm space-y-4 rounded-3xl tu-card-purple p-6">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#ec008c]/45 bg-[#ec008c]/15">
+                  <Film className="h-7 w-7 text-[#ff79c6]" />
+                </div>
+                <h2 className="font-display text-2xl font-extrabold text-white">
+                  Creator Studio
+                </h2>
+                <p className="text-xs leading-relaxed text-[#b8a9cc]">
+                  Sign in or create a free Talent Unbound account to unlock creator analytics, your wallet, payouts, ad campaigns, and LIVE Studio.
+                </p>
+                <div className="space-y-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleAuth(true)}
+                    className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
+                  >
+                    Create Account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAuth(false)}
+                    className="h-11 w-full rounded-2xl border border-[#a855f7]/40 bg-[#1a1029] font-display text-sm font-semibold text-white cursor-pointer"
+                  >
+                    Log In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('home')}
+                    className="w-full pt-1 text-xs font-semibold text-[#a89bb8] hover:text-white cursor-pointer"
+                  >
+                    Continue watching videos
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'studio' && !isGuest && (
             <StudioScreen
               strings={strings}
               isAdminUser={isAdminUser}
@@ -725,7 +1012,21 @@ export function App() {
             />
           )}
 
-          {activeTab === 'profile' && (
+          {activeTab === 'profile' && isGuest && !viewedProfileUid && (
+            <div className="h-full overflow-y-auto bg-black pb-24 no-scrollbar">
+              <AuthScreen
+                currentLanguage={store.language}
+                recentDeletions={store.deletionRequests}
+                onSelectLanguage={setLanguage}
+                onCreateAccount={() => handleAuth(true)}
+                onLogIn={() => handleAuth(false)}
+                onContinueAsGuest={() => setActiveTab('home')}
+                onPublicDeleteAccount={handlePublicDeleteAccount}
+              />
+            </div>
+          )}
+
+          {activeTab === 'profile' && (!isGuest || Boolean(viewedProfileUid)) && (
             <ProfileScreen
               key={`${viewedProfileUid ?? 'me'}_${profileSubView}`}
               strings={strings}
@@ -847,9 +1148,13 @@ export function App() {
                 setToast('User unblocked');
               }}
               onToggleFollow={(targetUid) => {
+                if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
                 setStore((prev) => followCreatorData(prev, uid, targetUid));
               }}
               onMessageCreator={(creator) => {
+                if (!requireAuthOrPrompt({ type: 'OPEN_MESSAGES', targetCreatorUid: creator.userId })) {
+                  return;
+                }
                 setStore((prev) => {
                   const { next, convId } = getOrCreateConversationData(
                     prev,
@@ -868,9 +1173,7 @@ export function App() {
                 setActiveTab('home');
               }}
               onOpenFeed={() => setActiveTab('home')}
-              onSignOut={() =>
-                setStore((prev) => ({ ...prev, session: null }))
-              }
+              onSignOut={handleSignOut}
               onToast={setToast}
             />
           )}
@@ -915,7 +1218,10 @@ export function App() {
           {/* Center White + Create Button */}
           <button
             type="button"
-            onClick={() => setShowCreateSheet(true)}
+            onClick={() => {
+              if (!requireAuthOrPrompt({ type: 'OPEN_CREATE_SHEET' })) return;
+              setShowCreateSheet(true);
+            }}
             className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.45)] transition hover:scale-105 active:scale-95 cursor-pointer"
             aria-label="Create post or go live"
           >
@@ -952,7 +1258,7 @@ export function App() {
         </nav>
 
         {/* Create Post / Go Live Sheet */}
-        {showCreateSheet && (
+        {showCreateSheet && !isGuest && (
           <div className="absolute inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-xs">
             <div className="w-full space-y-3 rounded-t-3xl border-t border-[#a855f7]/35 bg-[#12091e] p-5 text-white shadow-2xl">
               <div className="flex items-center justify-between">
@@ -1149,8 +1455,20 @@ export function App() {
         )}
       </div>
 
+      {/* Guest Action Auth Prompt Modal */}
+      <AuthPromptModal
+        open={authPromptOpen}
+        pendingAction={pendingAction}
+        onCreateAccount={() => handleAuth(true)}
+        onLogIn={() => handleAuth(false)}
+        onDismiss={() => {
+          setAuthPromptOpen(false);
+          setPendingAction(null);
+        }}
+      />
+
       {/* Fullscreen Professional Desktop & Mobile LIVE Studio */}
-      {showLiveStudio && (
+      {showLiveStudio && !isGuest && (
         <div className="fixed inset-0 z-[100] bg-black">
           <LiveStudio
             currentUserId={uid}

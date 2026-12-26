@@ -1048,9 +1048,15 @@ export function ProfileScreen({
   }
 
   // --- MAIN PROFILE VIEW (Pixel-match official_b29cb6fe.png) ---
-  const profilePosts = allPosts.filter((p) => p.authorId === profile?.userId);
+  const profilePosts = allPosts.filter(
+    (p) =>
+      p.authorId === profile?.userId &&
+      (isOwnProfile || p.visibility === 'public'),
+  );
   const reelPosts = profilePosts.filter((p) => p.mediaType === 'VIDEO');
-  const likedPosts = allPosts.filter((p) => likedPostIds.includes(p.id));
+  const likedPosts = isOwnProfile
+    ? allPosts.filter((p) => likedPostIds.includes(p.id))
+    : [];
   const tabItems =
     profileTab === 'grid'
       ? profilePosts

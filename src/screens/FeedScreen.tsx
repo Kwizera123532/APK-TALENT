@@ -7,11 +7,14 @@ import {
   MessageCircle,
   Music2,
   Pin,
+  Play,
   Plus,
   Search,
   Send,
   Share2,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -37,6 +40,7 @@ import { canDeleteComment, canDeletePost } from '../utils/securityPolicy';
 interface FeedScreenProps {
   strings: AppStrings;
   currentUserId: string;
+  isGuest?: boolean;
   isOnline: boolean;
   preferredLanguage?: AppLanguage;
   userInterests?: string[];
@@ -75,6 +79,7 @@ interface FeedScreenProps {
 export function FeedScreen({
   strings,
   currentUserId,
+  isGuest = false,
   isOnline,
   preferredLanguage = 'en',
   userInterests = [],
@@ -114,6 +119,8 @@ export function FeedScreen({
   const [commentDraft, setCommentDraft] = useState('');
   const [reportPostId, setReportPostId] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState('Inappropriate content');
+  const [isMuted, setIsMuted] = useState(true);
+  const [pausedPostIds, setPausedPostIds] = useState<Record<string, boolean>>({});
 
   const sourcePosts: SocialPost[] =
     isOnline || posts.length > 0
@@ -143,8 +150,17 @@ export function FeedScreen({
           updatedAt: c.cachedAtMillis,
         }));
 
+  const suspendedAuthorIds = new Set(
+    profiles.filter((p) => p.suspended).map((p) => p.userId),
+  );
+  const publicSourcePosts = sourcePosts.filter((p) => {
+    if (p.visibility !== 'public') return false;
+    if (suspendedAuthorIds.has(p.authorId)) return false;
+    return true;
+  });
+
   const ranked = rankForYouPosts({
-    posts: sourcePosts,
+    posts: publicSourcePosts,
     profiles,
     currentUserId,
     userInterests,
@@ -156,7 +172,7 @@ export function FeedScreen({
   });
   const reasonByPostId = new Map(ranked.map((r) => [r.post.id, r.reason]));
 
-  const unblocked = sourcePosts.filter(
+  const unblocked = publicSourcePosts.filter(
     (p) => !blockedUids.includes(p.authorId) && !notInterestedPostIds.includes(p.id),
   );
   const filteredPosts =
@@ -277,14 +293,28 @@ export function FeedScreen({
               );
             })}
           </div>
-          <button
-            type="button"
-            onClick={onOpenDiscover}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-white/90 hover:bg-white/15 cursor-pointer"
-            aria-label="Search"
-          >
-            <Search className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setIsMuted((m) => !m)}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-white/90 hover:bg-white/15 cursor-pointer"
+              aria-label={isMuted ? 'Unmute video' : 'Mute video'}
+            >
+              {isMuted ? (
+                <VolumeX className="h-4.5 w-4.5" />
+              ) : (
+                <Volume2 className="h-4.5 w-4.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenDiscover}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-white/90 hover:bg-white/15 cursor-pointer"
+              aria-label="Search"
+            >
+              <Search className="h-5 w-5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -315,13 +345,35 @@ export function FeedScreen({
                 key={post.id}
                 className="relative h-full w-full snap-start snap-always overflow-hidden bg-black"
               >
-                {/* Full-Bleed Media */}
-                <PostMediaGraphic
-                  mediaUrl={post.mediaUrl}
-                  localDrawableKey={post.localDrawableKey}
-                  alt={post.caption}
-                  className="h-full w-full object-cover"
-                />
+                {/* Full-Bleed Media (tap to pause/resume) */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPausedPostIds((prev) => ({
+                      ...prev,
+                      [post.id]: !prev[post.id],
+                    }))
+                  }
+                  className="block h-full w-full cursor-pointer text-left"
+                  aria-label={pausedPostIds[post.id] ? 'Resume video' : 'Pause video'}
+                >
+                  <PostMediaGraphic
+                    mediaUrl={post.mediaUrl}
+                    localDrawableKey={post.localDrawableKey}
+                    alt={post.caption}
+                    mediaType={post.mediaType}
+                    muted={isMuted}
+                    paused={Boolean(pausedPostIds[post.id])}
+                    className="h-full w-full object-cover"
+                  />
+                  {pausedPostIds[post.id] && (
+                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20">
+                      <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 backdrop-blur-sm border border-white/20">
+                        <Play className="h-7 w-7 fill-white text-white ml-0.5" />
+                      </span>
+                    </span>
+                  )}
+                </button>
 
                 {/* Bottom Gradient Legibility Scrim */}
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[48%] bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
@@ -568,7 +620,7 @@ export function FeedScreen({
                               />
                             </button>
                           )}
-                          {isPostAuthor && onTogglePinComment && (
+                          {!isGuest && isPostAuthor && onTogglePinComment && (
                             <button
                               type="button"
                               onClick={() => onTogglePinComment(commentPostId, cmt.id)}
@@ -580,7 +632,7 @@ export function FeedScreen({
                               <Pin className="h-3.5 w-3.5" />
                             </button>
                           )}
-                          {allowDelCmt && (
+                          {!isGuest && allowDelCmt && (
                             <button
                               type="button"
                               onClick={() => onDeleteComment(commentPostId, cmt.id)}
@@ -688,7 +740,7 @@ export function FeedScreen({
             {(() => {
               const target = posts.find((p) => p.id === reportPostId);
               const myRole = profiles.find((p) => p.userId === currentUserId)?.role;
-              if (target && canDeletePost(currentUserId, myRole, target.authorId)) {
+              if (!isGuest && target && canDeletePost(currentUserId, myRole, target.authorId)) {
                 return (
                   <button
                     type="button"
