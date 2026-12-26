@@ -1,0 +1,597 @@
+import {
+  Bell,
+  Bookmark,
+  Flag,
+  Heart,
+  MessageCircle,
+  Music2,
+  Plus,
+  Search,
+  Send,
+  Share2,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useState } from 'react';
+import {
+  CreatorAvatar,
+  CreatorBadgesRow,
+  PostMediaGraphic,
+} from '../components/MediaHelpers';
+import type { AppStrings } from '../i18n/appStrings';
+import {
+  OFFICIAL_APP_ICON,
+  type CachedPostEntity,
+  type LiveStream,
+  type PostComment,
+  type PublicProfile,
+  type SocialPost,
+} from '../types/talent';
+import { formatCompactCount } from '../utils/securityUtils';
+import { canDeleteComment, canDeletePost } from '../utils/securityPolicy';
+
+interface FeedScreenProps {
+  strings: AppStrings;
+  currentUserId: string;
+  isOnline: boolean;
+  posts: SocialPost[];
+  cachedOfflinePosts: CachedPostEntity[];
+  liveStreams: LiveStream[];
+  profiles: PublicProfile[];
+  blockedUids: string[];
+  likedPostIds: string[];
+  followedUids: string[];
+  unreadMessagesCount: number;
+  unreadNotifsCount: number;
+  commentsByPost: Record<string, PostComment[]>;
+  onLikePost: (postId: string) => void;
+  onSharePost: (post: SocialPost) => void;
+  onAddComment: (postId: string, text: string) => void;
+  onDeleteComment: (postId: string, commentId: string) => void;
+  onDeletePost: (postId: string) => void;
+  onSaveOffline: (post: SocialPost) => void;
+  onFollowCreator: (targetUid: string) => void;
+  onBlockUser: (targetUid: string) => void;
+  onReportPost: (postId: string, reason: string) => void;
+  onOpenLiveRoom: (streamId: string) => void;
+  onOpenDiscover: () => void;
+  onOpenMessages: () => void;
+  onOpenNotifications: () => void;
+  onViewCreatorProfile: (creatorUid: string) => void;
+}
+
+export function FeedScreen({
+  strings,
+  currentUserId,
+  isOnline,
+  posts,
+  cachedOfflinePosts,
+  liveStreams,
+  profiles,
+  blockedUids,
+  likedPostIds,
+  followedUids,
+  unreadMessagesCount,
+  unreadNotifsCount,
+  commentsByPost,
+  onLikePost,
+  onSharePost,
+  onAddComment,
+  onDeleteComment,
+  onDeletePost,
+  onSaveOffline,
+  onFollowCreator,
+  onBlockUser,
+  onReportPost,
+  onOpenLiveRoom,
+  onOpenDiscover,
+  onOpenMessages,
+  onOpenNotifications,
+  onViewCreatorProfile,
+}: FeedScreenProps) {
+  const [feedTab, setFeedTab] = useState<'foryou' | 'following' | 'global'>('foryou');
+  const [commentPostId, setCommentPostId] = useState<string | null>(null);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [reportPostId, setReportPostId] = useState<string | null>(null);
+  const [reportReason, setReportReason] = useState('Inappropriate content');
+
+  const sourcePosts: SocialPost[] =
+    isOnline || posts.length > 0
+      ? posts
+      : cachedOfflinePosts.map((c) => ({
+          id: c.postId,
+          authorId: c.authorId,
+          authorName: c.authorName,
+          authorHandle: c.authorHandle,
+          authorAvatar: null,
+          caption: c.caption,
+          hashtags: ['#TalentUnbound'],
+          soundTitle: 'Original Sound - Talent Unbound',
+          mediaType: c.mediaType,
+          mediaUrl: c.mediaUrl,
+          localDrawableKey: c.localDrawableKey,
+          category: c.category,
+          visibility: 'public',
+          likesCount: c.likesCount,
+          commentsCount: c.commentsCount,
+          viewsCount: c.viewsCount,
+          sharesCount: c.sharesCount,
+          boosted: false,
+          sponsored: false,
+          monetizedAd: false,
+          createdAt: c.cachedAtMillis,
+          updatedAt: c.cachedAtMillis,
+        }));
+
+  const unblocked = sourcePosts.filter((p) => !blockedUids.includes(p.authorId));
+  const filteredPosts =
+    feedTab === 'following'
+      ? unblocked.filter(
+          (p) => followedUids.includes(p.authorId) || p.authorId === currentUserId,
+        )
+      : unblocked;
+
+  const displayPosts = filteredPosts.length > 0 ? filteredPosts : unblocked;
+  const savedSet = new Set(
+    cachedOfflinePosts.filter((p) => p.savedOffline).map((p) => p.postId),
+  );
+  const activeLive = liveStreams.find((s) => s.status === 'LIVE');
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-black text-white">
+      {/* Top Floating TikTok Overlay Header */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/80 via-black/35 to-transparent px-4 pt-3 pb-5">
+        <div className="pointer-events-auto flex items-center justify-between gap-2">
+          {/* Gradient Brand Wordmark */}
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src={OFFICIAL_APP_ICON}
+              alt="Talent Unbound"
+              referrerPolicy="no-referrer"
+              className="h-7 w-7 rounded-lg object-cover border border-[#ff2aa3]/50"
+            />
+            <span className="font-display text-lg font-extrabold tracking-tight leading-none tu-gradient-text truncate">
+              Talent Unbound
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* LIVE Pill Button */}
+            <button
+              type="button"
+              onClick={() => {
+                if (activeLive) {
+                  onOpenLiveRoom(activeLive.id);
+                } else {
+                  onOpenDiscover();
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] px-2.5 py-1 text-[11px] font-extrabold tracking-wide text-white tu-glow-pink cursor-pointer"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+              <span>LIVE</span>
+            </button>
+
+            {/* Messages / Chats Icon */}
+            <button
+              type="button"
+              onClick={onOpenMessages}
+              className="relative flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm hover:bg-white/15 cursor-pointer"
+              aria-label="Messages"
+            >
+              <MessageCircle className="h-5 w-5" />
+              {unreadMessagesCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#ec008c] px-1 text-[9px] font-bold text-white tabular-nums">
+                  {Math.min(99, unreadMessagesCount)}
+                </span>
+              )}
+            </button>
+
+            {/* Notifications Bell */}
+            <button
+              type="button"
+              onClick={onOpenNotifications}
+              className="relative flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm hover:bg-white/15 cursor-pointer"
+              aria-label="Notifications"
+            >
+              <Bell className="h-5 w-5" />
+              {unreadNotifsCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#ec008c] px-1 text-[9px] font-bold text-white tabular-nums">
+                  {Math.min(99, unreadNotifsCount)}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Second Row: For You | Following | Global + Search Icon */}
+        <div className="pointer-events-auto mt-3 flex items-center justify-between">
+          <div className="flex items-center gap-5">
+            {(
+              [
+                { id: 'foryou', label: 'For You' },
+                { id: 'following', label: strings.following },
+                { id: 'global', label: 'Global' },
+              ] as const
+            ).map((tab) => {
+              const active = feedTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFeedTab(tab.id)}
+                  className={`relative pb-1.5 text-sm font-bold transition cursor-pointer ${
+                    active ? 'text-white' : 'text-white/60 hover:text-white/90'
+                  }`}
+                >
+                  {tab.label}
+                  {active && (
+                    <span className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-[#ec008c]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={onOpenDiscover}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/90 hover:bg-white/15 cursor-pointer"
+            aria-label="Search"
+          >
+            <Search className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Vertical Full-Screen Snap Feed */}
+      <div className="h-full w-full snap-y snap-mandatory overflow-y-scroll no-scrollbar">
+        {displayPosts.length === 0 ? (
+          <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
+            <p className="font-display text-lg font-bold text-white">
+              No videos yet
+            </p>
+            <p className="mt-1 text-xs text-[#a89bb8]">
+              Tap + below to publish your first performance!
+            </p>
+          </div>
+        ) : (
+          displayPosts.map((post) => {
+            const author = profiles.find((p) => p.userId === post.authorId);
+            const isLiked = likedPostIds.includes(post.id);
+            const isFollowed = followedUids.includes(post.authorId);
+            const isSaved = savedSet.has(post.id);
+            const hashtags =
+              post.hashtags && post.hashtags.length > 0
+                ? post.hashtags
+                : ['#TalentUnbound', `#${post.category}`];
+
+            return (
+              <section
+                key={post.id}
+                className="relative h-full w-full snap-start snap-always overflow-hidden bg-black"
+              >
+                {/* Full-Bleed Media */}
+                <PostMediaGraphic
+                  mediaUrl={post.mediaUrl}
+                  localDrawableKey={post.localDrawableKey}
+                  alt={post.caption}
+                  className="h-full w-full object-cover"
+                />
+
+                {/* Bottom Gradient Legibility Scrim */}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[48%] bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
+
+                {/* Right Vertical TikTok Action Rail */}
+                <div className="absolute right-3 bottom-24 z-10 flex flex-col items-center gap-4">
+                  {/* Creator Avatar + Pink Follow Badge */}
+                  <div className="relative mb-1">
+                    <button
+                      type="button"
+                      onClick={() => onViewCreatorProfile(post.authorId)}
+                      className="block rounded-full border-2 border-[#ec008c] p-[1px] tu-glow-pink cursor-pointer"
+                    >
+                      <CreatorAvatar
+                        name={post.authorName}
+                        avatarUrl={post.authorAvatar || author?.avatarUrl}
+                        size={44}
+                      />
+                    </button>
+                    {post.authorId !== currentUserId && !isFollowed && (
+                      <button
+                        type="button"
+                        onClick={() => onFollowCreator(post.authorId)}
+                        className="absolute -bottom-2 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full bg-[#ec008c] text-white shadow-lg cursor-pointer"
+                        aria-label={strings.follow}
+                      >
+                        <Plus className="h-3.5 w-3.5 stroke-[3]" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Like */}
+                  <button
+                    type="button"
+                    onClick={() => onLikePost(post.id)}
+                    className="flex flex-col items-center gap-1 cursor-pointer group"
+                    aria-label={strings.likesLabel}
+                  >
+                    <Heart
+                      className={`h-8 w-8 drop-shadow-lg transition group-active:scale-125 ${
+                        isLiked
+                          ? 'fill-[#ec008c] text-[#ec008c]'
+                          : 'fill-white/95 text-white'
+                      }`}
+                    />
+                    <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
+                      {formatCompactCount(post.likesCount)}
+                    </span>
+                  </button>
+
+                  {/* Comment */}
+                  <button
+                    type="button"
+                    onClick={() => setCommentPostId(post.id)}
+                    className="flex flex-col items-center gap-1 cursor-pointer"
+                    aria-label={strings.commentsLabel}
+                  >
+                    <MessageCircle className="h-8 w-8 fill-white/95 text-white drop-shadow-lg" />
+                    <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
+                      {formatCompactCount(post.commentsCount)}
+                    </span>
+                  </button>
+
+                  {/* Share */}
+                  <button
+                    type="button"
+                    onClick={() => onSharePost(post)}
+                    className="flex flex-col items-center gap-1 cursor-pointer"
+                    aria-label={strings.shareLabel}
+                  >
+                    <Share2 className="h-7 w-7 text-white drop-shadow-lg" />
+                    <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
+                      {formatCompactCount(post.sharesCount)}
+                    </span>
+                  </button>
+
+                  {/* Save Offline / Bookmark */}
+                  <button
+                    type="button"
+                    onClick={() => onSaveOffline(post)}
+                    className="flex flex-col items-center gap-1 cursor-pointer"
+                    aria-label={strings.saveOffline}
+                  >
+                    <Bookmark
+                      className={`h-7 w-7 drop-shadow-lg ${
+                        isSaved
+                          ? 'fill-[#ec008c] text-[#ec008c]'
+                          : 'text-white'
+                      }`}
+                    />
+                  </button>
+
+                  {/* Report */}
+                  <button
+                    type="button"
+                    onClick={() => setReportPostId(post.id)}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-tr from-[#6d28d9] to-[#ec008c] p-1.5 text-white shadow-lg cursor-pointer"
+                    aria-label={strings.reportContent}
+                  >
+                    <Music2 className="h-4 w-4 animate-tu-spin" />
+                  </button>
+
+                  {/* Spinning Orbit Disc */}
+                  <button
+                    type="button"
+                    onClick={() => onViewCreatorProfile(post.authorId)}
+                    className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white/40 bg-black overflow-hidden animate-tu-spin cursor-pointer"
+                    aria-label="Sound"
+                  >
+                    <img
+                      src={OFFICIAL_APP_ICON}
+                      alt="Sound"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  </button>
+                </div>
+
+                {/* Bottom-Left Creator Info, Caption, Hashtags & Sound */}
+                <div className="absolute bottom-24 left-4 right-20 z-10 space-y-1.5">
+                  {post.sponsored && (
+                    <span className="inline-block rounded-full bg-[#ec008c]/85 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                      {strings.sponsoredLabel}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onViewCreatorProfile(post.authorId)}
+                    className="flex items-center text-left cursor-pointer"
+                  >
+                    <span className="font-display text-base font-extrabold text-white drop-shadow">
+                      {post.authorHandle}
+                    </span>
+                    <CreatorBadgesRow
+                      verified={Boolean(author?.verified)}
+                      monetized={false}
+                      hideMonetized
+                    />
+                  </button>
+                  <p className="text-sm leading-snug text-white/95 drop-shadow line-clamp-2">
+                    {post.caption}
+                  </p>
+                  <p className="text-xs font-semibold text-[#d8b4fe] drop-shadow">
+                    {hashtags.join(' ')}
+                  </p>
+                  <div className="flex items-center gap-1.5 pt-0.5 text-xs font-medium text-white/90">
+                    <Music2 className="h-3.5 w-3.5 shrink-0 text-[#ff79c6]" />
+                    <span className="truncate">
+                      {post.soundTitle || 'Original Sound - Talent Unbound'}
+                    </span>
+                  </div>
+                </div>
+              </section>
+            );
+          })
+        )}
+      </div>
+
+      {/* Comments Drawer Sheet */}
+      {commentPostId && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-xs">
+          <div className="w-full max-w-[480px] rounded-t-3xl border border-[#a855f7]/30 bg-[#0e0717] p-5 text-white shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <h3 className="font-display text-lg font-bold">
+                {strings.commentsLabel} (
+                {(commentsByPost[commentPostId] ?? []).length})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCommentPostId(null)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="my-3 max-h-[280px] space-y-2.5 overflow-y-auto pr-1">
+              {(commentsByPost[commentPostId] ?? []).length === 0 ? (
+                <p className="py-6 text-center text-xs text-[#a89bb8]">
+                  No comments yet. Be the first!
+                </p>
+              ) : (
+                (commentsByPost[commentPostId] ?? []).map((cmt) => {
+                  const myRole = profiles.find((p) => p.userId === currentUserId)?.role;
+                  const targetPost = posts.find((p) => p.id === commentPostId);
+                  const allowDelCmt = canDeleteComment(
+                    currentUserId,
+                    myRole,
+                    cmt.authorId,
+                    targetPost?.authorId,
+                  );
+                  return (
+                    <div
+                      key={cmt.id}
+                      className="flex items-start justify-between gap-2 rounded-2xl bg-[#1a0f2a] px-3.5 py-2.5 border border-[#a855f7]/15"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#ff79c6]">
+                          {cmt.authorName}
+                        </p>
+                        <p className="mt-0.5 text-sm text-white/95">{cmt.text}</p>
+                      </div>
+                      {allowDelCmt && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteComment(commentPostId, cmt.id)}
+                          className="shrink-0 rounded-lg p-1.5 text-[#fda4af] hover:bg-[#f43f5e]/20 cursor-pointer"
+                          aria-label="Delete comment"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                value={commentDraft}
+                onChange={(e) => setCommentDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && commentDraft.trim()) {
+                    onAddComment(commentPostId, commentDraft);
+                    setCommentDraft('');
+                  }
+                }}
+                placeholder={strings.sendMessageHint}
+                className="flex-1 rounded-full border border-[#a855f7]/30 bg-[#180e26] px-4 py-2.5 text-sm text-white outline-none focus:border-[#ec008c]"
+              />
+              <button
+                type="button"
+                disabled={!commentDraft.trim()}
+                onClick={() => {
+                  onAddComment(commentPostId, commentDraft);
+                  setCommentDraft('');
+                }}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ec008c] text-white disabled:opacity-40 cursor-pointer"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Report / Block Sheet */}
+      {reportPostId && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4">
+          <div className="w-full max-w-sm space-y-3 rounded-t-3xl border border-[#a855f7]/30 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-2 font-display text-lg font-bold">
+                <Flag className="h-5 w-5 text-[#ec008c]" />
+                {strings.reportContent}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReportPostId(null)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+              className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#ec008c]"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const post = posts.find((p) => p.id === reportPostId);
+                  if (post && post.authorId !== currentUserId) {
+                    onBlockUser(post.authorId);
+                  }
+                  setReportPostId(null);
+                }}
+                className="flex-1 rounded-xl border border-[#a855f7]/30 py-2.5 text-xs font-semibold text-[#ff79c6] hover:bg-white/5 cursor-pointer"
+              >
+                {strings.blockUser}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onReportPost(reportPostId, reportReason);
+                  setReportPostId(null);
+                }}
+                className="flex-1 rounded-xl bg-[#ec008c] py-2.5 text-xs font-bold text-white cursor-pointer"
+              >
+                Submit
+              </button>
+            </div>
+            {(() => {
+              const target = posts.find((p) => p.id === reportPostId);
+              const myRole = profiles.find((p) => p.userId === currentUserId)?.role;
+              if (target && canDeletePost(currentUserId, myRole, target.authorId)) {
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeletePost(target.id);
+                      setReportPostId(null);
+                    }}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#e11d48] py-2.5 text-xs font-bold text-white cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete Post Permanently</span>
+                  </button>
+                );
+              }
+              return null;
+            })()}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

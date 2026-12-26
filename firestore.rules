@@ -41,6 +41,11 @@ service cloud.firestore {
              (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
+    function isModerator() {
+      return isAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/moderators/$(request.auth.uid)));
+    }
+
     // --- VALIDATION HELPERS ---
     function isValidPublicProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
@@ -56,6 +61,9 @@ service cloud.firestore {
              (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
              (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 600)) &&
              (!('category' in data) || (data.category is string && data.category.size() <= 40)) &&
+             (!('role' in data) || data.role in ['SUPER_ADMIN', 'GRSEI_ADMIN', 'MODERATOR', 'CREATOR', 'USER']) &&
+             (!('suspended' in data) || data.suspended is bool) &&
+             (!('isAdultVerified' in data) || data.isAdultVerified is bool) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -85,7 +93,7 @@ service cloud.firestore {
       return data.recipientId is string && data.recipientId.size() >= 1 && data.recipientId.size() <= 128 &&
              data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
              data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
-             data.type in ['LIKE', 'COMMENT', 'FOLLOW', 'GIFT', 'AD', 'PAYOUT', 'SYSTEM'] &&
+             data.type in ['LIKE', 'COMMENT', 'FOLLOW', 'GIFT', 'AD', 'PAYOUT', 'SYSTEM', 'SECURITY'] &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              data.body is string && data.body.size() >= 1 && data.body.size() <= 300 &&
              (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128)) &&
@@ -145,6 +153,9 @@ service cloud.firestore {
              data.viewerCount is int && data.viewerCount >= 0 &&
              data.giftsTotalUsd is number && data.giftsTotalUsd >= 0 &&
              (!('localDrawableKey' in data) || (data.localDrawableKey is string && data.localDrawableKey.size() <= 60)) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             (!('isAdultStream' in data) || data.isAdultStream is bool) &&
+             (!('guests' in data) || data.guests is list) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -217,6 +228,30 @@ service cloud.firestore {
     match /admins/{adminUid} {
       allow get: if isOwner(adminUid);
       allow list, write: if false;
+    }
+
+    match /moderators/{modUid} {
+      allow get: if isOwner(modUid) || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isAdmin() && isValidId(modUid);
+    }
+
+    match /audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(logId) &&
+                       incoming().keys().hasAll(['action', 'actorHash', 'actorRole', 'targetType', 'targetId', 'outcome', 'note', 'createdAt']) &&
+                       incoming().outcome in ['ALLOWED', 'DENIED'] &&
+                       incoming().note is string && incoming().note.size() <= 300;
+      allow update, delete: if false;
+    }
+
+    match /deletion_requests/{reqId} {
+      allow get: if isSignedIn() && (existing().accountHash == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(reqId) &&
+                       incoming().keys().hasAll(['referenceId', 'accountHash', 'status', 'requestedVia', 'removedItemsSummary', 'completedAt']) &&
+                       incoming().status in ['PENDING', 'COMPLETED'];
+      allow update, delete: if false;
     }
 
     match /public_profiles/{userId} {
@@ -310,7 +345,7 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'commentsCount', 'viewsCount', 'sharesCount', 'updatedAt'])
                        );
 
-      allow delete: if isSignedIn() && isValidId(postId) && (existing().authorId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(postId) && (existing().authorId == request.auth.uid || isModerator());
 
       match /comments/{commentId} {
         allow get: if isSignedIn() && isValidId(commentId) && existing().postVisibility == 'public';
@@ -323,7 +358,7 @@ service cloud.firestore {
                          isValidComment(incoming()) &&
                          exists(/databases/$(database)/documents/posts/$(postId));
         allow update: if false;
-        allow delete: if isSignedIn() && isValidId(commentId) && (existing().authorId == request.auth.uid || isAdmin());
+        allow delete: if isSignedIn() && isValidId(commentId) && (existing().authorId == request.auth.uid || isModerator());
       }
     }
 
@@ -347,7 +382,7 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly(['viewerCount', 'giftsTotalUsd', 'updatedAt']))
                        );
 
-      allow delete: if isSignedIn() && isValidId(streamId) && (existing().hostId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(streamId) && (existing().hostId == request.auth.uid || isModerator());
 
       match /messages/{msgId} {
         allow get: if isSignedIn() && isValidId(msgId) && existing().visibility == 'public';
@@ -360,7 +395,7 @@ service cloud.firestore {
                          isValidLiveMessage(incoming()) &&
                          exists(/databases/$(database)/documents/live_streams/$(streamId));
         allow update: if false;
-        allow delete: if isSignedIn() && isValidId(msgId) && (existing().senderId == request.auth.uid || isAdmin());
+        allow delete: if isSignedIn() && isValidId(msgId) && (existing().senderId == request.auth.uid || isModerator());
       }
     }
 
@@ -381,7 +416,7 @@ service cloud.firestore {
                        isValidConversation(incoming()) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'updatedAt']);
 
-      allow delete: if false;
+      allow delete: if isSignedIn() && isValidId(convId) && (request.auth.uid in existing().memberUids || isAdmin());
 
       match /messages/{msgId} {
         allow get: if isSignedIn() && isValidId(msgId) && request.auth.uid in existing().memberUids;
@@ -394,7 +429,8 @@ service cloud.firestore {
                          incoming().keys().hasOnly(['conversationId', 'memberUids', 'senderId', 'senderName', 'text', 'sharedPostId', 'sharedPostTitle', 'encrypted', 'createdAt']) &&
                          isValidChatMessage(incoming()) &&
                          request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.memberUids;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(msgId) && (request.auth.uid in existing().memberUids || isAdmin());
       }
     }
 

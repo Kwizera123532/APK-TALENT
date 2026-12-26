@@ -1,0 +1,360 @@
+export const OFFICIAL_APP_URL = 'https://www.grseirefugeesports.org/talent-unbound';
+export const OFFICIAL_APP_ICON = '/assets/aistudio/Neon_Orbit_T_App_Icon_9b7362db.png';
+export const ADMIN_EMAIL = 'sebastien@grseirefugeesports.org';
+export const DEVELOPER_BRAND = 'GRSEI DIGITAL TEAM';
+export const ORGANIZATION_NAME = 'GRSEI';
+
+export type UserRole =
+  | 'SUPER_ADMIN'
+  | 'GRSEI_ADMIN'
+  | 'MODERATOR'
+  | 'CREATOR'
+  | 'USER';
+
+export interface PrivacySettings {
+  privateAccount: boolean;
+  allowComments: boolean;
+  allowMentions: boolean;
+  allowDms: boolean;
+  reuseContent: boolean;
+  displayProfileOnShare: boolean;
+  allowDownloads: boolean;
+  dataSaver: boolean;
+}
+
+export const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
+  privateAccount: false,
+  allowComments: true,
+  allowMentions: true,
+  allowDms: true,
+  reuseContent: true,
+  displayProfileOnShare: true,
+  allowDownloads: true,
+  dataSaver: false,
+};
+
+export interface PublicProfile {
+  id: string;
+  userId: string;
+  displayName: string;
+  handle: string;
+  bio: string | null;
+  websiteUrl?: string | null;
+  avatarUrl: string | null;
+  category: string | null;
+  visibility: 'public' | 'private';
+  role?: UserRole;
+  suspended?: boolean;
+  isAdultVerified?: boolean;
+  followersCount: number;
+  followingCount: number;
+  totalLikes: number;
+  totalViews: number;
+  verified: boolean;
+  monetized: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PrivateAccount {
+  id: string;
+  userId: string;
+  email: string | null;
+  phone: string | null;
+  birthYear?: number | null;
+  twoFactorEnabled: boolean;
+  twoFactorPinHash: string | null;
+  walletBalanceUsd: number;
+  adCreditUsd: number;
+  totalEarningsUsd: number;
+  cardLast4: string | null;
+  cardBrand: string | null;
+  payoutMethod: string | null;
+  smsAlertsEnabled: boolean;
+  emailAlertsEnabled: boolean;
+  pushNotificationsEnabled?: boolean;
+  preferredLanguage: AppLanguage;
+  blockedUids: string[];
+  privacySettings?: PrivacySettings;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type AppLanguage = 'sw' | 'en' | 'fr' | 'es';
+
+export const APP_LANGUAGES: { code: AppLanguage; label: string }[] = [
+  { code: 'sw', label: 'Kiswahili' },
+  { code: 'en', label: 'English' },
+  { code: 'fr', label: 'Français' },
+  { code: 'es', label: 'Español' },
+];
+
+export type NotificationType =
+  | 'LIKE'
+  | 'COMMENT'
+  | 'FOLLOW'
+  | 'GIFT'
+  | 'AD'
+  | 'PAYOUT'
+  | 'SYSTEM'
+  | 'SECURITY';
+
+export interface AppNotification {
+  id: string;
+  recipientId: string;
+  senderId: string;
+  senderName: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  targetId: string | null;
+  read: boolean;
+  createdAt: number;
+}
+
+export type TransactionType =
+  | 'DEPOSIT'
+  | 'AD_SPEND'
+  | 'GIFT_SENT'
+  | 'GIFT_EARNED'
+  | 'AD_REVENUE'
+  | 'PAYOUT';
+
+export interface WalletTransaction {
+  id: string;
+  userId: string;
+  type: TransactionType;
+  amountUsd: number;
+  description: string;
+  referenceLast4: string | null;
+  status: 'COMPLETED' | 'PENDING';
+  createdAt: number;
+}
+
+export type MediaType = 'PHOTO' | 'VIDEO' | 'TEXT';
+
+export interface SocialPost {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorHandle: string;
+  authorAvatar: string | null;
+  caption: string;
+  hashtags?: string[];
+  soundTitle?: string;
+  mediaType: MediaType;
+  mediaUrl: string | null;
+  localDrawableKey: string | null;
+  category: string;
+  visibility: 'public' | 'private';
+  likesCount: number;
+  commentsCount: number;
+  viewsCount: number;
+  sharesCount: number;
+  boosted: boolean;
+  sponsored: boolean;
+  monetizedAd: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PostComment {
+  id: string;
+  postId: string;
+  postVisibility: 'public';
+  authorId: string;
+  authorName: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface GuestParticipant {
+  userId: string;
+  displayName: string;
+  handle: string;
+  avatarUrl: string | null;
+  status: 'INVITED' | 'ACCEPTED' | 'REMOVED';
+  muted: boolean;
+  videoEnabled: boolean;
+  role: 'HOST' | 'CO_HOST' | 'GUEST';
+  joinedAt: number;
+}
+
+export interface LiveStream {
+  id: string;
+  hostId: string;
+  hostName: string;
+  hostHandle: string;
+  title: string;
+  description?: string;
+  category: string;
+  status: 'LIVE' | 'ENDED';
+  visibility: 'public';
+  isAdultStream?: boolean;
+  localDrawableKey: string | null;
+  viewerCount: number;
+  giftsTotalUsd: number;
+  guests?: GuestParticipant[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LiveMessage {
+  id: string;
+  streamId: string;
+  visibility: 'public';
+  senderId: string;
+  senderName: string;
+  text: string;
+  gift: boolean;
+  giftName: string | null;
+  giftAmountUsd: number;
+  createdAt: number;
+}
+
+export interface LiveRecording {
+  id: string;
+  title: string;
+  durationSec: number;
+  sizeBytes: number;
+  mimeType: string;
+  blobUrl: string;
+  createdAt: number;
+}
+
+export interface Conversation {
+  id: string;
+  memberUids: string[];
+  participantAId: string;
+  participantAName: string;
+  participantBId: string;
+  participantBName: string;
+  lastMessage: string;
+  lastSenderId: string;
+  unreadCount?: number;
+  encrypted: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  memberUids: string[];
+  senderId: string;
+  senderName: string;
+  text: string;
+  sharedPostId: string | null;
+  sharedPostTitle: string | null;
+  encrypted: boolean;
+  createdAt: number;
+}
+
+export interface AdCampaign {
+  id: string;
+  userId: string;
+  postId: string | null;
+  title: string;
+  targetRegion: string;
+  mediaFormat: 'VIDEO' | 'PHOTO' | 'BOTH';
+  dailyBudgetUsd: number;
+  status: 'ACTIVE' | 'PAUSED' | 'COMPLETED';
+  impressions: number;
+  clicks: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ModerationReport {
+  id: string;
+  reporterId: string;
+  targetType: 'POST' | 'USER' | 'LIVE';
+  targetId: string;
+  reason: string;
+  status: 'OPEN' | 'REVIEWED' | 'RESOLVED';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action:
+    | 'POST_DELETED'
+    | 'COMMENT_DELETED'
+    | 'UNAUTHORIZED_DELETE_ATTEMPT'
+    | 'ACCOUNT_DELETION_COMPLETED'
+    | 'ROLE_CHANGED'
+    | 'USER_SUSPENDED'
+    | 'USER_UNSUSPENDED'
+    | 'CREATOR_VERIFIED'
+    | 'REPORT_RESOLVED'
+    | 'LIVE_STARTED'
+    | 'LIVE_ENDED'
+    | 'GUEST_REMOVED'
+    | 'CACHE_CLEARED'
+    | 'PRIVACY_UPDATED';
+  actorHash: string;
+  actorRole: UserRole;
+  targetType: 'POST' | 'COMMENT' | 'USER' | 'LIVE' | 'REPORT' | 'SYSTEM';
+  targetId: string;
+  outcome: 'ALLOWED' | 'DENIED';
+  note: string;
+  createdAt: number;
+}
+
+export interface DeletionRequestRecord {
+  referenceId: string;
+  accountHash: string;
+  status: 'COMPLETED' | 'PENDING_VERIFICATION';
+  requestedVia: 'APP_SETTINGS' | 'PUBLIC_WEB_PORTAL';
+  removedItemsSummary: {
+    postsRemoved: number;
+    commentsRemoved: number;
+    conversationsRemoved: number;
+    sessionsRevoked: number;
+  };
+  completedAt: number;
+}
+
+export interface CachedPostEntity {
+  postId: string;
+  authorId: string;
+  authorName: string;
+  authorHandle: string;
+  caption: string;
+  mediaType: MediaType;
+  mediaUrl: string | null;
+  localDrawableKey: string | null;
+  category: string;
+  likesCount: number;
+  commentsCount: number;
+  viewsCount: number;
+  sharesCount: number;
+  savedOffline: boolean;
+  cachedAtMillis: number;
+}
+
+export interface VirtualGift {
+  id: string;
+  name: string;
+  emoji: string;
+  priceUsd: number;
+}
+
+export const GIFT_CATALOG: VirtualGift[] = [
+  { id: 'rose', name: 'Rose', emoji: '🌹', priceUsd: 0.5 },
+  { id: 'mic', name: 'Mic Drop', emoji: '🎤', priceUsd: 2.0 },
+  { id: 'spotlight', name: 'Spotlight', emoji: '✨', priceUsd: 5.0 },
+  { id: 'crown', name: 'Golden Crown', emoji: '👑', priceUsd: 20.0 },
+  { id: 'trophy', name: 'Diamond Trophy', emoji: '🏆', priceUsd: 50.0 },
+];
+
+export interface AuthSession {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoUrl: string | null;
+  sessionToken?: string;
+  issuedAt?: number;
+  expiresAt?: number;
+}
