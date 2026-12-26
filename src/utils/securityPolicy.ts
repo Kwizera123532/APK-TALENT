@@ -10,7 +10,7 @@ export const ROLE_HIERARCHY: Record<UserRole, number> = {
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   SUPER_ADMIN: 'Super Admin',
-  GRSEI_ADMIN: 'GRSEI Admin',
+  GRSEI_ADMIN: 'Platform Admin',
   MODERATOR: 'Moderator',
   CREATOR: 'Creator',
   USER: 'Regular User',
@@ -79,10 +79,14 @@ export function anonymizeActorId(uid: string): string {
 }
 
 export function isSafeHttpUrl(raw: string | null | undefined): boolean {
-  if (!raw) return false;
-  if (raw.startsWith('/') || raw.startsWith('blob:')) return true;
+  if (!raw || typeof raw !== 'string') return false;
+  // Strip control characters and leading/trailing whitespace used to obfuscate schemes
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
+  if (!cleaned) return false;
+  if (cleaned.startsWith('/') && !cleaned.startsWith('//')) return true;
+  if (cleaned.startsWith('blob:')) return true;
   try {
-    const parsed = new URL(raw);
+    const parsed = new URL(cleaned);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
   } catch {
     return false;
@@ -93,8 +97,39 @@ export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
+const ALLOWED_IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+const ALLOWED_VIDEO_EXTS = ['.mp4', '.webm', '.mov'];
+const BLOCKED_EXTENSIONS = ['.svg', '.html', '.htm', '.js', '.mjs', '.php', '.exe', '.sh', '.bat', '.apk'];
 
-export function validateUploadFile(file: File): { ok: boolean; error?: string } {
+export function validateUploadFile(file: {
+  name?: string;
+  type: string;
+  size: number;
+}): { ok: boolean; error?: string } {
+  if (!file || !Number.isFinite(file.size) || file.size <= 0) {
+    return { ok: false, error: 'Empty or invalid file.' };
+  }
+  const lowerName = (file.name ?? '').trim().toLowerCase();
+  if (lowerName) {
+    const ext = lowerName.includes('.') ? lowerName.slice(lowerName.lastIndexOf('.')) : '';
+    if (BLOCKED_EXTENSIONS.includes(ext)) {
+      return { ok: false, error: 'This file extension is blocked for security.' };
+    }
+    const isAllowedImageExt = ALLOWED_IMAGE_EXTS.includes(ext);
+    const isAllowedVideoExt = ALLOWED_VIDEO_EXTS.includes(ext);
+    if (ext && !isAllowedImageExt && !isAllowedVideoExt) {
+      return {
+        ok: false,
+        error: 'Unsupported file extension. Use JPG, PNG, WebP, GIF, MP4, MOV, or WebM.',
+      };
+    }
+    if (file.type && ALLOWED_IMAGE_TYPES.includes(file.type) && ext && !isAllowedImageExt) {
+      return { ok: false, error: 'File MIME type does not match its extension.' };
+    }
+    if (file.type && ALLOWED_VIDEO_TYPES.includes(file.type) && ext && !isAllowedVideoExt) {
+      return { ok: false, error: 'File MIME type does not match its extension.' };
+    }
+  }
   const isImage = ALLOWED_IMAGE_TYPES.includes(file.type);
   const isVideo = ALLOWED_VIDEO_TYPES.includes(file.type);
   if (!isImage && !isVideo) {
@@ -110,6 +145,27 @@ export function validateUploadFile(file: File): { ok: boolean; error?: string } 
     return { ok: false, error: 'Video exceeds the 100 MB security limit.' };
   }
   return { ok: true };
+}
+
+export function isValidAmountUsd(amount: unknown, min = 0.01, max = 10000): amount is number {
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) return false;
+  if (amount < min || amount > max) return false;
+  // Reject sub-cent precision to eliminate rounding manipulation
+  return Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-6;
+}
+
+export function calculateFinancialSplit(
+  grossAmountUsd: number,
+  feeRate = 0.15,
+): { grossUsd: number; platformFeeUsd: number; netAmountUsd: number } {
+  const safeGrossCents = Math.round(grossAmountUsd * 100);
+  const feeCents = Math.round(safeGrossCents * feeRate);
+  const netCents = safeGrossCents - feeCents;
+  return {
+    grossUsd: safeGrossCents / 100,
+    platformFeeUsd: feeCents / 100,
+    netAmountUsd: netCents / 100,
+  };
 }
 
 export function isEligibleAdult(birthYear?: number | null, isAdultVerified?: boolean): boolean {

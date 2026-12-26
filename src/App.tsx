@@ -17,6 +17,7 @@ import {
   addCommentData,
   bootstrapSession,
   createPostData,
+  deleteDraftData,
   endLiveStreamData,
   followCreatorData,
   getOrCreateConversationData,
@@ -24,12 +25,16 @@ import {
   likePostData,
   loadStore,
   markConversationReadData,
+  markNotInterestedData,
+  saveDraftData,
   saveStore,
   sendDirectMessageData,
   sendLiveMessageData,
   sendVirtualGiftData,
   sharePostData,
   startLiveStreamData,
+  toggleCommentLikeData,
+  togglePinCommentData,
   toggleSaveOfflineData,
   updateProfileData,
   type TalentStoreData,
@@ -49,7 +54,6 @@ import {
 import {
   adminChangeRoleData,
   adminToggleSuspendData,
-  appendAuditLog,
   deleteAccountData,
   deleteCommentData,
   deletePostData,
@@ -68,7 +72,6 @@ import { StudioScreen } from './screens/StudioScreen';
 import {
   ADMIN_EMAIL,
   OFFICIAL_APP_ICON,
-  OFFICIAL_APP_URL,
   type AppLanguage,
   type DeletionRequestRecord,
   type MediaType,
@@ -141,6 +144,20 @@ export function App() {
     const t = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(t);
   }, [toast]);
+
+  // Periodically revoke expired sessions
+  useEffect(() => {
+    if (!store.session?.expiresAt) return;
+    const check = () => {
+      if (store.session?.expiresAt && store.session.expiresAt <= Date.now()) {
+        setStore((prev) => ({ ...prev, session: null }));
+        setToast('Session expired — please sign in again');
+      }
+    };
+    check();
+    const timer = setInterval(check, 60_000);
+    return () => clearInterval(timer);
+  }, [store.session?.expiresAt]);
 
   const strings = stringsFor(store.language);
   const session = store.session;
@@ -343,13 +360,14 @@ export function App() {
 
   const handleSharePost = async (post: SocialPost) => {
     setStore((prev) => sharePostData(prev, post.id));
-    const shareText = `${post.authorName} (${post.authorHandle}) on Talent Unbound:\n${post.caption}\n${OFFICIAL_APP_URL}`;
+    const shareUrl = `${window.location.origin}/?post=${encodeURIComponent(post.id)}`;
+    const shareText = `${post.authorName} (${post.authorHandle}) on Talent Unbound:\n${post.caption}\n${shareUrl}`;
     try {
       if (navigator.share) {
         await navigator.share({
           title: 'Talent Unbound',
           text: shareText,
-          url: OFFICIAL_APP_URL,
+          url: shareUrl,
         });
       } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(shareText);
@@ -397,12 +415,17 @@ export function App() {
               strings={strings}
               currentUserId={uid}
               isOnline={isOnline}
+              preferredLanguage={store.language}
+              userInterests={store.interestsByUid[uid] ?? []}
               posts={store.posts}
               cachedOfflinePosts={store.offlinePosts}
               liveStreams={store.liveStreams}
               profiles={store.profiles}
               blockedUids={blockedUids}
+              notInterestedPostIds={store.notInterestedPostIds[uid] ?? []}
               likedPostIds={likedPostIds}
+              likedCommentIds={store.likedCommentIds[uid] ?? []}
+              pinnedCommentByPost={store.pinnedCommentByPost}
               followedUids={followedUids}
               unreadMessagesCount={unreadMessagesCount}
               unreadNotifsCount={unreadNotifsCount}
@@ -420,6 +443,17 @@ export function App() {
                   setToast(res.ok ? 'Comment deleted' : res.error ?? 'Denied');
                   return res.next;
                 });
+              }}
+              onToggleCommentLike={(commentId) =>
+                setStore((prev) => toggleCommentLikeData(prev, uid, commentId))
+              }
+              onTogglePinComment={(postId, commentId) => {
+                setStore((prev) => togglePinCommentData(prev, uid, postId, commentId));
+                setToast('Pinned comment updated');
+              }}
+              onNotInterested={(postId) => {
+                setStore((prev) => markNotInterestedData(prev, uid, postId));
+                setToast('Got it — we will show less like this');
               }}
               onDeletePost={(postId) => {
                 setStore((prev) => {
@@ -506,14 +540,19 @@ export function App() {
                 )
               }
               onSendGift={(stream, gift) => {
+                const idemKey = `gift_${crypto.randomUUID()}`;
                 setStore((prev) => {
                   const { next, error } = sendVirtualGiftData(
                     prev,
                     uid,
                     stream,
                     gift,
+                    idemKey,
                   );
-                  setToast(error ?? `Sent ${gift.emoji} ${gift.name}!`);
+                  setToast(
+                    error ??
+                      `Sent ${gift.emoji} ${gift.name}! (15% platform fee applied)`,
+                  );
                   return next;
                 });
               }}
@@ -599,12 +638,14 @@ export function App() {
                   setToast('Tarehe au CVV si sahihi / Invalid expiry or CVV');
                   return;
                 }
+                const idemKey = `dep_${crypto.randomUUID()}`;
                 setStore((prev) => {
                   const { next, error } = depositWithCardData(prev, uid, {
                     amountUsd: amount,
                     cardLast4: digits.slice(-4),
                     cardBrand: detectCardBrand(digits),
                     allocateToAds: toAds,
+                    idempotencyKey: idemKey,
                   });
                   setToast(
                     error ?? `Deposit $${amount.toFixed(2)} imefanikiwa!`,
@@ -613,6 +654,7 @@ export function App() {
                 });
               }}
               onCreateAdCampaign={(title, region, format, budget, postId) => {
+                const idemKey = `ad_${crypto.randomUUID()}`;
                 setStore((prev) => {
                   const { next, error } = createAdCampaignData(prev, uid, {
                     title,
@@ -620,23 +662,29 @@ export function App() {
                     mediaFormat: format,
                     dailyBudgetUsd: budget,
                     postId,
+                    idempotencyKey: idemKey,
                   });
                   setToast(error ?? 'Ad campaign launched worldwide!');
                   return next;
                 });
               }}
               onToggleCampaign={(campaignId) =>
-                setStore((prev) => toggleCampaignData(prev, campaignId))
+                setStore((prev) => toggleCampaignData(prev, uid, campaignId))
               }
               onRequestPayout={(amount, method) => {
+                const idemKey = `pay_${crypto.randomUUID()}`;
                 setStore((prev) => {
-                  const { next, error } = requestPayoutData(
+                  const { next, error, netUsd } = requestPayoutData(
                     prev,
                     uid,
                     amount,
                     method,
+                    idemKey,
                   );
-                  setToast(error ?? 'Payout requested!');
+                  setToast(
+                    error ??
+                      `Payout requested! Net $${(netUsd ?? amount).toFixed(2)} after 15% fee.`,
+                  );
                   return next;
                 });
               }}
@@ -645,40 +693,14 @@ export function App() {
                 setToast('Worldwide Monetization Activated!');
               }}
               onAdminVerifyCreator={(targetUid, verified) => {
-                setStore((prev) => {
-                  const updated = adminVerifyCreatorData(prev, targetUid, verified);
-                  return {
-                    ...updated,
-                    auditLogs: appendAuditLog(updated.auditLogs, {
-                      action: 'CREATOR_VERIFIED',
-                      actorUid: uid,
-                      actorRole: myRole,
-                      targetType: 'USER',
-                      targetId: targetUid,
-                      outcome: 'ALLOWED',
-                      note: verified ? 'Creator badge granted.' : 'Creator badge revoked.',
-                    }),
-                  };
-                });
-                setToast('Creator verification updated');
+                setStore((prev) =>
+                  adminVerifyCreatorData(prev, uid, targetUid, verified),
+                );
+                setToast('Creator verification processed');
               }}
               onAdminResolveReport={(reportId) => {
-                setStore((prev) => {
-                  const updated = adminResolveReportData(prev, reportId);
-                  return {
-                    ...updated,
-                    auditLogs: appendAuditLog(updated.auditLogs, {
-                      action: 'REPORT_RESOLVED',
-                      actorUid: uid,
-                      actorRole: myRole,
-                      targetType: 'SYSTEM',
-                      targetId: reportId,
-                      outcome: 'ALLOWED',
-                      note: 'Moderation report marked resolved.',
-                    }),
-                  };
-                });
-                setToast('Report resolved');
+                setStore((prev) => adminResolveReportData(prev, uid, reportId));
+                setToast('Report resolution processed');
               }}
               onAdminChangeRole={(targetUid, role) => {
                 setStore((prev) => {
@@ -1024,32 +1046,97 @@ export function App() {
                 <span>{strings.monetizedAdLabel}</span>
               </label>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (!postCaption.trim() && !postMediaUrl) {
-                    setToast('Add a caption or pick a photo/video');
-                    return;
-                  }
-                  setStore((prev) =>
-                    createPostData(prev, uid, {
-                      caption: postCaption || 'New performance on Talent Unbound!',
-                      mediaType: postMediaType,
-                      mediaUrl: postMediaUrl,
-                      category: postCategory,
-                      monetizedAd: postMonetized,
-                    }),
-                  );
-                  setPostCaption('');
-                  setPostMediaUrl(null);
-                  setShowCreateSheet(false);
-                  setActiveTab('home');
-                  setToast('Chapisho limechapishwa!');
-                }}
-                className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
-              >
-                {strings.publishPost}
-              </button>
+              {(store.drafts[uid] ?? []).length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
+                    Saved Drafts ({(store.drafts[uid] ?? []).length})
+                  </p>
+                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                    {(store.drafts[uid] ?? []).map((dft) => (
+                      <div
+                        key={dft.id}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#a855f7]/30 bg-[#1c102d] px-2.5 py-1 text-[11px]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPostCaption(dft.caption);
+                            setPostCategory(dft.category);
+                            setPostMediaType(dft.mediaType);
+                            setPostMonetized(dft.monetizedAd);
+                            setToast('Draft loaded');
+                          }}
+                          className="max-w-[140px] truncate text-white/90 hover:text-white cursor-pointer"
+                        >
+                          {dft.caption || dft.category}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStore((prev) => deleteDraftData(prev, uid, dft.id))
+                          }
+                          className="text-[#a89bb8] hover:text-[#fda4af] cursor-pointer"
+                          aria-label="Delete draft"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!postCaption.trim()) {
+                      setToast('Write a caption to save as draft');
+                      return;
+                    }
+                    setStore((prev) =>
+                      saveDraftData(prev, uid, {
+                        caption: postCaption,
+                        category: postCategory,
+                        mediaType: postMediaType,
+                        monetizedAd: postMonetized,
+                        allowComments: true,
+                        allowDownloads: true,
+                      }),
+                    );
+                    setToast('Saved to drafts');
+                  }}
+                  className="col-span-1 h-12 rounded-2xl border border-[#a855f7]/35 bg-[#1c102d] font-display text-xs font-bold text-[#d8b4fe] hover:bg-[#2a1742] cursor-pointer"
+                >
+                  Save Draft
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!postCaption.trim() && !postMediaUrl) {
+                      setToast('Add a caption or pick a photo/video');
+                      return;
+                    }
+                    setStore((prev) =>
+                      createPostData(prev, uid, {
+                        caption: postCaption || 'New performance on Talent Unbound!',
+                        mediaType: postMediaType,
+                        mediaUrl: postMediaUrl,
+                        category: postCategory,
+                        monetizedAd: postMonetized,
+                      }),
+                    );
+                    setPostCaption('');
+                    setPostMediaUrl(null);
+                    setShowCreateSheet(false);
+                    setActiveTab('home');
+                    setToast('Chapisho limechapishwa!');
+                  }}
+                  className="col-span-2 h-12 rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
+                >
+                  {strings.publishPost}
+                </button>
+              </div>
             </div>
           </div>
         )}

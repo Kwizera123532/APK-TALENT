@@ -3,6 +3,7 @@ export const OFFICIAL_APP_ICON = '/assets/aistudio/Neon_Orbit_T_App_Icon_9b7362d
 export const ADMIN_EMAIL = 'sebastien@grseirefugeesports.org';
 export const DEVELOPER_BRAND = 'GRSEI DIGITAL TEAM';
 export const ORGANIZATION_NAME = 'GRSEI';
+export const PLATFORM_FEE_RATE = 0.15; // Approved 15% platform fee
 
 export type UserRole =
   | 'SUPER_ADMIN'
@@ -117,17 +118,24 @@ export type TransactionType =
   | 'AD_SPEND'
   | 'GIFT_SENT'
   | 'GIFT_EARNED'
+  | 'PLATFORM_FEE'
   | 'AD_REVENUE'
-  | 'PAYOUT';
+  | 'PAYOUT'
+  | 'PAYOUT_REVERSAL'
+  | 'ADMIN_ADJUSTMENT';
 
 export interface WalletTransaction {
   id: string;
   userId: string;
   type: TransactionType;
   amountUsd: number;
+  platformFeeUsd?: number;
+  netAmountUsd?: number;
+  idempotencyKey?: string | null;
+  paymentReference?: string | null;
   description: string;
   referenceLast4: string | null;
-  status: 'COMPLETED' | 'PENDING';
+  status: 'COMPLETED' | 'PENDING' | 'FAILED' | 'REVERSED';
   createdAt: number;
 }
 

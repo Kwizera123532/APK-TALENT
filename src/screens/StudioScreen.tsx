@@ -7,6 +7,7 @@ import {
   Pause,
   Play,
   Radio,
+  ReceiptText,
   Settings,
   Shield,
   ShieldCheck,
@@ -111,6 +112,7 @@ export function StudioScreen({
   const [showDeposit, setShowDeposit] = useState(false);
   const [showCreateAd, setShowCreateAd] = useState(false);
   const [showWithdraw, setShowWithdraw] = useState(false);
+  const [selectedReceipt, setSelectedReceipt] = useState<WalletTransaction | null>(null);
 
   // Card deposit form
   const [cardNumber, setCardNumber] = useState('');
@@ -490,10 +492,37 @@ export function StudioScreen({
               <input
                 type="number"
                 min="1"
+                step="0.01"
                 value={payoutAmt}
                 onChange={(e) => setPayoutAmt(e.target.value)}
                 className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
               />
+              {Number(payoutAmt) >= 1 && (
+                <div className="rounded-xl border border-[#a855f7]/25 bg-[#1a1029] px-3 py-2.5 text-[11px] space-y-1.5">
+                  <div className="flex justify-between text-white/90">
+                    <span>Gross withdrawal</span>
+                    <span className="tabular-nums font-semibold">
+                      ${Number(payoutAmt).toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#a89bb8]">
+                    <span>Platform service fee (15%)</span>
+                    <span className="tabular-nums">
+                      -${(Math.round(Number(payoutAmt) * 15) / 100).toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#a89bb8]">
+                    <span>Payment-provider fee</span>
+                    <span>Separate (provider)</span>
+                  </div>
+                  <div className="flex justify-between border-t border-white/10 pt-1.5 font-bold text-[#10d981]">
+                    <span>Estimated net payout</span>
+                    <span className="tabular-nums">
+                      ${(Number(payoutAmt) - Math.round(Number(payoutAmt) * 15) / 100).toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              )}
               <input
                 value={payoutMethod}
                 onChange={(e) => setPayoutMethod(e.target.value)}
@@ -508,6 +537,93 @@ export function StudioScreen({
                 className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white cursor-pointer"
               >
                 Request Payout
+              </button>
+            </div>
+          </div>
+        )}
+
+        {selectedReceipt && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+            <div className="w-full max-w-sm space-y-3 rounded-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <div className="flex items-center gap-2">
+                  <ReceiptText className="h-5 w-5 text-[#ff79c6]" />
+                  <h3 className="font-display text-base font-bold">
+                    Transaction Receipt
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedReceipt(null)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-[#a89bb8]">Reference ID</span>
+                  <span className="font-mono text-white/90">{selectedReceipt.id}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#a89bb8]">Type</span>
+                  <span className="font-bold text-white">{selectedReceipt.type}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#a89bb8]">Status</span>
+                  <span
+                    className={`font-bold ${
+                      selectedReceipt.status === 'COMPLETED'
+                        ? 'text-[#10d981]'
+                        : selectedReceipt.status === 'PENDING'
+                          ? 'text-[#ffb800]'
+                          : 'text-[#fda4af]'
+                    }`}
+                  >
+                    {selectedReceipt.status}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#a89bb8]">Gross amount</span>
+                  <span className="tabular-nums font-semibold">
+                    ${selectedReceipt.amountUsd.toFixed(2)}
+                  </span>
+                </div>
+                {typeof selectedReceipt.platformFeeUsd === 'number' && (
+                  <div className="flex justify-between">
+                    <span className="text-[#a89bb8]">Platform service fee (15%)</span>
+                    <span className="tabular-nums text-[#fda4af]">
+                      -${selectedReceipt.platformFeeUsd.toFixed(2)}
+                    </span>
+                  </div>
+                )}
+                {selectedReceipt.type === 'PAYOUT' && (
+                  <div className="flex justify-between">
+                    <span className="text-[#a89bb8]">Payment-provider fee</span>
+                    <span className="text-[#a89bb8]">Separate</span>
+                  </div>
+                )}
+                {typeof selectedReceipt.netAmountUsd === 'number' && (
+                  <div className="flex justify-between border-t border-white/10 pt-2 font-bold text-[#10d981]">
+                    <span>Net amount</span>
+                    <span className="tabular-nums">
+                      ${selectedReceipt.netAmountUsd.toFixed(2)}
+                    </span>
+                  </div>
+                )}
+                <p className="rounded-xl bg-[#1a1029] p-2.5 text-[11px] text-[#d8c8eb]">
+                  {selectedReceipt.description}
+                </p>
+                <p className="text-[10px] text-[#7c6f8e]">
+                  {new Date(selectedReceipt.createdAt).toLocaleString()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedReceipt(null)}
+                className="h-10 w-full rounded-xl bg-[#ec008c] text-xs font-bold text-white cursor-pointer"
+              >
+                Close Receipt
               </button>
             </div>
           </div>
@@ -768,20 +884,28 @@ export function StudioScreen({
         {transactions.length > 0 && (
           <div className="space-y-2 pt-1">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#a89bb8]">
-              Recent Transactions
+              Recent Transactions (tap for receipt)
             </h3>
-            {transactions.slice(0, 5).map((tx) => (
-              <div
+            {transactions.slice(0, 6).map((tx) => (
+              <button
                 key={tx.id}
-                className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0e0717] px-3.5 py-2.5 text-xs"
+                type="button"
+                onClick={() => setSelectedReceipt(tx)}
+                className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-[#0e0717] px-3.5 py-2.5 text-left text-xs transition hover:border-[#a855f7]/45 cursor-pointer"
               >
-                <span className="truncate text-white/90 pr-2">
-                  {tx.description}
-                </span>
+                <div className="min-w-0 pr-2">
+                  <p className="truncate text-white/90">{tx.description}</p>
+                  <p className="text-[10px] text-[#7c6f8e]">
+                    {tx.status}
+                    {typeof tx.platformFeeUsd === 'number'
+                      ? ` • Fee $${tx.platformFeeUsd.toFixed(2)}`
+                      : ''}
+                  </p>
+                </div>
                 <span className="shrink-0 font-bold text-[#ff79c6] tabular-nums">
                   ${tx.amountUsd.toFixed(2)}
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -874,13 +998,13 @@ export function StudioScreen({
           </div>
         </div>
 
-        {/* GRSEI Administration & RBAC Console */}
+        {/* Talent Unbound Administration & RBAC Console */}
         {(isAdminUser || canAccessAdminConsole(myProfile?.role)) && (
           <div className="rounded-2xl border border-[#2da8ff]/35 bg-[#0e0717] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-1.5 font-display text-sm font-bold text-[#2da8ff]">
                 <Shield className="h-4 w-4" />
-                GRSEI Administration (RBAC)
+                Talent Unbound Administration (RBAC)
               </h3>
               <span className="rounded-full bg-[#2da8ff]/20 px-2 py-0.5 text-[9px] font-bold text-[#2da8ff]">
                 {ROLE_LABELS[myProfile?.role ?? 'SUPER_ADMIN']}

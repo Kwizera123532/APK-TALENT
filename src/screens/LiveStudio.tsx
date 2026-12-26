@@ -26,7 +26,6 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { CreatorAvatar } from '../components/MediaHelpers';
 import {
-  DEVELOPER_BRAND,
   OFFICIAL_APP_ICON,
   type GuestParticipant,
   type LiveMessage,
@@ -95,14 +94,14 @@ export function LiveStudio({
     activeStream?.title || 'Talent Unbound Live Show',
   );
   const [description, setDescription] = useState(
-    activeStream?.description || 'Live session powered by GRSEI DIGITAL TEAM',
+    activeStream?.description || 'Live session on Talent Unbound',
   );
   const [category, setCategory] = useState(activeStream?.category || 'Music');
   const [isAdultStream, setIsAdultStream] = useState(false);
 
   // Scene & branding overlays
   const [scene, setScene] = useState<SceneLayout>('SPLIT_DUAL');
-  const [showGrseiOverlay, setShowGrseiOverlay] = useState(true);
+  const [showBrandOverlay, setShowBrandOverlay] = useState(true);
   const [showLowerThird, setShowLowerThird] = useState(true);
   const [preset, setPreset] = useState<VideoPreset>('720p30');
 
@@ -472,10 +471,10 @@ export function LiveStudio({
           />
           <div className="min-w-0">
             <h1 className="truncate font-display text-sm sm:text-base font-extrabold tu-gradient-text leading-tight">
-              GRSEI LIVE Studio
+              Talent Unbound LIVE Studio
             </h1>
             <p className="truncate text-[10px] text-[#a89bb8]">
-              {DEVELOPER_BRAND} • {title}
+              Talent Unbound • {title}
             </p>
           </div>
         </div>
@@ -650,11 +649,11 @@ export function LiveStudio({
               />
             </label>
             <label className="flex items-center justify-between text-[11px] text-white/85 cursor-pointer">
-              <span>GRSEI Branding Overlay</span>
+              <span>Talent Unbound Watermark</span>
               <input
                 type="checkbox"
-                checked={showGrseiOverlay}
-                onChange={(e) => setShowGrseiOverlay(e.target.checked)}
+                checked={showBrandOverlay}
+                onChange={(e) => setShowBrandOverlay(e.target.checked)}
                 className="accent-[#ec008c]"
               />
             </label>
@@ -835,17 +834,17 @@ export function LiveStudio({
               )}
             </div>
 
-            {/* GRSEI Brand Watermark Overlay */}
-            {showGrseiOverlay && (
+            {/* Talent Unbound Brand Watermark Overlay */}
+            {showBrandOverlay && (
               <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-2 rounded-full bg-black/55 px-2.5 py-1 backdrop-blur-md border border-white/10">
                 <img
                   src={OFFICIAL_APP_ICON}
-                  alt="GRSEI"
+                  alt="Talent Unbound"
                   referrerPolicy="no-referrer"
                   className="h-4 w-4 rounded"
                 />
                 <span className="text-[10px] font-extrabold tracking-wide text-white">
-                  {DEVELOPER_BRAND}
+                  TALENT UNBOUND
                 </span>
               </div>
             )}

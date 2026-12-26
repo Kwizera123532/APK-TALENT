@@ -1,8 +1,9 @@
 import {
   ADMIN_EMAIL,
   DEFAULT_PRIVACY_SETTINGS,
+  GIFT_CATALOG,
   OFFICIAL_APP_ICON,
-  OFFICIAL_APP_URL,
+  PLATFORM_FEE_RATE,
   type AdCampaign,
   type AppLanguage,
   type AppNotification,
@@ -27,7 +28,22 @@ import {
   type WalletTransaction,
 } from '../types/talent';
 import { normalizeHandle } from '../utils/authValidators';
-import { generateSessionToken } from '../utils/securityPolicy';
+import {
+  calculateFinancialSplit,
+  generateSessionToken,
+  isSafeHttpUrl,
+} from '../utils/securityPolicy';
+
+export interface PostDraft {
+  id: string;
+  caption: string;
+  category: string;
+  mediaType: MediaType;
+  monetizedAd: boolean;
+  allowComments: boolean;
+  allowDownloads: boolean;
+  updatedAt: number;
+}
 
 export interface TalentStoreData {
   session: AuthSession | null;
@@ -43,6 +59,10 @@ export interface TalentStoreData {
   transactions: Record<string, WalletTransaction[]>;
   posts: SocialPost[];
   likedPostIds: Record<string, string[]>;
+  notInterestedPostIds: Record<string, string[]>;
+  likedCommentIds: Record<string, string[]>;
+  pinnedCommentByPost: Record<string, string>;
+  drafts: Record<string, PostDraft[]>;
   followedUids: Record<string, string[]>;
   comments: Record<string, PostComment[]>;
   liveStreams: LiveStream[];
@@ -53,6 +73,8 @@ export interface TalentStoreData {
   reports: ModerationReport[];
   auditLogs: AuditLogEntry[];
   deletionRequests: DeletionRequestRecord[];
+  processedIdempotencyKeys: string[];
+  processedPaymentReferences: string[];
   offlinePosts: CachedPostEntity[];
 }
 
@@ -69,13 +91,13 @@ function makeId(prefix: string): string {
 export function createInitialSeed(): TalentStoreData {
   const now = Date.now();
 
-  const grseiTeam: PublicProfile = {
+  const talentUnboundTeam: PublicProfile = {
     id: 'creator_talent_unbound',
     userId: 'creator_talent_unbound',
     displayName: 'Talent Unbound',
     handle: '@TalentUnbound',
     bio: 'Discover talent. Share your world. 🌍 A global stage for creators.',
-    websiteUrl: OFFICIAL_APP_URL,
+    websiteUrl: null,
     avatarUrl: OFFICIAL_APP_ICON,
     category: 'Official',
     visibility: 'public',
@@ -95,7 +117,7 @@ export function createInitialSeed(): TalentStoreData {
     displayName: 'Amani Creator',
     handle: '@amanicreator',
     bio: 'Afro-fusion choreographer & live stage performer. Talent has no borders 💜',
-    websiteUrl: OFFICIAL_APP_URL,
+    websiteUrl: null,
     avatarUrl: '/images/img_hero_creator.jpg',
     category: 'Dance',
     visibility: 'public',
@@ -115,7 +137,7 @@ export function createInitialSeed(): TalentStoreData {
     displayName: 'Kofi Synth',
     handle: '@kofisynth',
     bio: 'Afrobeats producer, analog synths & late-night studio sessions.',
-    websiteUrl: OFFICIAL_APP_URL,
+    websiteUrl: null,
     avatarUrl: '/images/img_post_music.jpg',
     category: 'Music',
     visibility: 'public',
@@ -135,7 +157,7 @@ export function createInitialSeed(): TalentStoreData {
     displayName: 'Peace Youth',
     handle: '@peaceyouth',
     bio: 'Together for peace ✌️ Community dance, music & youth sports.',
-    websiteUrl: OFFICIAL_APP_URL,
+    websiteUrl: null,
     avatarUrl: '/images/img_post_dance.jpg',
     category: 'Community',
     visibility: 'public',
@@ -152,10 +174,10 @@ export function createInitialSeed(): TalentStoreData {
   const demoCreatorD: PublicProfile = {
     id: 'creator_global_fans',
     userId: 'creator_global_fans',
-    displayName: 'GRSEI Live Stage',
-    handle: '@grseilive',
-    bio: 'Official live concerts, refugee sports highlights & community showcases.',
-    websiteUrl: OFFICIAL_APP_URL,
+    displayName: 'Talent Unbound Stage',
+    handle: '@tustage',
+    bio: 'Official live concerts, sports highlights & global creator showcases.',
+    websiteUrl: null,
     avatarUrl: '/images/img_live_stage.jpg',
     category: 'Sports',
     visibility: 'public',
@@ -171,12 +193,12 @@ export function createInitialSeed(): TalentStoreData {
 
   const post1: SocialPost = {
     id: 'showcase_hero_01',
-    authorId: grseiTeam.userId,
-    authorName: grseiTeam.displayName,
-    authorHandle: grseiTeam.handle,
+    authorId: talentUnboundTeam.userId,
+    authorName: talentUnboundTeam.displayName,
+    authorHandle: talentUnboundTeam.handle,
     authorAvatar: demoCreatorA.avatarUrl,
     caption: 'Talent has no borders... 💜',
-    hashtags: ['#TalentUnbound', '#DreamBig', '#GRSEI', '#Peace'],
+    hashtags: ['#TalentUnbound', '#DreamBig', '#GlobalCreators', '#Peace'],
     soundTitle: 'Original Sound - Talent Unbound',
     mediaType: 'VIDEO',
     mediaUrl: null,
@@ -201,7 +223,7 @@ export function createInitialSeed(): TalentStoreData {
     authorHandle: demoCreatorA.handle,
     authorAvatar: demoCreatorA.avatarUrl,
     caption: 'Afro-fusion rooftop choreography! Gonga like na shiriki na marafiki duniani kote.',
-    hashtags: ['#TalentUnbound', '#Dance', '#AfroFusion', '#GRSEI'],
+    hashtags: ['#TalentUnbound', '#Dance', '#AfroFusion', '#GlobalCreators'],
     soundTitle: 'Rooftop Beat (Live Edit) - Amani',
     mediaType: 'VIDEO',
     mediaUrl: null,
@@ -251,8 +273,8 @@ export function createInitialSeed(): TalentStoreData {
     authorHandle: demoCreatorD.handle,
     authorAvatar: demoCreatorD.avatarUrl,
     caption: 'Live arena energy! Thank you to every creator who showed up for peace and unity.',
-    hashtags: ['#GRSEI', '#LiveStage', '#Peace', '#GlobalCreators'],
-    soundTitle: 'Unity Anthem (Live) - GRSEI Stage',
+    hashtags: ['#TalentUnbound', '#LiveStage', '#Peace', '#GlobalCreators'],
+    soundTitle: 'Unity Anthem (Live) - Talent Unbound Stage',
     mediaType: 'VIDEO',
     mediaUrl: null,
     localDrawableKey: 'img_live_stage',
@@ -309,12 +331,16 @@ export function createInitialSeed(): TalentStoreData {
     locationByUid: {},
     interestsByUid: {},
     birthDateByUid: {},
-    profiles: [grseiTeam, demoCreatorA, demoCreatorB, demoCreatorC, demoCreatorD],
+    profiles: [talentUnboundTeam, demoCreatorA, demoCreatorB, demoCreatorC, demoCreatorD],
     privateAccounts: {},
     notifications: {},
     transactions: {},
     posts: [post1, post2, post3, post4],
     likedPostIds: {},
+    notInterestedPostIds: {},
+    likedCommentIds: {},
+    pinnedCommentByPost: {},
+    drafts: {},
     followedUids: {},
     comments: {
       [post1.id]: [
@@ -400,16 +426,18 @@ export function createInitialSeed(): TalentStoreData {
       {
         id: 'aud_seed_init',
         action: 'LIVE_STARTED',
-        actorHash: 'usr_grsei001',
+        actorHash: 'usr_tu000001',
         actorRole: 'GRSEI_ADMIN',
         targetType: 'SYSTEM',
         targetId: 'platform_boot',
         outcome: 'ALLOWED',
-        note: 'Talent Unbound GRSEI platform security & RBAC initialized.',
+        note: 'Talent Unbound platform security & RBAC initialized.',
         createdAt: now - 3_600_000,
       },
     ],
     deletionRequests: [],
+    processedIdempotencyKeys: [],
+    processedPaymentReferences: [],
     offlinePosts: [
       {
         postId: post1.id,
@@ -455,13 +483,27 @@ export function loadStore(): TalentStoreData {
     if (!raw) return createInitialSeed();
     const parsed = JSON.parse(raw) as Partial<TalentStoreData>;
     const seed = createInitialSeed();
+    const now = Date.now();
+    // Enforce session expiry on startup — never keep expired sessions active
+    const validSession =
+      parsed.session &&
+      (!parsed.session.expiresAt || parsed.session.expiresAt > now)
+        ? parsed.session
+        : null;
     return {
       ...seed,
       ...parsed,
+      session: validSession,
       likedPostIds: parsed.likedPostIds ?? {},
+      notInterestedPostIds: parsed.notInterestedPostIds ?? {},
+      likedCommentIds: parsed.likedCommentIds ?? {},
+      pinnedCommentByPost: parsed.pinnedCommentByPost ?? {},
+      drafts: parsed.drafts ?? {},
       followedUids: parsed.followedUids ?? {},
       auditLogs: parsed.auditLogs ?? seed.auditLogs,
       deletionRequests: parsed.deletionRequests ?? [],
+      processedIdempotencyKeys: parsed.processedIdempotencyKeys ?? [],
+      processedPaymentReferences: parsed.processedPaymentReferences ?? [],
     };
   } catch {
     return createInitialSeed();
@@ -513,9 +555,13 @@ function appendTransaction(
     userId: string;
     type: TransactionType;
     amountUsd: number;
+    platformFeeUsd?: number;
+    netAmountUsd?: number;
+    idempotencyKey?: string | null;
+    paymentReference?: string | null;
     description: string;
     referenceLast4?: string | null;
-    status?: 'COMPLETED' | 'PENDING';
+    status?: 'COMPLETED' | 'PENDING' | 'FAILED' | 'REVERSED';
   },
 ): Record<string, WalletTransaction[]> {
   const existing = state.transactions[params.userId] ?? [];
@@ -524,6 +570,10 @@ function appendTransaction(
     userId: params.userId,
     type: params.type,
     amountUsd: params.amountUsd,
+    platformFeeUsd: params.platformFeeUsd,
+    netAmountUsd: params.netAmountUsd,
+    idempotencyKey: params.idempotencyKey ?? null,
+    paymentReference: params.paymentReference ?? null,
     description: params.description,
     referenceLast4: params.referenceLast4 ?? null,
     status: params.status ?? 'COMPLETED',
@@ -568,7 +618,7 @@ export function bootstrapSession(
           displayName: session.displayName.slice(0, 80) || 'Talent Creator',
           handle: cleanHandle || '@creator',
           bio: 'Music & Acoustic · Talent Unbound',
-          websiteUrl: OFFICIAL_APP_URL,
+          websiteUrl: null,
           avatarUrl: session.photoUrl || OFFICIAL_APP_ICON,
           category: 'Music',
           visibility: 'public' as const,
@@ -624,10 +674,10 @@ export function bootstrapSession(
         id: makeId('ntf'),
         recipientId: session.uid,
         senderId: 'creator_talent_unbound',
-        senderName: 'GRSEI Team',
+        senderName: 'Talent Unbound Team',
         type: 'SYSTEM',
         title: 'Welcome to Talent Unbound!',
-        body: 'Share your talent worldwide. Official link: ' + OFFICIAL_APP_URL,
+        body: 'Discover talent, publish short-form videos, go LIVE, and connect worldwide.',
         targetId: null,
         read: false,
         createdAt: now - 120_000,
@@ -676,7 +726,7 @@ export function bootstrapSession(
     }> = [
       {
         otherId: 'creator_talent_unbound',
-        otherName: 'GRSEI Team',
+        otherName: 'Talent Unbound Team',
         preview: 'Welcome to Talent Unbound!',
         agoMs: 120_000,
         unread: 1,
@@ -788,6 +838,7 @@ export function updateProfileData(
     handle: string;
     bio: string;
     category: string;
+    websiteUrl?: string | null;
     avatarUrl?: string | null;
     location?: string | null;
   },
@@ -800,6 +851,17 @@ export function updateProfileData(
   if (!isHandleAvailable(state, uid, cleanHandle)) {
     return { next: state, error: `Username ${cleanHandle} is already taken` };
   }
+  let nextWebsiteUrl: string | null | undefined = undefined;
+  if (updates.websiteUrl !== undefined) {
+    const trimmedUrl = (updates.websiteUrl ?? '').trim();
+    if (!trimmedUrl) {
+      nextWebsiteUrl = null;
+    } else if (!isSafeHttpUrl(trimmedUrl) || trimmedUrl.startsWith('blob:') || trimmedUrl.startsWith('/')) {
+      return { next: state, error: 'Website URL must start with https:// or http://' };
+    } else {
+      nextWebsiteUrl = trimmedUrl.slice(0, 200);
+    }
+  }
   const now = Date.now();
   const profiles = state.profiles.map((p) =>
     p.userId === uid
@@ -809,6 +871,7 @@ export function updateProfileData(
           handle: cleanHandle,
           bio: updates.bio.trim().slice(0, 300),
           category: updates.category.trim().slice(0, 40) || 'Creator',
+          websiteUrl: nextWebsiteUrl !== undefined ? nextWebsiteUrl : p.websiteUrl ?? null,
           avatarUrl: updates.avatarUrl !== undefined ? updates.avatarUrl : p.avatarUrl,
           updatedAt: now,
         }
@@ -820,6 +883,96 @@ export function updateProfileData(
       : state.locationByUid;
 
   return { next: { ...state, profiles, locationByUid } };
+}
+
+export function saveDraftData(
+  state: TalentStoreData,
+  uid: string,
+  draft: Omit<PostDraft, 'id' | 'updatedAt'> & { id?: string },
+): TalentStoreData {
+  const existing = state.drafts[uid] ?? [];
+  const nextDraft: PostDraft = {
+    id: draft.id || makeId('dft'),
+    caption: draft.caption.trim().slice(0, 1000),
+    category: draft.category || 'Talent',
+    mediaType: draft.mediaType,
+    monetizedAd: draft.monetizedAd,
+    allowComments: draft.allowComments,
+    allowDownloads: draft.allowDownloads,
+    updatedAt: Date.now(),
+  };
+  const filtered = existing.filter((d) => d.id !== nextDraft.id);
+  return {
+    ...state,
+    drafts: {
+      ...state.drafts,
+      [uid]: [nextDraft, ...filtered].slice(0, 15),
+    },
+  };
+}
+
+export function deleteDraftData(
+  state: TalentStoreData,
+  uid: string,
+  draftId: string,
+): TalentStoreData {
+  const existing = state.drafts[uid] ?? [];
+  return {
+    ...state,
+    drafts: {
+      ...state.drafts,
+      [uid]: existing.filter((d) => d.id !== draftId),
+    },
+  };
+}
+
+export function markNotInterestedData(
+  state: TalentStoreData,
+  uid: string,
+  postId: string,
+): TalentStoreData {
+  const existing = state.notInterestedPostIds[uid] ?? [];
+  if (existing.includes(postId)) return state;
+  return {
+    ...state,
+    notInterestedPostIds: {
+      ...state.notInterestedPostIds,
+      [uid]: [postId, ...existing].slice(0, 300),
+    },
+  };
+}
+
+export function toggleCommentLikeData(
+  state: TalentStoreData,
+  uid: string,
+  commentId: string,
+): TalentStoreData {
+  const existing = state.likedCommentIds[uid] ?? [];
+  const next = existing.includes(commentId)
+    ? existing.filter((id) => id !== commentId)
+    : [commentId, ...existing].slice(0, 500);
+  return {
+    ...state,
+    likedCommentIds: { ...state.likedCommentIds, [uid]: next },
+  };
+}
+
+export function togglePinCommentData(
+  state: TalentStoreData,
+  uid: string,
+  postId: string,
+  commentId: string,
+): TalentStoreData {
+  const post = state.posts.find((p) => p.id === postId);
+  if (!post || post.authorId !== uid) return state;
+  const currentPinned = state.pinnedCommentByPost[postId];
+  const nextPinned = { ...state.pinnedCommentByPost };
+  if (currentPinned === commentId) {
+    delete nextPinned[postId];
+  } else {
+    nextPinned[postId] = commentId;
+  }
+  return { ...state, pinnedCommentByPost: nextPinned };
 }
 
 export function createPostData(
@@ -834,6 +987,9 @@ export function createPostData(
   },
 ): TalentStoreData {
   const author = state.profiles.find((p) => p.userId === uid);
+  if (author?.suspended) return state;
+  const safeMediaUrl =
+    params.mediaUrl && isSafeHttpUrl(params.mediaUrl) ? params.mediaUrl : null;
   const now = Date.now();
   const post: SocialPost = {
     id: makeId('post'),
@@ -845,8 +1001,8 @@ export function createPostData(
     hashtags: ['#TalentUnbound', `#${(params.category || 'Talent').replace(/\s+/g, '')}`],
     soundTitle: `Original Sound - ${author?.displayName || 'Talent Unbound'}`,
     mediaType: params.mediaType,
-    mediaUrl: params.mediaUrl,
-    localDrawableKey: params.mediaUrl ? null : 'img_hero_creator',
+    mediaUrl: safeMediaUrl,
+    localDrawableKey: safeMediaUrl ? null : 'img_hero_creator',
     category: params.category || 'Talent',
     visibility: 'public',
     likesCount: 0,
@@ -953,7 +1109,8 @@ export function addCommentData(
   text: string,
 ): TalentStoreData {
   const post = state.posts.find((p) => p.id === postId);
-  if (!post || !text.trim()) return state;
+  const actor = state.profiles.find((p) => p.userId === uid);
+  if (!post || !text.trim() || actor?.suspended) return state;
   const now = Date.now();
   const comment: PostComment = {
     id: makeId('cmt'),
@@ -1073,6 +1230,7 @@ export function startLiveStreamData(
   category: string,
 ): { next: TalentStoreData; streamId: string } {
   const host = state.profiles.find((p) => p.userId === uid);
+  if (host?.suspended) return { next: state, streamId: '' };
   const streamId = makeId('live');
   const now = Date.now();
   const stream: LiveStream = {
@@ -1118,7 +1276,8 @@ export function sendLiveMessageData(
   streamId: string,
   text: string,
 ): TalentStoreData {
-  if (!text.trim()) return state;
+  const sender = state.profiles.find((p) => p.userId === uid);
+  if (!text.trim() || sender?.suspended) return state;
   const msg: LiveMessage = {
     id: makeId('lmsg'),
     streamId,
@@ -1145,82 +1304,155 @@ export function sendVirtualGiftData(
   uid: string,
   stream: LiveStream,
   gift: VirtualGift,
+  idempotencyKey?: string,
 ): { next: TalentStoreData; error?: string } {
+  const senderProfile = state.profiles.find((p) => p.userId === uid);
+  if (senderProfile?.suspended) {
+    return { next: state, error: 'Suspended accounts cannot send gifts' };
+  }
   const acct = state.privateAccounts[uid];
-  const balance = acct?.walletBalanceUsd ?? 0;
-  if (stream.status !== 'LIVE') {
+  if (!acct) {
+    return { next: state, error: 'Account not found' };
+  }
+  const canonicalStream = state.liveStreams.find((s) => s.id === stream.id);
+  if (!canonicalStream || canonicalStream.status !== 'LIVE') {
     return { next: state, error: 'Stream has ended' };
   }
-  if (balance < gift.priceUsd) {
+  // Never trust client-supplied gift price: resolve from canonical catalog
+  const catalogGift = GIFT_CATALOG.find((g) => g.id === gift.id);
+  if (!catalogGift) {
+    return { next: state, error: 'Invalid gift item' };
+  }
+  // Idempotency guard prevents duplicate gift charges
+  if (idempotencyKey && state.processedIdempotencyKeys.includes(idempotencyKey)) {
+    return { next: state, error: 'Duplicate gift transaction ignored' };
+  }
+  const split = calculateFinancialSplit(catalogGift.priceUsd, PLATFORM_FEE_RATE);
+  const balance = acct.walletBalanceUsd ?? 0;
+  if (balance < split.grossUsd) {
     return {
       next: state,
       error: `Insufficient wallet balance ($${balance.toFixed(2)}). Please deposit via Card in Studio.`,
     };
   }
   const now = Date.now();
-  const nextAcct: PrivateAccount = {
+  const nextSenderBalance = Number(((Math.round(balance * 100) - Math.round(split.grossUsd * 100)) / 100).toFixed(2));
+  const nextPrivateAccounts: Record<string, PrivateAccount> = {
+    ...state.privateAccounts,
+  };
+  nextPrivateAccounts[uid] = {
     ...acct,
-    walletBalanceUsd: Number((acct.walletBalanceUsd - gift.priceUsd).toFixed(2)),
+    walletBalanceUsd: nextSenderBalance,
     totalEarningsUsd:
-      stream.hostId === uid
-        ? Number((acct.totalEarningsUsd + gift.priceUsd * 0.85).toFixed(2))
+      canonicalStream.hostId === uid
+        ? Number(((Math.round(acct.totalEarningsUsd * 100) + Math.round(split.netAmountUsd * 100)) / 100).toFixed(2))
         : acct.totalEarningsUsd,
     updatedAt: now,
   };
-  const transactions = appendTransaction(state, {
+
+  // Credit recipient creator (85% net after 15% platform fee)
+  let transactions = appendTransaction(state, {
     userId: uid,
     type: 'GIFT_SENT',
-    amountUsd: gift.priceUsd,
-    description: `Sent ${gift.emoji} ${gift.name} to ${stream.hostName}`,
+    amountUsd: split.grossUsd,
+    platformFeeUsd: split.platformFeeUsd,
+    netAmountUsd: split.netAmountUsd,
+    idempotencyKey: idempotencyKey ?? null,
+    description: `Sent ${catalogGift.emoji} ${catalogGift.name} to ${canonicalStream.hostName} (15% platform fee: $${split.platformFeeUsd.toFixed(2)})`,
   });
+
+  if (canonicalStream.hostId !== uid) {
+    const existingHostAcct = nextPrivateAccounts[canonicalStream.hostId];
+    if (existingHostAcct) {
+      nextPrivateAccounts[canonicalStream.hostId] = {
+        ...existingHostAcct,
+        totalEarningsUsd: Number(
+          ((Math.round(existingHostAcct.totalEarningsUsd * 100) + Math.round(split.netAmountUsd * 100)) / 100).toFixed(2),
+        ),
+        updatedAt: now,
+      };
+    }
+    transactions = appendTransaction(
+      { ...state, transactions },
+      {
+        userId: canonicalStream.hostId,
+        type: 'GIFT_EARNED',
+        amountUsd: split.netAmountUsd,
+        platformFeeUsd: split.platformFeeUsd,
+        netAmountUsd: split.netAmountUsd,
+        idempotencyKey: idempotencyKey ? `${idempotencyKey}:credit` : null,
+        description: `Received ${catalogGift.emoji} ${catalogGift.name} (net 85% after 15% fee)`,
+      },
+    );
+  }
+
+  transactions = appendTransaction(
+    { ...state, transactions },
+    {
+      userId: canonicalStream.hostId,
+      type: 'PLATFORM_FEE',
+      amountUsd: split.platformFeeUsd,
+      platformFeeUsd: split.platformFeeUsd,
+      netAmountUsd: 0,
+      idempotencyKey: idempotencyKey ? `${idempotencyKey}:fee` : null,
+      description: `Talent Unbound 15% platform fee (${catalogGift.name})`,
+    },
+  );
+
   const liveStreams = state.liveStreams.map((s) =>
-    s.id === stream.id
+    s.id === canonicalStream.id
       ? {
           ...s,
-          giftsTotalUsd: Number((s.giftsTotalUsd + gift.priceUsd).toFixed(2)),
+          giftsTotalUsd: Number(
+            ((Math.round(s.giftsTotalUsd * 100) + Math.round(split.grossUsd * 100)) / 100).toFixed(2),
+          ),
           updatedAt: now,
         }
       : s,
   );
   const msg: LiveMessage = {
     id: makeId('gift'),
-    streamId: stream.id,
+    streamId: canonicalStream.id,
     visibility: 'public',
     senderId: uid,
     senderName: state.session?.displayName || 'Supporter',
-    text: `Sent ${gift.emoji} ${gift.name} ($${gift.priceUsd.toFixed(2)})!`,
+    text: `Sent ${catalogGift.emoji} ${catalogGift.name} ($${split.grossUsd.toFixed(2)})!`,
     gift: true,
-    giftName: gift.name,
-    giftAmountUsd: gift.priceUsd,
+    giftName: catalogGift.name,
+    giftAmountUsd: split.grossUsd,
     createdAt: now,
   };
   const liveMessages = {
     ...state.liveMessages,
-    [stream.id]: [...(state.liveMessages[stream.id] ?? []), msg],
+    [canonicalStream.id]: [...(state.liveMessages[canonicalStream.id] ?? []), msg],
   };
   let notifications = state.notifications;
-  if (stream.hostId !== uid) {
+  if (canonicalStream.hostId !== uid) {
     notifications = appendNotification(
       { ...state, notifications },
       {
-        recipientId: stream.hostId,
+        recipientId: canonicalStream.hostId,
         senderId: uid,
         senderName: state.session?.displayName || 'Supporter',
         type: 'GIFT',
         title: 'Virtual Gift Received!',
-        body: `You received ${gift.emoji} ${gift.name} ($${gift.priceUsd.toFixed(2)}) on your Live.`,
-        targetId: stream.id,
+        body: `You received ${catalogGift.emoji} ${catalogGift.name} ($${split.netAmountUsd.toFixed(2)} net after 15% fee).`,
+        targetId: canonicalStream.id,
       },
     );
   }
+  const processedIdempotencyKeys = idempotencyKey
+    ? [idempotencyKey, ...state.processedIdempotencyKeys].slice(0, 500)
+    : state.processedIdempotencyKeys;
   return {
     next: {
       ...state,
-      privateAccounts: { ...state.privateAccounts, [uid]: nextAcct },
+      privateAccounts: nextPrivateAccounts,
       transactions,
       liveStreams,
       liveMessages,
       notifications,
+      processedIdempotencyKeys,
     },
   };
 }
@@ -1278,7 +1510,8 @@ export function sendDirectMessageData(
   conv: Conversation,
   text: string,
 ): TalentStoreData {
-  if (!text.trim()) return state;
+  const sender = state.profiles.find((p) => p.userId === uid);
+  if (!text.trim() || sender?.suspended || !conv.memberUids.includes(uid)) return state;
   const now = Date.now();
   const msg: ChatMessage = {
     id: makeId('dm'),

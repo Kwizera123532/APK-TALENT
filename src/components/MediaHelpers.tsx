@@ -1,6 +1,7 @@
 import { BadgeCheck, CircleDollarSign } from 'lucide-react';
 import { useState } from 'react';
 import { OFFICIAL_APP_ICON } from '../types/talent';
+import { isSafeHttpUrl } from '../utils/securityPolicy';
 import { resolveBundledDrawable } from '../utils/securityUtils';
 
 interface CreatorAvatarProps {
@@ -19,7 +20,8 @@ export function CreatorAvatar({
   squareGlow = false,
 }: CreatorAvatarProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const resolved = avatarUrl || (squareGlow ? OFFICIAL_APP_ICON : null);
+  const safeAvatar = avatarUrl && isSafeHttpUrl(avatarUrl) ? avatarUrl : null;
+  const resolved = safeAvatar || (squareGlow ? OFFICIAL_APP_ICON : null);
   const initial = name.trim().charAt(0).toUpperCase() || 'T';
 
   if (squareGlow) {
@@ -120,7 +122,8 @@ export function PostMediaGraphic({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  const src = mediaUrl || resolveBundledDrawable(localDrawableKey);
+  const safeMediaUrl = mediaUrl && isSafeHttpUrl(mediaUrl) ? mediaUrl : null;
+  const src = safeMediaUrl || resolveBundledDrawable(localDrawableKey);
 
   if (!src || failed) {
     return (

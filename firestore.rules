@@ -46,6 +46,13 @@ service cloud.firestore {
              (isSignedIn() && exists(/databases/$(database)/documents/moderators/$(request.auth.uid)));
     }
 
+    function isNotSuspended() {
+      return isSignedIn() && (
+        !exists(/databases/$(database)/documents/public_profiles/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/public_profiles/$(request.auth.uid)).data.get('suspended', false) == false
+      );
+    }
+
     // --- VALIDATION HELPERS ---
     function isValidPublicProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
@@ -241,16 +248,16 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(logId) &&
                        incoming().keys().hasAll(['action', 'actorHash', 'actorRole', 'targetType', 'targetId', 'outcome', 'note', 'createdAt']) &&
                        incoming().outcome in ['ALLOWED', 'DENIED'] &&
-                       incoming().note is string && incoming().note.size() <= 300;
+                       incoming().note is string && incoming().note.size() <= 300 &&
+                       (isAdmin() || incoming().actorRole in ['USER', 'CREATOR']);
       allow update, delete: if false;
     }
 
     match /deletion_requests/{reqId} {
-      allow get: if isSignedIn() && (existing().accountHash == request.auth.uid || isAdmin());
-      allow list: if isAdmin();
+      allow get, list: if isAdmin();
       allow create: if isSignedIn() && isValidId(reqId) &&
                        incoming().keys().hasAll(['referenceId', 'accountHash', 'status', 'requestedVia', 'removedItemsSummary', 'completedAt']) &&
-                       incoming().status in ['PENDING', 'COMPLETED'];
+                       incoming().status in ['PENDING', 'PENDING_VERIFICATION', 'COMPLETED'];
       allow update, delete: if false;
     }
 
@@ -330,7 +337,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(postId) && (existing().visibility == 'public' || existing().authorId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().visibility == 'public' || existing().authorId == request.auth.uid || isAdminToken());
 
-      allow create: if isSignedIn() && isValidId(postId) &&
+      allow create: if isNotSuspended() && isValidId(postId) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['authorId', 'authorName', 'authorHandle', 'caption', 'mediaType', 'category', 'visibility', 'likesCount', 'commentsCount', 'viewsCount', 'sharesCount', 'boosted', 'sponsored', 'monetizedAd', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'authorAvatar', 'caption', 'mediaType', 'mediaUrl', 'localDrawableKey', 'category', 'visibility', 'likesCount', 'commentsCount', 'viewsCount', 'sharesCount', 'boosted', 'sponsored', 'monetizedAd', 'createdAt', 'updatedAt']) &&
@@ -350,7 +357,7 @@ service cloud.firestore {
       match /comments/{commentId} {
         allow get: if isSignedIn() && isValidId(commentId) && existing().postVisibility == 'public';
         allow list: if isSignedIn() && existing().postVisibility == 'public';
-        allow create: if isSignedIn() && isValidId(commentId) &&
+        allow create: if isNotSuspended() && isValidId(commentId) &&
                          incoming().authorId == request.auth.uid &&
                          incoming().postId == postId &&
                          incoming().keys().hasAll(['postId', 'postVisibility', 'authorId', 'authorName', 'text', 'createdAt']) &&

@@ -208,7 +208,7 @@ export function LiveScreen({
                     {strings.sendGift}
                   </h3>
                   <p className="text-xs text-[#a89bb8]">
-                    Wallet: ${(privateAccount?.walletBalanceUsd ?? 0).toFixed(2)}
+                    Wallet: ${(privateAccount?.walletBalanceUsd ?? 0).toFixed(2)} • 85% goes to creator (15% platform fee)
                   </p>
                 </div>
                 <button

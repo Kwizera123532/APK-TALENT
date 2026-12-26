@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { LegalModal, type LegalDocType } from '../components/LegalModals';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import {
   CreatorAvatar,
   CreatorBadgesRow,
@@ -38,9 +39,7 @@ import type { AppStrings } from '../i18n/appStrings';
 import {
   APP_LANGUAGES,
   DEFAULT_PRIVACY_SETTINGS,
-  DEVELOPER_BRAND,
   OFFICIAL_APP_ICON,
-  OFFICIAL_APP_URL,
   type AppLanguage,
   type CachedPostEntity,
   type DeletionRequestRecord,
@@ -49,7 +48,7 @@ import {
   type PublicProfile,
   type SocialPost,
 } from '../types/talent';
-import { canDeletePost } from '../utils/securityPolicy';
+import { canDeletePost, isSafeHttpUrl } from '../utils/securityPolicy';
 import { formatCompactCount, verifyPin } from '../utils/securityUtils';
 
 type ProfileSubView =
@@ -84,6 +83,7 @@ interface ProfileScreenProps {
     handle: string;
     bio: string;
     category: string;
+    websiteUrl?: string;
     location?: string;
   }) => void;
   onEnable2FA: (pin: string, phone: string) => void;
@@ -156,6 +156,7 @@ export function ProfileScreen({
   const [editHandle, setEditHandle] = useState(myProfile?.handle ?? '');
   const [editBio, setEditBio] = useState(myProfile?.bio ?? '');
   const [editCategory, setEditCategory] = useState(myProfile?.category ?? 'Music');
+  const [editWebsite, setEditWebsite] = useState(myProfile?.websiteUrl ?? '');
   const [editLocation, setEditLocation] = useState(userLocation);
 
   // 2FA modal state
@@ -169,12 +170,18 @@ export function ProfileScreen({
   const [delPhrase, setDelPhrase] = useState('');
   const [delError, setDelError] = useState<string | null>(null);
 
-  const copyOfficialLink = async () => {
+  const shareOrigin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://talentunbound.app';
+  const profileShareUrl = `${shareOrigin}/?u=${encodeURIComponent(
+    profile?.handle || '@TalentUnbound',
+  )}`;
+
+  const copyProfileLink = async () => {
     try {
-      await navigator.clipboard.writeText(OFFICIAL_APP_URL);
-      onToast('Official link copied!');
+      await navigator.clipboard.writeText(profileShareUrl);
+      onToast('Profile link copied!');
     } catch {
-      onToast(OFFICIAL_APP_URL);
+      onToast(profileShareUrl);
     }
   };
 
@@ -692,16 +699,17 @@ export function ProfileScreen({
                 </span>
                 <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
+              <PWAInstallButton />
               <button
                 type="button"
                 onClick={() => setShowAbout(true)}
                 className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
               >
-                <Link2 className="h-4 w-4 text-[#ff79c6]" />
-                <span className="flex-1 truncate text-xs font-medium text-[#ff79c6]">
-                  {OFFICIAL_APP_URL}
+                <Info className="h-4 w-4 text-[#ff79c6]" />
+                <span className="flex-1 truncate text-sm font-medium">
+                  About Talent Unbound
                 </span>
-                <ExternalLink className="h-4 w-4 text-[#a89bb8]" />
+                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
             </div>
           </div>
@@ -716,7 +724,7 @@ export function ProfileScreen({
           </button>
 
           <p className="text-center text-[10px] text-[#7c6f8e]">
-            {DEVELOPER_BRAND} • Talent Unbound Web Studio
+            Talent Unbound • Independent Global Creator Platform
           </p>
         </div>
 
@@ -734,17 +742,19 @@ export function ProfileScreen({
                 Talent Unbound
               </h3>
               <p className="text-xs text-[#a89bb8]">
-                Developed and Supported by <strong>{DEVELOPER_BRAND}</strong>.
+                An independent global platform for short-form videos, creativity, LIVE experiences, and creator monetization.
               </p>
-              <a
-                href={OFFICIAL_APP_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#ec008c]/20 px-4 py-2 text-xs font-bold text-[#ff79c6] hover:underline"
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAbout(false);
+                  setLegalDoc('privacy');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#ec008c]/20 px-4 py-2 text-xs font-bold text-[#ff79c6] hover:underline cursor-pointer"
               >
-                <span>{OFFICIAL_APP_URL}</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+                <Shield className="h-3.5 w-3.5" />
+                <span>Legal &amp; Privacy Notice</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setShowAbout(false)}
@@ -767,12 +777,12 @@ export function ProfileScreen({
                 <QrCode className="h-36 w-36 text-[#12091e]" />
               </div>
               <p className="text-[11px] text-[#a89bb8] break-all">
-                {OFFICIAL_APP_URL}
+                {profileShareUrl}
               </p>
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={copyOfficialLink}
+                  onClick={copyProfileLink}
                   className="flex-1 rounded-xl bg-[#ec008c] py-2.5 text-xs font-bold text-white cursor-pointer"
                 >
                   Copy Link
@@ -1104,12 +1114,12 @@ export function ProfileScreen({
                   type="button"
                   onClick={() => {
                     setShowMenu(false);
-                    copyOfficialLink();
+                    copyProfileLink();
                   }}
                   className="flex w-full items-center gap-2.5 px-4 py-3 text-left text-xs font-semibold hover:bg-white/10 cursor-pointer"
                 >
                   <Link2 className="h-4 w-4 text-[#2da8ff]" />
-                  <span>Copy Official Link</span>
+                  <span>Copy Profile Link</span>
                 </button>
               </div>
             )}
@@ -1161,15 +1171,20 @@ export function ProfileScreen({
           <p className="mt-4 max-w-[300px] text-xs leading-relaxed text-white/90">
             {profile?.bio || 'Music & Acoustic · Talent Unbound'}
           </p>
-          <a
-            href={profile?.websiteUrl || OFFICIAL_APP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-[#ff79c6] hover:underline"
-          >
-            <Link2 className="h-3.5 w-3.5" />
-            <span>grseirefugeesports.org/talent-unbound</span>
-          </a>
+          {/* Optional user-supplied website link only (never auto-injected third-party org links) */}
+          {profile?.websiteUrl &&
+            isSafeHttpUrl(profile.websiteUrl) &&
+            !profile.websiteUrl.toLowerCase().includes('grseirefugeesports.org') && (
+              <a
+                href={profile.websiteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#a855f7]/35 bg-[#a855f7]/12 px-3 py-1 text-xs font-semibold text-[#d8b4fe] hover:underline"
+              >
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                <span className="max-w-[240px] truncate">{profile.websiteUrl}</span>
+              </a>
+            )}
 
           <div className="mt-5 flex w-full max-w-[290px] items-center justify-center gap-2">
             {isOwnProfile ? (
@@ -1180,6 +1195,7 @@ export function ProfileScreen({
                   setEditHandle(myProfile?.handle ?? '');
                   setEditBio(myProfile?.bio ?? '');
                   setEditCategory(myProfile?.category ?? 'Music');
+                  setEditWebsite(myProfile?.websiteUrl ?? '');
                   setShowEdit(true);
                 }}
                 className="flex-1 rounded-xl bg-[#272031] py-2.5 text-sm font-bold text-white transition hover:bg-[#342a42] cursor-pointer"
@@ -1216,9 +1232,9 @@ export function ProfileScreen({
 
             <button
               type="button"
-              onClick={copyOfficialLink}
+              onClick={copyProfileLink}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1a1324] border border-white/10 text-white hover:bg-[#271d36] cursor-pointer"
-              aria-label="Share official link"
+              aria-label="Share profile link"
             >
               <ChevronDown className="h-4 w-4" />
             </button>
@@ -1382,6 +1398,13 @@ export function ProfileScreen({
                 className="rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
               />
             </div>
+            <input
+              type="url"
+              value={editWebsite}
+              onChange={(e) => setEditWebsite(e.target.value)}
+              placeholder="Optional website (https://...)"
+              className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
+            />
             <button
               type="button"
               onClick={() => {
@@ -1390,6 +1413,7 @@ export function ProfileScreen({
                   handle: editHandle,
                   bio: editBio,
                   category: editCategory,
+                  websiteUrl: editWebsite,
                   location: editLocation,
                 });
                 setShowEdit(false);

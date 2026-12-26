@@ -61,6 +61,24 @@ export function deletePostData(
 ): { next: TalentStoreData; ok: boolean; error?: string } {
   const actorProfile = state.profiles.find((p) => p.userId === actorUid);
   const actorRole: UserRole = actorProfile?.role ?? 'USER';
+  if (actorProfile?.suspended) {
+    return {
+      next: {
+        ...state,
+        auditLogs: appendAuditLog(state.auditLogs, {
+          action: 'UNAUTHORIZED_DELETE_ATTEMPT',
+          actorUid,
+          actorRole,
+          targetType: 'POST',
+          targetId: postId,
+          outcome: 'DENIED',
+          note: 'Blocked post deletion from suspended account.',
+        }),
+      },
+      ok: false,
+      error: 'Suspended accounts cannot delete posts.',
+    };
+  }
   const post = state.posts.find((p) => p.id === postId);
 
   if (!post) {
@@ -401,9 +419,9 @@ export function adminChangeRoleData(
   targetUid: string,
   newRole: UserRole,
 ): { next: TalentStoreData; ok: boolean; error?: string } {
-  const actorRole: UserRole =
-    state.profiles.find((p) => p.userId === actorUid)?.role ?? 'USER';
-  if (!canManageRoles(actorRole)) {
+  const actorProfile = state.profiles.find((p) => p.userId === actorUid);
+  const actorRole: UserRole = actorProfile?.role ?? 'USER';
+  if (actorProfile?.suspended || !canManageRoles(actorRole)) {
     return {
       next: {
         ...state,
@@ -446,10 +464,10 @@ export function adminToggleSuspendData(
   actorUid: string,
   targetUid: string,
 ): { next: TalentStoreData; ok: boolean; error?: string } {
-  const actorRole: UserRole =
-    state.profiles.find((p) => p.userId === actorUid)?.role ?? 'USER';
+  const actorProfile = state.profiles.find((p) => p.userId === actorUid);
+  const actorRole: UserRole = actorProfile?.role ?? 'USER';
   const target = state.profiles.find((p) => p.userId === targetUid);
-  if (!target || !canSuspendUser(actorRole, target.role)) {
+  if (actorProfile?.suspended || !target || !canSuspendUser(actorRole, target.role)) {
     return {
       next: {
         ...state,
@@ -484,7 +502,7 @@ export function adminToggleSuspendData(
         targetType: 'USER',
         targetId: anonymizeActorId(targetUid),
         outcome: 'ALLOWED',
-        note: nextSuspended ? 'Account suspended by GRSEI Admin.' : 'Account reinstated.',
+        note: nextSuspended ? 'Account suspended by Platform Admin.' : 'Account reinstated.',
       }),
     },
   };

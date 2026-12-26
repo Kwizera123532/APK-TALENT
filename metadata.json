@@ -1,6 +1,6 @@
 {
   "name": "Talent Unbound",
-  "description": "Global creator social platform by GRSEI DIGITAL TEAM with professional LIVE Studio, multi-guest broadcasting, virtual gifts, private messaging, analytics, RBAC moderation, and full account/post deletion.",
+  "description": "Independent global short-form video and creator platform with professional LIVE Studio, multi-guest broadcasting, virtual gifts, private messaging, analytics, RBAC moderation, and full account/post deletion.",
   "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -4,23 +4,66 @@ function bytesToHex(bytes: Uint8Array): string {
     .join('');
 }
 
+function hexToBytes(hex: string): Uint8Array {
+  const clean = hex.length % 2 === 0 ? hex : `0${hex}`;
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+const PBKDF2_ITERATIONS = 100_000;
+
 export async function hashPin(pin: string, saltHex?: string): Promise<string> {
-  const salt =
-    saltHex ??
-    bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
-  const data = new TextEncoder().encode(`${salt}:${pin}`);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return `${salt}:${bytesToHex(new Uint8Array(digest))}`;
+  const salt = saltHex ?? bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(pin),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const derived = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: hexToBytes(salt) as BufferSource,
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256,
+  );
+  return `pbkdf2$${salt}$${bytesToHex(new Uint8Array(derived))}`;
 }
 
 export async function verifyPin(
   pin: string,
   storedHash: string | null | undefined,
 ): Promise<boolean> {
-  if (!storedHash || !storedHash.includes(':')) return false;
+  if (!storedHash || !pin) return false;
+  if (storedHash.startsWith('pbkdf2$')) {
+    const parts = storedHash.split('$');
+    if (parts.length !== 3 || !parts[1] || !parts[2]) return false;
+    const candidate = await hashPin(pin, parts[1]);
+    return timingSafeEqualStr(candidate, storedHash);
+  }
+  // Backward compatibility for legacy salt:sha256 hashes
+  if (!storedHash.includes(':')) return false;
   const salt = storedHash.slice(0, storedHash.indexOf(':'));
-  const candidate = await hashPin(pin, salt);
-  return candidate === storedHash;
+  const data = new TextEncoder().encode(`${salt}:${pin}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  const candidate = `${salt}:${bytesToHex(new Uint8Array(digest))}`;
+  return timingSafeEqualStr(candidate, storedHash);
 }
 
 export function validateCardLuhn(digitsOnly: string): boolean {

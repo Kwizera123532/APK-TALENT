@@ -1,15 +1,14 @@
-import { ChevronDown, ExternalLink, Globe, Lock, Shield, Trash2 } from 'lucide-react';
+import { ChevronDown, Globe, Lock, Shield, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { stringsFor } from '../i18n/appStrings';
 import {
   APP_LANGUAGES,
-  DEVELOPER_BRAND,
   OFFICIAL_APP_ICON,
-  OFFICIAL_APP_URL,
   type AppLanguage,
   type DeletionRequestRecord,
 } from '../types/talent';
 import { LegalModal, type LegalDocType } from './LegalModals';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface AuthScreenProps {
   currentLanguage: AppLanguage;
@@ -165,15 +164,9 @@ export function AuthScreen({
             </button>
           </div>
 
-          <a
-            href={OFFICIAL_APP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-6 inline-flex items-center gap-1.5 text-xs font-medium text-[#ff79c6] hover:underline"
-          >
-            <span>grseirefugeesports.org/talent-unbound</span>
-            <ExternalLink className="h-3 w-3" />
-          </a>
+          <div className="mt-6">
+            <PWAInstallButton compact />
+          </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#a89bb8]">
             <button
@@ -202,7 +195,7 @@ export function AuthScreen({
           <div className="mt-4 flex items-center justify-center gap-1.5 text-[10px] text-[#a89bb8]">
             <Lock className="h-3 w-3 shrink-0 text-[#a855f7]" />
             <span>
-              {strings.securityBadge} • {DEVELOPER_BRAND}
+              {strings.securityBadge} • Talent Unbound
             </span>
           </div>
         </div>

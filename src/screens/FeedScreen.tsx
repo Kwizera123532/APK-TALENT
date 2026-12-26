@@ -1,10 +1,12 @@
 import {
   Bell,
   Bookmark,
+  EyeOff,
   Flag,
   Heart,
   MessageCircle,
   Music2,
+  Pin,
   Plus,
   Search,
   Send,
@@ -21,12 +23,14 @@ import {
 import type { AppStrings } from '../i18n/appStrings';
 import {
   OFFICIAL_APP_ICON,
+  type AppLanguage,
   type CachedPostEntity,
   type LiveStream,
   type PostComment,
   type PublicProfile,
   type SocialPost,
 } from '../types/talent';
+import { rankForYouPosts } from '../utils/recommendationEngine';
 import { formatCompactCount } from '../utils/securityUtils';
 import { canDeleteComment, canDeletePost } from '../utils/securityPolicy';
 
@@ -34,12 +38,17 @@ interface FeedScreenProps {
   strings: AppStrings;
   currentUserId: string;
   isOnline: boolean;
+  preferredLanguage?: AppLanguage;
+  userInterests?: string[];
   posts: SocialPost[];
   cachedOfflinePosts: CachedPostEntity[];
   liveStreams: LiveStream[];
   profiles: PublicProfile[];
   blockedUids: string[];
+  notInterestedPostIds?: string[];
   likedPostIds: string[];
+  likedCommentIds?: string[];
+  pinnedCommentByPost?: Record<string, string>;
   followedUids: string[];
   unreadMessagesCount: number;
   unreadNotifsCount: number;
@@ -48,6 +57,9 @@ interface FeedScreenProps {
   onSharePost: (post: SocialPost) => void;
   onAddComment: (postId: string, text: string) => void;
   onDeleteComment: (postId: string, commentId: string) => void;
+  onToggleCommentLike?: (commentId: string) => void;
+  onTogglePinComment?: (postId: string, commentId: string) => void;
+  onNotInterested?: (postId: string) => void;
   onDeletePost: (postId: string) => void;
   onSaveOffline: (post: SocialPost) => void;
   onFollowCreator: (targetUid: string) => void;
@@ -64,12 +76,17 @@ export function FeedScreen({
   strings,
   currentUserId,
   isOnline,
+  preferredLanguage = 'en',
+  userInterests = [],
   posts,
   cachedOfflinePosts,
   liveStreams,
   profiles,
   blockedUids,
+  notInterestedPostIds = [],
   likedPostIds,
+  likedCommentIds = [],
+  pinnedCommentByPost = {},
   followedUids,
   unreadMessagesCount,
   unreadNotifsCount,
@@ -78,6 +95,9 @@ export function FeedScreen({
   onSharePost,
   onAddComment,
   onDeleteComment,
+  onToggleCommentLike,
+  onTogglePinComment,
+  onNotInterested,
   onDeletePost,
   onSaveOffline,
   onFollowCreator,
@@ -89,7 +109,7 @@ export function FeedScreen({
   onOpenNotifications,
   onViewCreatorProfile,
 }: FeedScreenProps) {
-  const [feedTab, setFeedTab] = useState<'foryou' | 'following' | 'global'>('foryou');
+  const [feedTab, setFeedTab] = useState<'foryou' | 'following' | 'friends' | 'global'>('foryou');
   const [commentPostId, setCommentPostId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
   const [reportPostId, setReportPostId] = useState<string | null>(null);
@@ -123,13 +143,37 @@ export function FeedScreen({
           updatedAt: c.cachedAtMillis,
         }));
 
-  const unblocked = sourcePosts.filter((p) => !blockedUids.includes(p.authorId));
+  const ranked = rankForYouPosts({
+    posts: sourcePosts,
+    profiles,
+    currentUserId,
+    userInterests,
+    followedUids,
+    likedPostIds,
+    blockedUids,
+    notInterestedPostIds,
+    preferredLanguage,
+  });
+  const reasonByPostId = new Map(ranked.map((r) => [r.post.id, r.reason]));
+
+  const unblocked = sourcePosts.filter(
+    (p) => !blockedUids.includes(p.authorId) && !notInterestedPostIds.includes(p.id),
+  );
   const filteredPosts =
-    feedTab === 'following'
-      ? unblocked.filter(
-          (p) => followedUids.includes(p.authorId) || p.authorId === currentUserId,
-        )
-      : unblocked;
+    feedTab === 'foryou'
+      ? ranked.map((r) => r.post)
+      : feedTab === 'following'
+        ? unblocked.filter(
+            (p) => followedUids.includes(p.authorId) || p.authorId === currentUserId,
+          )
+        : feedTab === 'friends'
+          ? unblocked.filter(
+              (p) =>
+                p.authorId === currentUserId ||
+                (followedUids.includes(p.authorId) &&
+                  (profiles.find((u) => u.userId === p.authorId)?.verified ?? false)),
+            )
+          : unblocked;
 
   const displayPosts = filteredPosts.length > 0 ? filteredPosts : unblocked;
   const savedSet = new Set(
@@ -204,13 +248,14 @@ export function FeedScreen({
           </div>
         </div>
 
-        {/* Second Row: For You | Following | Global + Search Icon */}
+        {/* Second Row: For You | Following | Friends | Global + Search Icon */}
         <div className="pointer-events-auto mt-3 flex items-center justify-between">
-          <div className="flex items-center gap-5">
+          <div className="flex items-center gap-4">
             {(
               [
                 { id: 'foryou', label: 'For You' },
                 { id: 'following', label: strings.following },
+                { id: 'friends', label: 'Friends' },
                 { id: 'global', label: 'Global' },
               ] as const
             ).map((tab) => {
@@ -397,11 +442,18 @@ export function FeedScreen({
 
                 {/* Bottom-Left Creator Info, Caption, Hashtags & Sound */}
                 <div className="absolute bottom-24 left-4 right-20 z-10 space-y-1.5">
-                  {post.sponsored && (
-                    <span className="inline-block rounded-full bg-[#ec008c]/85 px-2.5 py-0.5 text-[10px] font-bold text-white">
-                      {strings.sponsoredLabel}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {post.sponsored && (
+                      <span className="inline-block rounded-full bg-[#ec008c]/85 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                        {strings.sponsoredLabel}
+                      </span>
+                    )}
+                    {feedTab === 'foryou' && reasonByPostId.get(post.id) && (
+                      <span className="inline-block rounded-full bg-black/50 border border-white/15 px-2 py-0.5 text-[9px] font-semibold text-white/85 backdrop-blur-sm">
+                        {reasonByPostId.get(post.id)}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => onViewCreatorProfile(post.authorId)}
@@ -458,39 +510,90 @@ export function FeedScreen({
                   No comments yet. Be the first!
                 </p>
               ) : (
-                (commentsByPost[commentPostId] ?? []).map((cmt) => {
-                  const myRole = profiles.find((p) => p.userId === currentUserId)?.role;
-                  const targetPost = posts.find((p) => p.id === commentPostId);
-                  const allowDelCmt = canDeleteComment(
-                    currentUserId,
-                    myRole,
-                    cmt.authorId,
-                    targetPost?.authorId,
-                  );
-                  return (
-                    <div
-                      key={cmt.id}
-                      className="flex items-start justify-between gap-2 rounded-2xl bg-[#1a0f2a] px-3.5 py-2.5 border border-[#a855f7]/15"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#ff79c6]">
-                          {cmt.authorName}
-                        </p>
-                        <p className="mt-0.5 text-sm text-white/95">{cmt.text}</p>
+                [...(commentsByPost[commentPostId] ?? [])]
+                  .sort((a, b) => {
+                    const pinnedId = pinnedCommentByPost[commentPostId];
+                    if (a.id === pinnedId) return -1;
+                    if (b.id === pinnedId) return 1;
+                    return 0;
+                  })
+                  .map((cmt) => {
+                    const myRole = profiles.find((p) => p.userId === currentUserId)?.role;
+                    const targetPost = posts.find((p) => p.id === commentPostId);
+                    const allowDelCmt = canDeleteComment(
+                      currentUserId,
+                      myRole,
+                      cmt.authorId,
+                      targetPost?.authorId,
+                    );
+                    const isPinned = pinnedCommentByPost[commentPostId] === cmt.id;
+                    const isCmtLiked = likedCommentIds.includes(cmt.id);
+                    const isPostAuthor = targetPost?.authorId === currentUserId;
+                    return (
+                      <div
+                        key={cmt.id}
+                        className={`flex items-start justify-between gap-2 rounded-2xl px-3.5 py-2.5 border ${
+                          isPinned
+                            ? 'bg-[#2a1040] border-[#ec008c]/45'
+                            : 'bg-[#1a0f2a] border-[#a855f7]/15'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-xs font-bold text-[#ff79c6]">
+                              {cmt.authorName}
+                            </p>
+                            {isPinned && (
+                              <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-[#fde68a]">
+                                <Pin className="h-2.5 w-2.5" /> Pinned
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-sm text-white/95">{cmt.text}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {onToggleCommentLike && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleCommentLike(cmt.id)}
+                              className="rounded-lg p-1.5 hover:bg-white/10 cursor-pointer"
+                              aria-label="Like comment"
+                            >
+                              <Heart
+                                className={`h-3.5 w-3.5 ${
+                                  isCmtLiked
+                                    ? 'fill-[#ec008c] text-[#ec008c]'
+                                    : 'text-[#a89bb8]'
+                                }`}
+                              />
+                            </button>
+                          )}
+                          {isPostAuthor && onTogglePinComment && (
+                            <button
+                              type="button"
+                              onClick={() => onTogglePinComment(commentPostId, cmt.id)}
+                              className={`rounded-lg p-1.5 hover:bg-white/10 cursor-pointer ${
+                                isPinned ? 'text-[#fde68a]' : 'text-[#a89bb8]'
+                              }`}
+                              aria-label="Pin comment"
+                            >
+                              <Pin className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {allowDelCmt && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteComment(commentPostId, cmt.id)}
+                              className="rounded-lg p-1.5 text-[#fda4af] hover:bg-[#f43f5e]/20 cursor-pointer"
+                              aria-label="Delete comment"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      {allowDelCmt && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteComment(commentPostId, cmt.id)}
-                          className="shrink-0 rounded-lg p-1.5 text-[#fda4af] hover:bg-[#f43f5e]/20 cursor-pointer"
-                          aria-label="Delete comment"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })
+                    );
+                  })
               )}
             </div>
             <div className="flex items-center gap-2">
@@ -544,6 +647,19 @@ export function FeedScreen({
               onChange={(e) => setReportReason(e.target.value)}
               className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#ec008c]"
             />
+            {onNotInterested && (
+              <button
+                type="button"
+                onClick={() => {
+                  onNotInterested(reportPostId);
+                  setReportPostId(null);
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-semibold text-white/90 hover:bg-white/10 cursor-pointer"
+              >
+                <EyeOff className="h-3.5 w-3.5 text-[#c084fc]" />
+                <span>Not Interested (tune For You)</span>
+              </button>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"
