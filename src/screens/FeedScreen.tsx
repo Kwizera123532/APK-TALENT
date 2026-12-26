@@ -202,17 +202,21 @@ export function FeedScreen({
       {/* Top Floating TikTok Overlay Header */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/80 via-black/35 to-transparent px-4 pt-3 pb-5">
         <div className="pointer-events-auto flex items-center justify-between gap-2">
-          {/* Gradient Brand Wordmark */}
+          {/* Stacked Gradient Brand Wordmark + PNG Logo (matching official design) */}
           <div className="flex items-center gap-2 min-w-0">
             <img
-              src={OFFICIAL_APP_ICON}
+              src="/pwa-192x192.png"
               alt="Talent Unbound"
-              referrerPolicy="no-referrer"
-              className="h-7 w-7 rounded-lg object-cover border border-[#ff2aa3]/50"
+              className="h-8 w-8 rounded-lg object-contain border border-[#ff2aa3]/55 bg-black"
             />
-            <span className="font-display text-lg font-extrabold tracking-tight leading-none tu-gradient-text truncate">
-              Talent Unbound
-            </span>
+            <div className="flex flex-col leading-[0.95] min-w-0">
+              <span className="font-display text-[15px] font-extrabold tracking-tight tu-gradient-text truncate">
+                Talent
+              </span>
+              <span className="font-display text-[15px] font-extrabold tracking-tight text-white truncate">
+                Unbound
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">

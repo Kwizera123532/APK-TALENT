@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   Bell,
   Bookmark,
+  Camera,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -15,6 +16,7 @@ import {
   Link2,
   Lock,
   LogOut,
+  Menu,
   MoreVertical,
   Play,
   QrCode,
@@ -24,10 +26,11 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Upload,
   User,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { LegalModal, type LegalDocType } from '../components/LegalModals';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import {
@@ -35,6 +38,14 @@ import {
   CreatorBadgesRow,
   PostMediaGraphic,
 } from '../components/MediaHelpers';
+import {
+  ProfileMenuDrawer,
+  type ProfileMenuTarget,
+} from '../components/ProfileMenuDrawer';
+import {
+  SettingsDetailView,
+  type SettingsDetailKey,
+} from '../components/SettingsDetailView';
 import type { AppStrings } from '../i18n/appStrings';
 import {
   APP_LANGUAGES,
@@ -48,8 +59,20 @@ import {
   type PublicProfile,
   type SocialPost,
 } from '../types/talent';
-import { canDeletePost, isSafeHttpUrl } from '../utils/securityPolicy';
+import {
+  canDeletePost,
+  isSafeAvatarSrc,
+  isSafeHttpUrl,
+  validateUploadFile,
+} from '../utils/securityPolicy';
 import { formatCompactCount, verifyPin } from '../utils/securityUtils';
+
+export type StudioLaunchTab =
+  | 'dashboard'
+  | 'tools'
+  | 'account_check'
+  | 'academy'
+  | 'advertise';
 
 type ProfileSubView =
   | 'profile'
@@ -58,7 +81,12 @@ type ProfileSubView =
   | 'notifications'
   | 'manage_posts'
   | 'delete_account'
-  | 'interactions';
+  | 'interactions'
+  | 'activity_centre'
+  | 'watch_history'
+  | 'offline_videos'
+  | 'favorites'
+  | 'detail';
 
 interface ProfileScreenProps {
   strings: AppStrings;
@@ -71,6 +99,8 @@ interface ProfileScreenProps {
   privateAccount: PrivateAccount | null;
   allPosts: SocialPost[];
   likedPostIds: string[];
+  watchHistoryIds?: string[];
+  favoritePostIds?: string[];
   savedOfflinePosts: CachedPostEntity[];
   allProfiles: PublicProfile[];
   userLocation: string;
@@ -83,6 +113,7 @@ interface ProfileScreenProps {
     handle: string;
     bio: string;
     category: string;
+    avatarUrl?: string | null;
     websiteUrl?: string;
     location?: string;
   }) => void;
@@ -94,6 +125,12 @@ interface ProfileScreenProps {
   onDeletePost: (postId: string) => void;
   onDeleteAccount: () => DeletionRequestRecord;
   onUnblockUser: (targetUid: string) => void;
+  onUnmuteUser?: (targetUid: string) => void;
+  onToggleDeactivate?: (deactivated: boolean) => void;
+  onDownloadData?: () => void;
+  onSubmitProblemReport?: (reason: string) => void;
+  onOpenStudioTab?: (tab: StudioLaunchTab) => void;
+  onOpenLiveStudio?: () => void;
   onToggleFollow: (targetUid: string) => void;
   onMessageCreator: (creator: PublicProfile) => void;
   onBack?: () => void;
@@ -113,6 +150,8 @@ export function ProfileScreen({
   privateAccount,
   allPosts,
   likedPostIds,
+  watchHistoryIds = [],
+  favoritePostIds = [],
   savedOfflinePosts,
   allProfiles,
   userLocation,
@@ -128,6 +167,12 @@ export function ProfileScreen({
   onDeletePost,
   onDeleteAccount,
   onUnblockUser,
+  onUnmuteUser,
+  onToggleDeactivate,
+  onDownloadData,
+  onSubmitProblemReport,
+  onOpenStudioTab,
+  onOpenLiveStudio,
   onToggleFollow,
   onMessageCreator,
   onBack,
@@ -136,8 +181,10 @@ export function ProfileScreen({
   onToast,
 }: ProfileScreenProps) {
   const [subView, setSubView] = useState<ProfileSubView>(initialSubView);
+  const [detailKey, setDetailKey] = useState<SettingsDetailKey>('account_info');
   const [profileTab, setProfileTab] = useState<'grid' | 'reels' | 'likes' | 'saved'>('grid');
   const [showMenu, setShowMenu] = useState(false);
+  const [showDrawer, setShowDrawer] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [showQR, setShowQR] = useState(false);
@@ -158,6 +205,84 @@ export function ProfileScreen({
   const [editCategory, setEditCategory] = useState(myProfile?.category ?? 'Music');
   const [editWebsite, setEditWebsite] = useState(myProfile?.websiteUrl ?? '');
   const [editLocation, setEditLocation] = useState(userLocation);
+  const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(
+    myProfile?.avatarUrl ?? null,
+  );
+  const [editAvatarError, setEditAvatarError] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  const openEditModal = () => {
+    setEditName(myProfile?.displayName ?? '');
+    setEditHandle(myProfile?.handle ?? '');
+    setEditBio(myProfile?.bio ?? '');
+    setEditCategory(myProfile?.category ?? 'Music');
+    setEditWebsite(myProfile?.websiteUrl ?? '');
+    setEditLocation(userLocation);
+    setEditAvatarUrl(myProfile?.avatarUrl ?? null);
+    setEditAvatarError(null);
+    setShowEdit(true);
+  };
+
+  const handleAvatarFileSelected = (file: File | undefined) => {
+    if (!file) return;
+    setEditAvatarError(null);
+    const check = validateUploadFile(file);
+    if (!check.ok || !file.type.startsWith('image/')) {
+      setEditAvatarError(
+        check.error ?? 'Please select a valid PNG, JPG, WebP, or GIF image.',
+      );
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawDataUrl) {
+        setEditAvatarError('Could not read the selected image.');
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const size = 360;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setEditAvatarUrl(rawDataUrl);
+          return;
+        }
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        const compressed = canvas.toDataURL(
+          file.type === 'image/png' ? 'image/png' : 'image/jpeg',
+          0.86,
+        );
+        const finalSrc = isSafeAvatarSrc(compressed) ? compressed : rawDataUrl;
+        setEditAvatarUrl(finalSrc);
+        if (isOwnProfile && !showEdit && myProfile) {
+          onUpdateProfile({
+            displayName: myProfile.displayName,
+            handle: myProfile.handle,
+            bio: myProfile.bio ?? '',
+            category: myProfile.category ?? 'Music',
+            avatarUrl: finalSrc,
+            websiteUrl: myProfile.websiteUrl ?? undefined,
+            location: userLocation,
+          });
+        }
+      };
+      img.onerror = () => {
+        setEditAvatarError('Could not process that image file.');
+      };
+      img.src = rawDataUrl;
+    };
+    reader.onerror = () => {
+      setEditAvatarError('Failed to load image file.');
+    };
+    reader.readAsDataURL(file);
+  };
 
   // 2FA modal state
   const [pin, setPin] = useState('');
@@ -186,6 +311,255 @@ export function ProfileScreen({
   };
 
   const myOwnPosts = allPosts.filter((p) => p.authorId === myProfile?.userId);
+
+  const openDetail = (key: SettingsDetailKey) => {
+    setDetailKey(key);
+    setSubView('detail');
+  };
+
+  const handleMenuNavigate = (target: ProfileMenuTarget) => {
+    switch (target) {
+      case 'balance':
+      case 'gifts':
+      case 'earnings':
+      case 'transactions':
+      case 'withdrawals':
+      case 'creator_studio':
+        onOpenStudioTab?.('dashboard');
+        return;
+      case 'creator_academy':
+        onOpenStudioTab?.('academy');
+        return;
+      case 'promote':
+      case 'creator_benefits':
+        onOpenStudioTab?.('advertise');
+        return;
+      case 'account_check':
+        onOpenStudioTab?.('account_check');
+        return;
+      case 'live_centre':
+        if (onOpenLiveStudio) onOpenLiveStudio();
+        else onOpenStudioTab?.('tools');
+        return;
+      case 'activity_centre':
+        setSubView('activity_centre');
+        return;
+      case 'watch_history':
+        setSubView('watch_history');
+        return;
+      case 'offline_videos':
+        setSubView('offline_videos');
+        return;
+      case 'saved_videos':
+        setProfileTab('saved');
+        setSubView('profile');
+        return;
+      case 'favorites':
+        setSubView('favorites');
+        return;
+      case 'qr_code':
+        setSubView('settings');
+        setShowQR(true);
+        return;
+      case 'share_profile':
+        copyProfileLink();
+        return;
+      case 'edit_profile':
+        openEditModal();
+        return;
+      case 'settings':
+        setSubView('settings');
+        return;
+      case 'help_centre':
+        openDetail('help_centre');
+        return;
+      case 'about':
+        setSubView('settings');
+        setShowAbout(true);
+        return;
+      case 'logout':
+        onSignOut();
+        return;
+    }
+  };
+
+  // --- SUB-VIEW: SETTINGS DETAIL ---
+  if (subView === 'detail') {
+    return (
+      <SettingsDetailView
+        detailKey={detailKey}
+        myProfile={myProfile}
+        privateAccount={privateAccount}
+        allProfiles={allProfiles}
+        privacy={privacy}
+        userLocation={userLocation}
+        onBack={() => setSubView('settings')}
+        onUpdatePrivacy={onUpdatePrivacy}
+        onUnblockUser={onUnblockUser}
+        onUnmuteUser={(targetUid) => onUnmuteUser?.(targetUid)}
+        onToggleDeactivate={(deactivated) => onToggleDeactivate?.(deactivated)}
+        onDownloadData={() => onDownloadData?.()}
+        onSubmitReport={(reason) => onSubmitProblemReport?.(reason)}
+        onSignOut={onSignOut}
+        onToast={onToast}
+      />
+    );
+  }
+
+  // --- SUB-VIEW: PERSONAL TOOLS (Watch History, Favorites, Offline, Activity Centre) ---
+  if (
+    subView === 'watch_history' ||
+    subView === 'favorites' ||
+    subView === 'offline_videos' ||
+    subView === 'activity_centre'
+  ) {
+    const toolTitle =
+      subView === 'watch_history'
+        ? 'Watch History'
+        : subView === 'favorites'
+          ? 'Favorites'
+          : subView === 'offline_videos'
+            ? 'Offline Videos'
+            : 'Activity Centre';
+
+    const listPosts =
+      subView === 'watch_history'
+        ? watchHistoryIds
+            .map((id) => allPosts.find((p) => p.id === id))
+            .filter((p): p is SocialPost => Boolean(p))
+        : subView === 'favorites'
+          ? allPosts.filter((p) => favoritePostIds.includes(p.id))
+          : [];
+
+    return (
+      <div className="min-h-full w-full overflow-y-auto bg-black pb-28 text-white no-scrollbar">
+        <div className="flex items-center justify-between px-4 pt-5 pb-3">
+          <button
+            type="button"
+            onClick={() => setSubView('profile')}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <h1 className="font-display text-lg font-bold">{toolTitle}</h1>
+          <div className="w-9" />
+        </div>
+
+        <div className="space-y-3 px-4">
+          {subView === 'activity_centre' ? (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-2xl tu-card-purple p-4">
+                  <p className="text-[11px] text-[#a89bb8]">Videos Watched</p>
+                  <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-white">
+                    {watchHistoryIds.length}
+                  </p>
+                </div>
+                <div className="rounded-2xl tu-card-purple p-4">
+                  <p className="text-[11px] text-[#a89bb8]">Favorites</p>
+                  <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-white">
+                    {favoritePostIds.length}
+                  </p>
+                </div>
+                <div className="rounded-2xl tu-card-purple p-4">
+                  <p className="text-[11px] text-[#a89bb8]">Liked Videos</p>
+                  <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-white">
+                    {likedPostIds.length}
+                  </p>
+                </div>
+                <div className="rounded-2xl tu-card-purple p-4">
+                  <p className="text-[11px] text-[#a89bb8]">Saved Offline</p>
+                  <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-white">
+                    {savedOfflinePosts.length}
+                  </p>
+                </div>
+              </div>
+              <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
+                <button
+                  type="button"
+                  onClick={() => setSubView('watch_history')}
+                  className="flex w-full items-center justify-between px-4 py-3.5 text-left text-sm font-semibold hover:bg-white/5 cursor-pointer"
+                >
+                  <span>View Watch History</span>
+                  <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubView('favorites')}
+                  className="flex w-full items-center justify-between px-4 py-3.5 text-left text-sm font-semibold hover:bg-white/5 cursor-pointer"
+                >
+                  <span>View Favorites</span>
+                  <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubView('offline_videos')}
+                  className="flex w-full items-center justify-between px-4 py-3.5 text-left text-sm font-semibold hover:bg-white/5 cursor-pointer"
+                >
+                  <span>Manage Offline Videos</span>
+                  <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+                </button>
+              </div>
+            </div>
+          ) : subView === 'offline_videos' ? (
+            savedOfflinePosts.length === 0 ? (
+              <p className="py-12 text-center text-xs text-[#a89bb8]">
+                No offline videos saved yet. Tap Save on any video in the feed.
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 gap-[2px] bg-black">
+                {savedOfflinePosts.map((c) => (
+                  <button
+                    key={c.postId}
+                    type="button"
+                    onClick={onOpenFeed}
+                    className="relative aspect-[3/4] overflow-hidden bg-[#12091e] cursor-pointer"
+                  >
+                    <PostMediaGraphic
+                      mediaUrl={c.mediaUrl}
+                      localDrawableKey={c.localDrawableKey}
+                      alt={c.caption}
+                      className="h-full w-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )
+          ) : listPosts.length === 0 ? (
+            <p className="py-12 text-center text-xs text-[#a89bb8]">
+              {subView === 'watch_history'
+                ? 'Your watch history is empty. Watch or interact with videos in the feed.'
+                : 'No favorite videos yet. Tap Favorite on videos you want to revisit.'}
+            </p>
+          ) : (
+            <div className="grid grid-cols-3 gap-[2px] bg-black">
+              {listPosts.map((post) => (
+                <button
+                  key={post.id}
+                  type="button"
+                  onClick={onOpenFeed}
+                  className="relative aspect-[3/4] overflow-hidden bg-[#12091e] cursor-pointer"
+                >
+                  <PostMediaGraphic
+                    mediaUrl={post.mediaUrl}
+                    localDrawableKey={post.localDrawableKey}
+                    alt={post.caption}
+                    className="h-full w-full object-cover"
+                  />
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-1.5 pb-1.5 pt-5 text-left">
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-white tabular-nums">
+                      <Play className="h-2.5 w-2.5 fill-white" />
+                      {formatCompactCount(post.viewsCount)}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   // --- SUB-VIEW: DELETE ACCOUNT (4-step verified flow) ---
   if (subView === 'delete_account') {
@@ -525,78 +899,187 @@ export function ProfileScreen({
             <ChevronRight className="h-5 w-5 text-[#a89bb8]" />
           </button>
 
-          {/* Activity Group */}
+          {/* Group 1: Activity */}
           <div>
-            <p className="mb-2 px-1 text-xs font-bold text-[#a89bb8]">Activity</p>
+            <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
+              Activity
+            </p>
+            <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
+              {(
+                [
+                  { label: `Manage Posts (${myOwnPosts.length})`, action: () => setSubView('manage_posts'), icon: Film, accent: 'text-[#ff79c6]' },
+                  { label: 'Content Preferences', action: () => openDetail('content_preferences'), icon: Sparkles, accent: 'text-[#d8b4fe]' },
+                  { label: 'LIVE Settings', action: () => openDetail('live_settings'), icon: Play, accent: 'text-[#ec008c]' },
+                  { label: 'Notifications', action: () => setSubView('notifications'), icon: Bell, accent: 'text-[#d8b4fe]' },
+                  { label: `Screen Time & Well-being (${privacy.screenTimeMinutes}m)`, action: () => openDetail('screen_time'), icon: Clock, accent: 'text-[#c084fc]' },
+                  { label: 'Family Safety / Family Pairing', action: () => openDetail('family_safety'), icon: ShieldCheck, accent: 'text-[#10d981]' },
+                ]
+              ).map((row) => (
+                <button
+                  key={row.label}
+                  type="button"
+                  onClick={row.action}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
+                >
+                  <row.icon className={`h-4 w-4 shrink-0 ${row.accent}`} />
+                  <span className="flex-1 text-sm font-medium">{row.label}</span>
+                  <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Group 2: Account */}
+          <div>
+            <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
+              Account
+            </p>
+            <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
+              {(
+                [
+                  { label: 'Account Information', action: () => openDetail('account_info'), icon: User },
+                  { label: 'Personal Information', action: () => openDetail('personal_info'), icon: Info },
+                  { label: 'Username & Profile', action: () => openEditModal(), icon: Sparkles },
+                  { label: 'Email & Phone', action: () => openDetail('account_info'), icon: Smartphone },
+                  { label: 'Password (Server Auth Required)', action: () => openDetail('password'), icon: KeyRound },
+                  { label: `Account Type (${privacy.accountType})`, action: () => openDetail('account_type'), icon: Shield },
+                  { label: 'Switch Account', action: () => openDetail('switch_account'), icon: User },
+                  { label: 'Deactivate Account', action: () => openDetail('deactivate'), icon: Clock },
+                ]
+              ).map((row) => (
+                <button
+                  key={row.label}
+                  type="button"
+                  onClick={row.action}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
+                >
+                  <row.icon className="h-4 w-4 shrink-0 text-[#d8b4fe]" />
+                  <span className="flex-1 text-sm font-medium">{row.label}</span>
+                  <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setSubView('delete_account')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left text-[#fda4af] hover:bg-[#f43f5e]/10 cursor-pointer"
+              >
+                <ShieldAlert className="h-4 w-4" />
+                <span className="flex-1 text-sm font-bold">Delete Account</span>
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Group 3: Security & Permissions */}
+          <div>
+            <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
+              Security &amp; Permissions
+            </p>
+            <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
+              {(
+                [
+                  { label: 'Security Check & 2FA', action: () => setSubView('security'), icon: ShieldCheck },
+                  { label: 'Login Activity', action: () => openDetail('login_activity'), icon: Clock },
+                  { label: 'Devices', action: () => openDetail('devices'), icon: Smartphone },
+                  { label: 'Passkeys (Unavailable in Preview)', action: () => openDetail('passkeys'), icon: KeyRound },
+                  { label: 'App Permissions', action: () => openDetail('app_permissions'), icon: Lock },
+                  { label: 'Download Your Data (JSON)', action: () => openDetail('download_data'), icon: Upload },
+                ]
+              ).map((row) => (
+                <button
+                  key={row.label}
+                  type="button"
+                  onClick={row.action}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
+                >
+                  <row.icon className="h-4 w-4 shrink-0 text-[#c084fc]" />
+                  <span className="flex-1 text-sm font-medium">{row.label}</span>
+                  <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Group 4: Visibility & Privacy */}
+          <div>
+            <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
+              Visibility &amp; Privacy
+            </p>
             <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
               <button
                 type="button"
-                onClick={() => setSubView('manage_posts')}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
+                onClick={() => openDetail('visibility_privacy')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
               >
-                <Film className="h-4 w-4 text-[#ff79c6]" />
+                <Lock className="h-4 w-4 text-[#ff79c6]" />
                 <span className="flex-1 text-sm font-medium">
-                  Manage posts ({myOwnPosts.length})
+                  Private Account, Activity Status &amp; Visibility
                 </span>
                 <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
               <button
                 type="button"
-                onClick={() => setSubView('notifications')}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
+                onClick={() => openDetail('blocked_accounts')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
               >
-                <Bell className="h-4 w-4 text-[#d8b4fe]" />
-                <span className="flex-1 text-sm font-medium">Notifications</span>
+                <ShieldAlert className="h-4 w-4 text-[#fda4af]" />
+                <span className="flex-1 text-sm font-medium">
+                  Blocked Accounts ({privateAccount?.blockedUids?.length ?? 0})
+                </span>
                 <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
               <button
                 type="button"
-                onClick={() => setShowQR(true)}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
+                onClick={() => openDetail('muted_accounts')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
               >
-                <QrCode className="h-4 w-4 text-[#d8b4fe]" />
-                <span className="flex-1 text-sm font-medium">Your QR code</span>
+                <Clock className="h-4 w-4 text-[#d8b4fe]" />
+                <span className="flex-1 text-sm font-medium">
+                  Muted Accounts ({privateAccount?.mutedUids?.length ?? 0})
+                </span>
                 <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
             </div>
           </div>
 
-          {/* Account & Security Group */}
+          {/* Group 5: Interactions */}
           <div>
-            <p className="mb-2 px-1 text-xs font-bold text-[#a89bb8]">Account</p>
+            <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
+              Interactions
+            </p>
             <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
               <button
                 type="button"
-                onClick={() => setShowEdit(true)}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
+                onClick={() => setSubView('interactions')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
+              >
+                <Sparkles className="h-4 w-4 text-[#ff79c6]" />
+                <span className="flex-1 text-sm font-medium">
+                  Comments, Mentions, DMs, Reuse &amp; Downloads
+                </span>
+                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => openDetail('visibility_privacy')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
               >
                 <User className="h-4 w-4 text-[#d8b4fe]" />
-                <span className="flex-1 text-sm font-medium">Account Management</span>
-                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setSubView('interactions')}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
-              >
-                <Lock className="h-4 w-4 text-[#d8b4fe]" />
                 <span className="flex-1 text-sm font-medium">
-                  Privacy &amp; Interactions
+                  Following List, Liked Videos &amp; Profile Views
                 </span>
                 <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
-              <button
-                type="button"
-                onClick={() => setSubView('security')}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
-              >
-                <Shield className="h-4 w-4 text-[#d8b4fe]" />
-                <span className="flex-1 text-sm font-medium">
-                  Security &amp; Permissions
-                </span>
-                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
-              </button>
-              <div className="flex items-center justify-between px-4 py-3.5">
+            </div>
+          </div>
+
+          {/* Group 6: Content & Display */}
+          <div>
+            <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
+              Content &amp; Display
+            </p>
+            <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
+              <div className="flex items-center justify-between px-4 py-3">
                 <div className="flex items-center gap-3">
                   <Sparkles className="h-4 w-4 text-[#d8b4fe]" />
                   <span className="text-sm font-medium">Language</span>
@@ -613,10 +1096,30 @@ export function ProfileScreen({
                   ))}
                 </select>
               </div>
-              <div className="flex items-center justify-between px-4 py-3.5">
+              <button
+                type="button"
+                onClick={() => openDetail('accessibility')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
+              >
+                <Info className="h-4 w-4 text-[#d8b4fe]" />
+                <span className="flex-1 text-sm font-medium">Accessibility</span>
+                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => openDetail('video_playback')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
+              >
+                <Play className="h-4 w-4 text-[#ff79c6]" />
+                <span className="flex-1 text-sm font-medium">
+                  Video Playback &amp; Data Saver
+                </span>
+                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+              </button>
+              <div className="flex items-center justify-between px-4 py-3">
                 <div className="flex items-center gap-3">
                   <Clock className="h-4 w-4 text-[#d8b4fe]" />
-                  <span className="text-sm font-medium">Dark Mode</span>
+                  <span className="text-sm font-medium">Dark Appearance</span>
                 </div>
                 <button
                   type="button"
@@ -635,75 +1138,91 @@ export function ProfileScreen({
               <button
                 type="button"
                 onClick={onFreeUpCache}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
               >
                 <Trash2 className="h-4 w-4 text-[#d8b4fe]" />
-                <span className="flex-1 text-sm font-medium">Free up space</span>
+                <span className="flex-1 text-sm font-medium">Cache &amp; Storage</span>
                 <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
               <button
                 type="button"
-                onClick={() => setSubView('delete_account')}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left text-[#fda4af] hover:bg-[#f43f5e]/10 cursor-pointer"
+                onClick={() => setSubView('offline_videos')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
               >
-                <ShieldAlert className="h-4 w-4" />
-                <span className="flex-1 text-sm font-bold">Delete Account</span>
-                <ChevronRight className="h-4 w-4" />
+                <Bookmark className="h-4 w-4 text-[#2da8ff]" />
+                <span className="flex-1 text-sm font-medium">
+                  Offline Videos ({savedOfflinePosts.length})
+                </span>
+                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
             </div>
           </div>
 
-          {/* Support & About */}
+          {/* Group 7: Support & About */}
           <div>
-            <p className="mb-2 px-1 text-xs font-bold text-[#a89bb8]">
-              Support &amp; Policies
+            <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
+              Support &amp; About
             </p>
             <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
               <button
                 type="button"
+                onClick={() => openDetail('help_centre')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
+              >
+                <HelpCircle className="h-4 w-4 text-[#2da8ff]" />
+                <span className="flex-1 text-sm font-medium">Help Centre</span>
+                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => openDetail('report_problem')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
+              >
+                <ShieldAlert className="h-4 w-4 text-[#fda4af]" />
+                <span className="flex-1 text-sm font-medium">Report a Problem</span>
+                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+              </button>
+              <button
+                type="button"
                 onClick={() => setLegalDoc('privacy')}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
               >
                 <Shield className="h-4 w-4 text-[#d8b4fe]" />
-                <span className="flex-1 text-sm font-medium">Privacy Policy</span>
+                <span className="flex-1 text-sm font-medium">Privacy Centre</span>
                 <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
               <button
                 type="button"
                 onClick={() => setLegalDoc('terms')}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
               >
                 <Info className="h-4 w-4 text-[#d8b4fe]" />
-                <span className="flex-1 text-sm font-medium">Terms of Service</span>
+                <span className="flex-1 text-sm font-medium">Terms &amp; Policies</span>
                 <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
               <button
                 type="button"
                 onClick={() => setLegalDoc('community')}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
               >
                 <HelpCircle className="h-4 w-4 text-[#d8b4fe]" />
-                <span className="flex-1 text-sm font-medium">
-                  Community Guidelines
-                </span>
+                <span className="flex-1 text-sm font-medium">Community Guidelines</span>
                 <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
               <button
                 type="button"
                 onClick={() => setLegalDoc('deletion_info')}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
               >
                 <Trash2 className="h-4 w-4 text-[#d8b4fe]" />
-                <span className="flex-1 text-sm font-medium">
-                  Data Deletion Instructions
-                </span>
+                <span className="flex-1 text-sm font-medium">Data Deletion Instructions</span>
                 <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
               <PWAInstallButton />
               <button
                 type="button"
                 onClick={() => setShowAbout(true)}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
               >
                 <Info className="h-4 w-4 text-[#ff79c6]" />
                 <span className="flex-1 truncate text-sm font-medium">
@@ -711,6 +1230,10 @@ export function ProfileScreen({
                 </span>
                 <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
               </button>
+              <div className="flex items-center justify-between px-4 py-3 text-xs text-[#a89bb8]">
+                <span>App Version</span>
+                <span className="font-mono text-white/85">v1.0.0 — Web PWA</span>
+              </div>
             </div>
           </div>
 
@@ -1079,15 +1602,26 @@ export function ProfileScreen({
             <ArrowLeft className="h-5 w-5" />
           </button>
 
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowMenu((v) => !v)}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md hover:bg-black/55 cursor-pointer"
-              aria-label="More options"
-            >
-              <MoreVertical className="h-5 w-5" />
-            </button>
+          <div className="flex items-center gap-2">
+            {isOwnProfile && (
+              <button
+                type="button"
+                onClick={() => setShowDrawer(true)}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md hover:bg-black/55 cursor-pointer"
+                aria-label="Open Profile Menu"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+            )}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowMenu((v) => !v)}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md hover:bg-black/55 cursor-pointer"
+                aria-label="More options"
+              >
+                <MoreVertical className="h-5 w-5" />
+              </button>
             {showMenu && (
               <div className="absolute right-0 top-12 z-30 w-52 overflow-hidden rounded-2xl border border-[#a855f7]/35 bg-[#12091e] shadow-2xl">
                 {isOwnProfile && (
@@ -1129,16 +1663,30 @@ export function ProfileScreen({
                 </button>
               </div>
             )}
+            </div>
           </div>
         </div>
 
         <div className="mt-4 flex flex-col items-center text-center">
-          <CreatorAvatar
-            name={profile?.displayName || 'Talent Unbound'}
-            avatarUrl={profile?.avatarUrl || OFFICIAL_APP_ICON}
-            size={104}
-            squareGlow
-          />
+          <div className="relative">
+            <CreatorAvatar
+              name={profile?.displayName || 'Talent Unbound'}
+              avatarUrl={profile?.avatarUrl || OFFICIAL_APP_ICON}
+              size={104}
+              isLiveRing
+            />
+            {isOwnProfile && (
+              <button
+                type="button"
+                onClick={openEditModal}
+                aria-label="Change profile photo"
+                title="Change profile photo"
+                className="absolute -bottom-0.5 -right-0.5 flex h-9 w-9 items-center justify-center rounded-full border-2 border-black bg-[#ec008c] text-white shadow-lg tu-glow-pink transition hover:scale-105 cursor-pointer"
+              >
+                <Camera className="h-4 w-4" />
+              </button>
+            )}
+          </div>
 
           <h1 className="mt-4 flex items-center justify-center font-display text-2xl font-extrabold tracking-tight text-white">
             <span>{profile?.displayName || 'MUSIC'}</span>
@@ -1196,15 +1744,8 @@ export function ProfileScreen({
             {isOwnProfile ? (
               <button
                 type="button"
-                onClick={() => {
-                  setEditName(myProfile?.displayName ?? '');
-                  setEditHandle(myProfile?.handle ?? '');
-                  setEditBio(myProfile?.bio ?? '');
-                  setEditCategory(myProfile?.category ?? 'Music');
-                  setEditWebsite(myProfile?.websiteUrl ?? '');
-                  setShowEdit(true);
-                }}
-                className="flex-1 rounded-xl bg-[#272031] py-2.5 text-sm font-bold text-white transition hover:bg-[#342a42] cursor-pointer"
+                onClick={openEditModal}
+                className="flex-1 rounded-xl bg-[#ec008c] py-2.5 text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] cursor-pointer"
               >
                 Edit Profile
               </button>
@@ -1357,8 +1898,8 @@ export function ProfileScreen({
       )}
 
       {showEdit && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4">
-          <div className="w-full max-w-md space-y-3 rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl no-scrollbar">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-bold">
                 {strings.editProfile}
@@ -1371,37 +1912,110 @@ export function ProfileScreen({
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {/* Profile Photo Editor */}
+            <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-[#a855f7]/25 bg-[#1a0f2a] p-3.5">
+              <div className="relative">
+                <CreatorAvatar
+                  name={editName || myProfile?.displayName || 'Talent Unbound'}
+                  avatarUrl={editAvatarUrl || OFFICIAL_APP_ICON}
+                  size={84}
+                  isLiveRing
+                />
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  aria-label="Upload new profile photo"
+                  className="absolute -bottom-0.5 -right-0.5 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#1a0f2a] bg-[#ec008c] text-white cursor-pointer"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="hidden"
+                onChange={(e) => {
+                  handleAvatarFileSelected(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+              <div className="flex w-full items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#ec008c] px-3.5 py-2 text-xs font-bold text-white cursor-pointer hover:bg-[#ff1b99]"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Change Photo</span>
+                </button>
+                {editAvatarUrl && editAvatarUrl !== OFFICIAL_APP_ICON && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditAvatarUrl(null);
+                      setEditAvatarError(null);
+                    }}
+                    className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-[#d8c8eb] hover:bg-white/10 cursor-pointer"
+                  >
+                    Use Default Logo
+                  </button>
+                )}
+              </div>
+              <input
+                type="url"
+                value={
+                  editAvatarUrl && !editAvatarUrl.startsWith('data:')
+                    ? editAvatarUrl
+                    : ''
+                }
+                onChange={(e) => {
+                  const val = e.target.value.trim();
+                  setEditAvatarError(null);
+                  setEditAvatarUrl(val || null);
+                }}
+                placeholder="Or paste image URL (https://...)"
+                className="w-full rounded-xl border border-[#a855f7]/25 bg-[#12091e] px-3 py-2 text-xs text-white outline-none focus:border-[#ec008c]"
+              />
+              {editAvatarError && (
+                <p className="text-[11px] font-medium text-[#fda4af]">
+                  {editAvatarError}
+                </p>
+              )}
+            </div>
+
             <input
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
               placeholder="Display Name"
-              className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
+              className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none focus:border-[#ec008c]"
             />
             <input
               value={editHandle}
               onChange={(e) => setEditHandle(e.target.value)}
               placeholder="@handle"
-              className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
+              className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none focus:border-[#ec008c]"
             />
             <textarea
               rows={2}
               value={editBio}
               onChange={(e) => setEditBio(e.target.value)}
               placeholder="Bio"
-              className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
+              className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none focus:border-[#ec008c]"
             />
             <div className="grid grid-cols-2 gap-2">
               <input
                 value={editCategory}
                 onChange={(e) => setEditCategory(e.target.value)}
                 placeholder="Category"
-                className="rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
+                className="rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none focus:border-[#ec008c]"
               />
               <input
                 value={editLocation}
                 onChange={(e) => setEditLocation(e.target.value)}
                 placeholder="Location"
-                className="rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
+                className="rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none focus:border-[#ec008c]"
               />
             </div>
             <input
@@ -1409,7 +2023,7 @@ export function ProfileScreen({
               value={editWebsite}
               onChange={(e) => setEditWebsite(e.target.value)}
               placeholder="Optional website (https://...)"
-              className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
+              className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none focus:border-[#ec008c]"
             />
             <button
               type="button"
@@ -1419,12 +2033,13 @@ export function ProfileScreen({
                   handle: editHandle,
                   bio: editBio,
                   category: editCategory,
+                  avatarUrl: editAvatarUrl,
                   websiteUrl: editWebsite,
                   location: editLocation,
                 });
                 setShowEdit(false);
               }}
-              className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white cursor-pointer"
+              className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer hover:bg-[#ff1b99]"
             >
               Save Changes
             </button>
@@ -1433,6 +2048,14 @@ export function ProfileScreen({
       )}
 
       {confirmDeletePost && renderDeletePostModal()}
+
+      <ProfileMenuDrawer
+        open={showDrawer}
+        profile={myProfile}
+        walletBalanceUsd={privateAccount?.walletBalanceUsd ?? 0}
+        onClose={() => setShowDrawer(false)}
+        onNavigate={handleMenuNavigate}
+      />
     </div>
   );
 }

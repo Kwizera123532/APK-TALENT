@@ -7,11 +7,13 @@ import {
   type AdCampaign,
   type AppLanguage,
   type AppNotification,
+  type AudienceVisibility,
   type AuditLogEntry,
   type AuthSession,
   type CachedPostEntity,
   type ChatMessage,
   type Conversation,
+  type CreatorStory,
   type DeletionRequestRecord,
   type LiveMessage,
   type LiveStream,
@@ -31,6 +33,7 @@ import { normalizeHandle } from '../utils/authValidators';
 import {
   calculateFinancialSplit,
   generateSessionToken,
+  isSafeAvatarSrc,
   isSafeHttpUrl,
 } from '../utils/securityPolicy';
 
@@ -76,6 +79,9 @@ export interface TalentStoreData {
   processedIdempotencyKeys: string[];
   processedPaymentReferences: string[];
   offlinePosts: CachedPostEntity[];
+  watchHistoryByUid: Record<string, string[]>;
+  favoritesByUid: Record<string, string[]>;
+  stories: CreatorStory[];
 }
 
 const STORAGE_KEY = 'talent_unbound_store_v2';
@@ -474,6 +480,30 @@ export function createInitialSeed(): TalentStoreData {
         cachedAtMillis: now,
       },
     ],
+    watchHistoryByUid: {},
+    favoritesByUid: {},
+    stories: [
+      {
+        id: 'story_seed_amani',
+        authorId: demoCreatorA.userId,
+        authorName: demoCreatorA.displayName,
+        authorHandle: demoCreatorA.handle,
+        authorAvatar: demoCreatorA.avatarUrl,
+        text: 'Rehearsals for Afro-Fusion Battle Finals start in 10 mins! Drop in LIVE',
+        createdAt: now - 1_800_000,
+        expiresAt: now + 86_400_000 - 1_800_000,
+      },
+      {
+        id: 'story_seed_kofi',
+        authorId: demoCreatorB.userId,
+        authorName: demoCreatorB.displayName,
+        authorHandle: demoCreatorB.handle,
+        authorAvatar: demoCreatorB.avatarUrl,
+        text: 'New synth pack + midnight beat session tonight!',
+        createdAt: now - 3_600_000,
+        expiresAt: now + 86_400_000 - 3_600_000,
+      },
+    ],
   };
 }
 
@@ -504,6 +534,9 @@ export function loadStore(): TalentStoreData {
       deletionRequests: parsed.deletionRequests ?? [],
       processedIdempotencyKeys: parsed.processedIdempotencyKeys ?? [],
       processedPaymentReferences: parsed.processedPaymentReferences ?? [],
+      watchHistoryByUid: parsed.watchHistoryByUid ?? {},
+      favoritesByUid: parsed.favoritesByUid ?? {},
+      stories: Array.isArray(parsed.stories) ? parsed.stories : seed.stories,
     };
   } catch {
     return createInitialSeed();
@@ -862,7 +895,26 @@ export function updateProfileData(
       nextWebsiteUrl = trimmedUrl.slice(0, 200);
     }
   }
+  let nextAvatarUrl: string | null | undefined = undefined;
+  if (updates.avatarUrl !== undefined) {
+    const trimmedAvatar = (updates.avatarUrl ?? '').trim();
+    if (!trimmedAvatar) {
+      nextAvatarUrl = null;
+    } else if (!isSafeAvatarSrc(trimmedAvatar)) {
+      return {
+        next: state,
+        error: 'Invalid profile photo. Upload a PNG/JPG/WebP image or use an https:// link.',
+      };
+    } else {
+      nextAvatarUrl = trimmedAvatar;
+    }
+  }
   const now = Date.now();
+  const previousProfile = state.profiles.find((p) => p.userId === uid);
+  const resolvedAvatar =
+    nextAvatarUrl !== undefined
+      ? nextAvatarUrl
+      : previousProfile?.avatarUrl ?? null;
   const profiles = state.profiles.map((p) =>
     p.userId === uid
       ? {
@@ -872,17 +924,48 @@ export function updateProfileData(
           bio: updates.bio.trim().slice(0, 300),
           category: updates.category.trim().slice(0, 40) || 'Creator',
           websiteUrl: nextWebsiteUrl !== undefined ? nextWebsiteUrl : p.websiteUrl ?? null,
-          avatarUrl: updates.avatarUrl !== undefined ? updates.avatarUrl : p.avatarUrl,
+          avatarUrl: resolvedAvatar,
           updatedAt: now,
         }
       : p,
   );
+  const posts = state.posts.map((post) =>
+    post.authorId === uid
+      ? {
+          ...post,
+          authorName: cleanName,
+          authorHandle: cleanHandle,
+          authorAvatar: resolvedAvatar,
+          updatedAt: now,
+        }
+      : post,
+  );
+  const liveStreams = state.liveStreams.map((stream) =>
+    stream.hostId === uid
+      ? {
+          ...stream,
+          hostName: cleanName,
+          hostHandle: cleanHandle,
+          updatedAt: now,
+        }
+      : stream,
+  );
+  const session =
+    state.session && state.session.uid === uid
+      ? {
+          ...state.session,
+          displayName: cleanName,
+          photoUrl: resolvedAvatar,
+        }
+      : state.session;
   const locationByUid =
     updates.location !== undefined && updates.location !== null
       ? { ...state.locationByUid, [uid]: updates.location }
       : state.locationByUid;
 
-  return { next: { ...state, profiles, locationByUid } };
+  return {
+    next: { ...state, profiles, posts, liveStreams, session, locationByUid },
+  };
 }
 
 export function saveDraftData(
@@ -988,6 +1071,10 @@ export function createPostData(
     mediaUrl: string | null;
     category: string;
     monetizedAd: boolean;
+    visibility?: AudienceVisibility;
+    allowComments?: boolean;
+    allowDownloads?: boolean;
+    hashtags?: string[];
   },
 ): TalentStoreData {
   const author = state.profiles.find((p) => p.userId === uid);
@@ -995,6 +1082,11 @@ export function createPostData(
   const safeMediaUrl =
     params.mediaUrl && isSafeHttpUrl(params.mediaUrl) ? params.mediaUrl : null;
   const now = Date.now();
+  const customTags = (params.hashtags ?? [])
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0)
+    .map((t) => (t.startsWith('#') ? t : `#${t}`))
+    .slice(0, 10);
   const post: SocialPost = {
     id: makeId('post'),
     authorId: uid,
@@ -1002,13 +1094,18 @@ export function createPostData(
     authorHandle: author?.handle || '@creator',
     authorAvatar: author?.avatarUrl || state.session?.photoUrl || OFFICIAL_APP_ICON,
     caption: params.caption.trim().slice(0, 1000),
-    hashtags: ['#TalentUnbound', `#${(params.category || 'Talent').replace(/\s+/g, '')}`],
+    hashtags:
+      customTags.length > 0
+        ? customTags
+        : ['#TalentUnbound', `#${(params.category || 'Talent').replace(/\s+/g, '')}`],
     soundTitle: `Original Sound - ${author?.displayName || 'Talent Unbound'}`,
     mediaType: params.mediaType,
     mediaUrl: safeMediaUrl,
     localDrawableKey: safeMediaUrl ? null : 'img_hero_creator',
     category: params.category || 'Talent',
-    visibility: 'public',
+    visibility: params.visibility ?? 'public',
+    allowComments: params.allowComments ?? true,
+    allowDownloads: params.allowDownloads ?? true,
     likesCount: 0,
     commentsCount: 0,
     viewsCount: 1,
@@ -1550,4 +1647,157 @@ export function sendDirectMessageData(
     .sort((a, b) => b.updatedAt - a.updatedAt);
 
   return { ...state, chatMessages, conversations };
+}
+
+export function recordWatchHistoryData(
+  state: TalentStoreData,
+  uid: string,
+  postId: string,
+): TalentStoreData {
+  if (!uid || !state.privateAccounts[uid] || !postId) return state;
+  const existing = state.watchHistoryByUid[uid] ?? [];
+  const next = [postId, ...existing.filter((id) => id !== postId)].slice(0, 100);
+  return {
+    ...state,
+    watchHistoryByUid: {
+      ...state.watchHistoryByUid,
+      [uid]: next,
+    },
+  };
+}
+
+export function toggleFavoritePostData(
+  state: TalentStoreData,
+  uid: string,
+  postId: string,
+): TalentStoreData {
+  if (!uid || !state.privateAccounts[uid] || !postId) return state;
+  const existing = state.favoritesByUid[uid] ?? [];
+  const next = existing.includes(postId)
+    ? existing.filter((id) => id !== postId)
+    : [postId, ...existing].slice(0, 200);
+  return {
+    ...state,
+    favoritesByUid: {
+      ...state.favoritesByUid,
+      [uid]: next,
+    },
+  };
+}
+
+export function addStoryData(
+  state: TalentStoreData,
+  uid: string,
+  text: string,
+): TalentStoreData {
+  const clean = text.trim().slice(0, 220);
+  if (!uid || !state.privateAccounts[uid] || !clean) return state;
+  const author = state.profiles.find((p) => p.userId === uid);
+  if (author?.suspended) return state;
+  const now = Date.now();
+  const story: CreatorStory = {
+    id: makeId('sty'),
+    authorId: uid,
+    authorName: author?.displayName || state.session?.displayName || 'Creator',
+    authorHandle: author?.handle || '@creator',
+    authorAvatar: author?.avatarUrl || state.session?.photoUrl || OFFICIAL_APP_ICON,
+    text: clean,
+    createdAt: now,
+    expiresAt: now + 86_400_000,
+  };
+  return {
+    ...state,
+    stories: [story, ...state.stories.filter((s) => s.expiresAt > now)].slice(0, 30),
+  };
+}
+
+export function toggleMuteUserData(
+  state: TalentStoreData,
+  uid: string,
+  targetUid: string,
+): TalentStoreData {
+  const acct = state.privateAccounts[uid];
+  if (!acct || uid === targetUid) return state;
+  const current = acct.mutedUids ?? [];
+  const next = current.includes(targetUid)
+    ? current.filter((id) => id !== targetUid)
+    : [...current, targetUid];
+  return {
+    ...state,
+    privateAccounts: {
+      ...state.privateAccounts,
+      [uid]: { ...acct, mutedUids: next, updatedAt: Date.now() },
+    },
+  };
+}
+
+export function toggleDeactivateAccountData(
+  state: TalentStoreData,
+  uid: string,
+  deactivated: boolean,
+): TalentStoreData {
+  const acct = state.privateAccounts[uid];
+  if (!acct) return state;
+  return {
+    ...state,
+    privateAccounts: {
+      ...state.privateAccounts,
+      [uid]: { ...acct, deactivated, updatedAt: Date.now() },
+    },
+  };
+}
+
+export function markAllNotificationsReadData(
+  state: TalentStoreData,
+  uid: string,
+): TalentStoreData {
+  if (!uid || !state.privateAccounts[uid]) return state;
+  const list = state.notifications[uid] ?? [];
+  return {
+    ...state,
+    notifications: {
+      ...state.notifications,
+      [uid]: list.map((n) => (n.read ? n : { ...n, read: true })),
+    },
+  };
+}
+
+export function buildUserDataExport(
+  state: TalentStoreData,
+  uid: string,
+): Record<string, unknown> {
+  const profile = state.profiles.find((p) => p.userId === uid) ?? null;
+  const acct = state.privateAccounts[uid] ?? null;
+  const safeAccount = acct
+    ? {
+        email: acct.email,
+        phone: acct.phone,
+        preferredLanguage: acct.preferredLanguage,
+        twoFactorEnabled: acct.twoFactorEnabled,
+        walletBalanceUsd: acct.walletBalanceUsd,
+        adCreditUsd: acct.adCreditUsd,
+        totalEarningsUsd: acct.totalEarningsUsd,
+        blockedCount: acct.blockedUids.length,
+        mutedCount: (acct.mutedUids ?? []).length,
+        deactivated: Boolean(acct.deactivated),
+        privacySettings: acct.privacySettings ?? DEFAULT_PRIVACY_SETTINGS,
+        createdAt: acct.createdAt,
+        updatedAt: acct.updatedAt,
+      }
+    : null;
+  return {
+    exportedAt: new Date().toISOString(),
+    app: 'Talent Unbound (Web PWA)',
+    profile,
+    account: safeAccount,
+    posts: state.posts.filter((p) => p.authorId === uid),
+    drafts: state.drafts[uid] ?? [],
+    watchHistoryPostIds: state.watchHistoryByUid[uid] ?? [],
+    favoritePostIds: state.favoritesByUid[uid] ?? [],
+    likedPostIds: state.likedPostIds[uid] ?? [],
+    followedUids: state.followedUids[uid] ?? [],
+    transactions: state.transactions[uid] ?? [],
+    notifications: state.notifications[uid] ?? [],
+    adCampaigns: state.adCampaigns.filter((c) => c.userId === uid),
+  };
 }

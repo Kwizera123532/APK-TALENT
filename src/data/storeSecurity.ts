@@ -1,10 +1,11 @@
-import type {
-  AuditLogEntry,
-  DeletionRequestRecord,
-  GuestParticipant,
-  PrivacySettings,
-  PublicProfile,
-  UserRole,
+import {
+  DEFAULT_PRIVACY_SETTINGS,
+  type AuditLogEntry,
+  type DeletionRequestRecord,
+  type GuestParticipant,
+  type PrivacySettings,
+  type PublicProfile,
+  type UserRole,
 } from '../types/talent';
 import {
   anonymizeActorId,
@@ -349,15 +350,9 @@ export function updatePrivacySettingsData(
   const actorRole: UserRole =
     state.profiles.find((p) => p.userId === uid)?.role ?? 'USER';
   const merged: PrivacySettings = {
-    privateAccount: patch.privateAccount ?? acct.privacySettings?.privateAccount ?? false,
-    allowComments: patch.allowComments ?? acct.privacySettings?.allowComments ?? true,
-    allowMentions: patch.allowMentions ?? acct.privacySettings?.allowMentions ?? true,
-    allowDms: patch.allowDms ?? acct.privacySettings?.allowDms ?? true,
-    reuseContent: patch.reuseContent ?? acct.privacySettings?.reuseContent ?? true,
-    displayProfileOnShare:
-      patch.displayProfileOnShare ?? acct.privacySettings?.displayProfileOnShare ?? true,
-    allowDownloads: patch.allowDownloads ?? acct.privacySettings?.allowDownloads ?? true,
-    dataSaver: patch.dataSaver ?? acct.privacySettings?.dataSaver ?? false,
+    ...DEFAULT_PRIVACY_SETTINGS,
+    ...(acct.privacySettings ?? {}),
+    ...patch,
   };
   const profiles =
     patch.privateAccount !== undefined

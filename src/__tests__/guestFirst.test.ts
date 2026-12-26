@@ -13,8 +13,10 @@ import {
   startLiveStreamData,
   toggleCommentLikeData,
   togglePinCommentData,
+  updateProfileData,
   type TalentStoreData,
 } from '../data/store';
+import { isSafeAvatarSrc } from '../utils/securityPolicy';
 import {
   adminAdjustBalanceData,
   adminVerifyCreatorData,
@@ -65,6 +67,9 @@ function buildFixtureStore(): TalentStoreData {
     interestsByUid: {},
     birthDateByUid: {},
     locationByUid: {},
+    watchHistoryByUid: {},
+    favoritesByUid: {},
+    stories: [],
   };
 
   let state = bootstrapSession(
@@ -391,5 +396,47 @@ describe('Guest-First Public Access & Pending Action Security', () => {
       const verified = adminVerifyCreatorData(store, badUid, 'viewer_user', true);
       expect(verified.profiles.find((p) => p.userId === 'viewer_user')?.verified).toBe(false);
     }
+  });
+
+  it('allows safe PNG/JPG avatar data URLs, rejects SVG/XSS, and syncs profile changes across posts and session', () => {
+    const store = bootstrapSession(
+      buildFixtureStore(),
+      {
+        uid: 'creator_public',
+        email: 'public.secret@example.com',
+        displayName: 'Amina Stage',
+        photoUrl: null,
+      },
+      false,
+    );
+    const safePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const evilSvg = 'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+';
+
+    expect(isSafeAvatarSrc(safePng)).toBe(true);
+    expect(isSafeAvatarSrc(evilSvg)).toBe(false);
+    expect(isSafeAvatarSrc('javascript:alert(1)')).toBe(false);
+
+    const rejected = updateProfileData(store, 'creator_public', {
+      displayName: 'Amina Updated',
+      handle: '@amina_new',
+      bio: 'Updated bio',
+      category: 'Music',
+      avatarUrl: evilSvg,
+    });
+    expect(rejected.error).toBeDefined();
+
+    const updated = updateProfileData(store, 'creator_public', {
+      displayName: 'Amina Updated',
+      handle: '@amina_new',
+      bio: 'Updated bio',
+      category: 'Music',
+      avatarUrl: safePng,
+    });
+    expect(updated.error).toBeUndefined();
+    expect(updated.next.profiles.find((p) => p.userId === 'creator_public')?.avatarUrl).toBe(safePng);
+    expect(updated.next.session?.photoUrl).toBe(safePng);
+    expect(updated.next.session?.displayName).toBe('Amina Updated');
+    expect(updated.next.posts.find((p) => p.id === 'pub_1')?.authorAvatar).toBe(safePng);
+    expect(updated.next.posts.find((p) => p.id === 'pub_1')?.authorHandle).toBe('@amina_new');
   });
 });

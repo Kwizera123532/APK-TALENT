@@ -1,7 +1,7 @@
 import { BadgeCheck, CircleDollarSign } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { OFFICIAL_APP_ICON } from '../types/talent';
-import { isSafeHttpUrl } from '../utils/securityPolicy';
+import { isSafeAvatarSrc, isSafeHttpUrl } from '../utils/securityPolicy';
 import { resolveBundledDrawable } from '../utils/securityUtils';
 
 interface CreatorAvatarProps {
@@ -20,9 +20,13 @@ export function CreatorAvatar({
   squareGlow = false,
 }: CreatorAvatarProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const safeAvatar = avatarUrl && isSafeHttpUrl(avatarUrl) ? avatarUrl : null;
+  const safeAvatar = avatarUrl && isSafeAvatarSrc(avatarUrl) ? avatarUrl : null;
   const resolved = safeAvatar || (squareGlow ? OFFICIAL_APP_ICON : null);
   const initial = name.trim().charAt(0).toUpperCase() || 'T';
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [resolved]);
 
   if (squareGlow) {
     return (

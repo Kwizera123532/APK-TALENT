@@ -93,6 +93,21 @@ export function isSafeHttpUrl(raw: string | null | undefined): boolean {
   }
 }
 
+export const MAX_AVATAR_DATA_URL_LENGTH = 1_500_000;
+const SAFE_IMAGE_DATA_URL_RE =
+  /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
+export function isSafeImageDataUrl(raw: string | null | undefined): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_AVATAR_DATA_URL_LENGTH) return false;
+  return SAFE_IMAGE_DATA_URL_RE.test(trimmed);
+}
+
+export function isSafeAvatarSrc(raw: string | null | undefined): boolean {
+  return isSafeHttpUrl(raw) || isSafeImageDataUrl(raw);
+}
+
 export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];

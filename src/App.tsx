@@ -1,22 +1,23 @@
 import {
-  Camera,
-  Compass,
   Film,
   Home,
   Lock,
   Plus,
-  Radio,
+  Search,
   User,
   WifiOff,
-  X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthScreen } from './components/AuthScreen';
+import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
+import { StartupSplash } from './components/StartupSplash';
 import {
   addCommentData,
+  addStoryData,
   bootstrapSession,
+  buildUserDataExport,
   createPostData,
   deleteDraftData,
   endLiveStreamData,
@@ -25,8 +26,10 @@ import {
   isHandleAvailable,
   likePostData,
   loadStore,
+  markAllNotificationsReadData,
   markConversationReadData,
   markNotInterestedData,
+  recordWatchHistoryData,
   saveDraftData,
   saveStore,
   sendDirectMessageData,
@@ -35,6 +38,9 @@ import {
   sharePostData,
   startLiveStreamData,
   toggleCommentLikeData,
+  toggleDeactivateAccountData,
+  toggleFavoritePostData,
+  toggleMuteUserData,
   togglePinCommentData,
   toggleSaveOfflineData,
   updateProfileData,
@@ -69,7 +75,7 @@ import { FeedScreen } from './screens/FeedScreen';
 import { LiveScreen } from './screens/LiveScreen';
 import { LiveStudio } from './screens/LiveStudio';
 import { ProfileScreen } from './screens/ProfileScreen';
-import { StudioScreen } from './screens/StudioScreen';
+import { StudioScreen, type StudioTab } from './screens/StudioScreen';
 import type {
   PendingAction,
   PendingActionPayload,
@@ -80,17 +86,13 @@ import {
   OFFICIAL_APP_ICON,
   type AppLanguage,
   type DeletionRequestRecord,
-  type MediaType,
   type SocialPost,
 } from './types/talent';
 import {
   claimPendingActionOnce,
   createPendingAction,
 } from './utils/guestAccess';
-import {
-  canAccessAdminConsole,
-  validateUploadFile,
-} from './utils/securityPolicy';
+import { canAccessAdminConsole } from './utils/securityPolicy';
 import {
   detectCardBrand,
   hashPin,
@@ -106,6 +108,7 @@ export function App() {
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
   const [activeTab, setActiveTab] = useState<MainTab>('home');
+  const [studioInitialTab, setStudioInitialTab] = useState<StudioTab>('dashboard');
   const [inboxSubTab, setInboxSubTab] = useState<'chats' | 'notifications' | 'messages'>('chats');
   const [profileSubView, setProfileSubView] = useState<'profile' | 'settings' | 'security' | 'notifications'>('profile');
   const [viewedProfileUid, setViewedProfileUid] = useState<string | null>(null);
@@ -119,15 +122,8 @@ export function App() {
   const [pinInput, setPinInput] = useState('');
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
+  const [showSplash, setShowSplash] = useState(true);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
-
-  // Create Post form state
-  const [postCaption, setPostCaption] = useState('');
-  const [postCategory, setPostCategory] = useState('Music');
-  const [postMediaType, setPostMediaType] = useState<MediaType>('VIDEO');
-  const [postMediaUrl, setPostMediaUrl] = useState<string | null>(null);
-  const [postMonetized, setPostMonetized] = useState(true);
-  const mediaFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     saveStore(store);
@@ -634,12 +630,16 @@ export function App() {
               commentsByPost={store.comments}
               onLikePost={(postId) => {
                 if (!requireAuthOrPrompt({ type: 'LIKE_POST', postId })) return;
-                setStore((prev) => likePostData(prev, uid, postId));
+                setStore((prev) =>
+                  recordWatchHistoryData(likePostData(prev, uid, postId), uid, postId),
+                );
               }}
               onSharePost={handleSharePost}
               onAddComment={(postId, text) => {
                 if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
-                setStore((prev) => addCommentData(prev, uid, postId, text));
+                setStore((prev) =>
+                  recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId),
+                );
               }}
               onDeleteComment={(postId, commentId) => {
                 if (isGuest) return;
@@ -673,8 +673,18 @@ export function App() {
               }}
               onSaveOffline={(post) => {
                 if (!requireAuthOrPrompt({ type: 'SAVE_POST', postId: post.id })) return;
-                setStore((prev) => toggleSaveOfflineData(prev, post, true));
-                setToast('Saved for offline viewing');
+                setStore((prev) =>
+                  recordWatchHistoryData(
+                    toggleFavoritePostData(
+                      toggleSaveOfflineData(prev, post, true),
+                      uid,
+                      post.id,
+                    ),
+                    uid,
+                    post.id,
+                  ),
+                );
+                setToast('Saved offline & added to Favorites');
               }}
               onFollowCreator={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
@@ -817,8 +827,10 @@ export function App() {
               initialSubTab={inboxSubTab}
               conversations={store.conversations}
               notifications={notifications}
+              stories={store.stories}
               profiles={store.profiles}
               blockedUids={blockedUids}
+              activityStatus={privateAccount?.privacySettings?.activityStatus ?? true}
               activeConversationId={activeConvId}
               chatMessagesByConv={store.chatMessages}
               pushEnabled={privateAccount?.pushNotificationsEnabled ?? true}
@@ -837,6 +849,12 @@ export function App() {
               }
               onMarkNotificationRead={(notifId) =>
                 setStore((prev) => markNotificationReadData(prev, uid, notifId))
+              }
+              onMarkAllNotificationsRead={() =>
+                setStore((prev) => markAllNotificationsReadData(prev, uid))
+              }
+              onAddStory={(text) =>
+                setStore((prev) => addStoryData(prev, uid, text))
               }
               onSelectConversation={(convId) => {
                 setActiveConvId(convId);
@@ -860,6 +878,16 @@ export function App() {
                   sendDirectMessageData(prev, uid, conv, text),
                 )
               }
+              onBlockUser={(targetUid) => {
+                setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
+                setToast('User blocked');
+              }}
+              onReportUser={(targetUid, reason) =>
+                setStore((prev) =>
+                  submitReportData(prev, uid, 'USER', targetUid, reason),
+                )
+              }
+              onToast={setToast}
               onBack={() => setActiveTab('home')}
             />
           )}
@@ -905,16 +933,31 @@ export function App() {
 
           {activeTab === 'studio' && !isGuest && (
             <StudioScreen
+              key={studioInitialTab}
               strings={strings}
               isAdminUser={isAdminUser}
               myProfile={myProfile}
               privateAccount={privateAccount}
               myPosts={myPosts}
+              drafts={store.drafts[uid] ?? []}
               allProfiles={store.profiles}
               campaigns={myCampaigns}
               transactions={transactions}
               reports={visibleReports}
               auditLogs={store.auditLogs}
+              initialTab={studioInitialTab}
+              onDeletePost={(postId) => {
+                setStore((prev) => {
+                  const res = deletePostData(prev, uid, postId);
+                  setToast(res.ok ? 'Post deleted' : res.error ?? 'Denied');
+                  return res.next;
+                });
+              }}
+              onDeleteDraft={(draftId) => {
+                setStore((prev) => deleteDraftData(prev, uid, draftId));
+                setToast('Draft deleted');
+              }}
+              onOpenCreate={() => setShowCreateSheet(true)}
               onDepositCard={(cardNumber, expiry, cvv, amount, toAds) => {
                 const digits = cardNumber.replace(/\D/g, '');
                 if (!validateCardLuhn(digits)) {
@@ -1041,6 +1084,8 @@ export function App() {
               privateAccount={privateAccount}
               allPosts={store.posts}
               likedPostIds={likedPostIds}
+              watchHistoryIds={uid ? (store.watchHistoryByUid[uid] ?? []) : []}
+              favoritePostIds={uid ? (store.favoritesByUid[uid] ?? []) : []}
               savedOfflinePosts={savedOfflinePosts}
               allProfiles={store.profiles}
               userLocation={store.locationByUid[uid] ?? ''}
@@ -1147,6 +1192,43 @@ export function App() {
                 setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
                 setToast('User unblocked');
               }}
+              onUnmuteUser={(targetUid) => {
+                setStore((prev) => toggleMuteUserData(prev, uid, targetUid));
+                setToast('User unmuted');
+              }}
+              onToggleDeactivate={(deactivated) => {
+                setStore((prev) => toggleDeactivateAccountData(prev, uid, deactivated));
+                setToast(deactivated ? 'Account paused locally' : 'Account reactivated');
+              }}
+              onDownloadData={() => {
+                try {
+                  const data = buildUserDataExport(store, uid);
+                  const blob = new Blob([JSON.stringify(data, null, 2)], {
+                    type: 'application/json',
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'talent-unbound-data-export.json';
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  URL.revokeObjectURL(url);
+                  setToast('JSON data export downloaded');
+                } catch {
+                  setToast('Could not generate export file');
+                }
+              }}
+              onSubmitProblemReport={(reason) => {
+                setStore((prev) =>
+                  submitReportData(prev, uid, 'USER', uid, reason),
+                );
+              }}
+              onOpenStudioTab={(tab) => {
+                setStudioInitialTab(tab);
+                setActiveTab('studio');
+              }}
+              onOpenLiveStudio={() => setShowLiveStudio(true)}
               onToggleFollow={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
                 setStore((prev) => followCreatorData(prev, uid, targetUid));
@@ -1179,23 +1261,24 @@ export function App() {
           )}
         </div>
 
-        {/* FLOATING PILL BOTTOM NAVIGATION BAR (Exact match to official_b29cb6fe.png) */}
+        {/* DOCKED LABELED BOTTOM NAVIGATION BAR (Exact match to TALENT_UNBOUND__ba8fb3e8.png) */}
         <nav
           aria-label="Primary navigation"
-          className="tu-floating-nav absolute bottom-4 left-1/2 z-30 flex w-[calc(100%-36px)] max-w-[360px] -translate-x-1/2 items-center justify-between rounded-full px-3 py-2"
+          className="tu-bottom-bar absolute inset-x-0 bottom-0 z-30 flex items-center justify-around px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         >
           {/* Home */}
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className={`flex h-11 w-11 items-center justify-center rounded-full transition cursor-pointer ${
+            className={`flex min-w-[54px] flex-col items-center gap-0.5 py-0.5 transition cursor-pointer ${
               activeTab === 'home'
-                ? 'bg-[#ec008c] text-white tu-glow-pink'
-                : 'text-white/75 hover:text-white'
+                ? 'text-[#ec008c]'
+                : 'text-white/65 hover:text-white'
             }`}
             aria-label="Home"
           >
             <Home className="h-5 w-5" />
+            <span className="text-[10px] font-bold">Home</span>
           </button>
 
           {/* Discover */}
@@ -1205,246 +1288,81 @@ export function App() {
               setActiveLiveId(null);
               setActiveTab('discover');
             }}
-            className={`flex h-11 w-11 items-center justify-center rounded-full transition cursor-pointer ${
+            className={`flex min-w-[54px] flex-col items-center gap-0.5 py-0.5 transition cursor-pointer ${
               activeTab === 'discover'
-                ? 'bg-[#ec008c] text-white tu-glow-pink'
-                : 'text-white/75 hover:text-white'
+                ? 'text-[#ec008c]'
+                : 'text-white/65 hover:text-white'
             }`}
             aria-label="Discover"
           >
-            <Compass className="h-5 w-5" />
+            <Search className="h-5 w-5" />
+            <span className="text-[10px] font-bold">Discover</span>
           </button>
 
-          {/* Center White + Create Button */}
+          {/* Center White Rounded + Create Button (pink/purple neon edges) */}
           <button
             type="button"
             onClick={() => {
               if (!requireAuthOrPrompt({ type: 'OPEN_CREATE_SHEET' })) return;
               setShowCreateSheet(true);
             }}
-            className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.45)] transition hover:scale-105 active:scale-95 cursor-pointer"
+            className="tu-create-btn flex h-9 w-12 items-center justify-center rounded-xl transition hover:scale-105 active:scale-95 cursor-pointer"
             aria-label="Create post or go live"
           >
-            <Plus className="h-6 w-6 stroke-[2.5]" />
+            <Plus className="h-5 w-5 stroke-[2.8]" />
           </button>
 
-          {/* Studio / Creator Dashboard */}
+          {/* Studio */}
           <button
             type="button"
             onClick={() => setActiveTab('studio')}
-            className={`flex h-11 w-11 items-center justify-center rounded-full transition cursor-pointer ${
+            className={`flex min-w-[54px] flex-col items-center gap-0.5 py-0.5 transition cursor-pointer ${
               activeTab === 'studio'
-                ? 'bg-[#ec008c] text-white tu-glow-pink'
-                : 'text-white/75 hover:text-white'
+                ? 'text-[#ec008c]'
+                : 'text-white/65 hover:text-white'
             }`}
             aria-label="Studio"
           >
             <Film className="h-5 w-5" />
+            <span className="text-[10px] font-bold">Studio</span>
           </button>
 
           {/* Profile */}
           <button
             type="button"
             onClick={openOwnProfile}
-            className={`flex h-11 w-11 items-center justify-center rounded-full transition cursor-pointer ${
+            className={`flex min-w-[54px] flex-col items-center gap-0.5 py-0.5 transition cursor-pointer ${
               activeTab === 'profile'
-                ? 'bg-[#ec008c] text-white tu-glow-pink'
-                : 'text-white/75 hover:text-white'
+                ? 'text-[#ec008c]'
+                : 'text-white/65 hover:text-white'
             }`}
             aria-label="Profile"
           >
             <User className="h-5 w-5" />
+            <span className="text-[10px] font-bold">Profile</span>
           </button>
         </nav>
 
-        {/* Create Post / Go Live Sheet */}
+        {/* Upgraded Creation Studio Sheet */}
         {showCreateSheet && !isGuest && (
-          <div className="absolute inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-xs">
-            <div className="w-full space-y-3 rounded-t-3xl border-t border-[#a855f7]/35 bg-[#12091e] p-5 text-white shadow-2xl">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-lg font-bold">
-                  {strings.createPost}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateSheet(false)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <textarea
-                rows={2}
-                value={postCaption}
-                onChange={(e) => setPostCaption(e.target.value)}
-                placeholder={strings.postPlaceholder}
-                className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#ec008c]"
-              />
-
-              <div className="flex flex-wrap gap-2">
-                {['Music', 'Dance', 'Sports', 'Comedy', 'Talent'].map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setPostCategory(cat)}
-                    className={`rounded-full px-3 py-1 text-xs font-bold cursor-pointer ${
-                      postCategory === cat
-                        ? 'bg-[#ec008c] text-white'
-                        : 'bg-white/10 text-white/75'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              <input
-                ref={mediaFileRef}
-                type="file"
-                accept="image/*,video/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const validation = validateUploadFile(file);
-                  if (!validation.ok) {
-                    setToast(validation.error ?? 'Invalid file type or size');
-                    e.target.value = '';
-                    return;
-                  }
-                  setPostMediaType(
-                    file.type.startsWith('video') ? 'VIDEO' : 'PHOTO',
-                  );
-                  setPostMediaUrl(URL.createObjectURL(file));
-                }}
-              />
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => mediaFileRef.current?.click()}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-[#a855f7]/30 bg-[#1c102d] py-2.5 text-xs font-bold cursor-pointer"
-                >
-                  <Camera className="h-4 w-4 text-[#ff79c6]" />
-                  <span>{postMediaUrl ? 'Media Selected' : strings.pickPhotoOrVideo}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowCreateSheet(false);
-                    setShowLiveStudio(true);
-                  }}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-[#ec008c]/45 bg-[#ec008c]/15 py-2.5 text-xs font-bold text-[#ff79c6] cursor-pointer"
-                >
-                  <Radio className="h-4 w-4" />
-                  <span>LIVE Studio</span>
-                </button>
-              </div>
-
-              <label className="flex items-center gap-2 text-xs text-[#d8c8eb] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={postMonetized}
-                  onChange={(e) => setPostMonetized(e.target.checked)}
-                  className="accent-[#ec008c]"
-                />
-                <span>{strings.monetizedAdLabel}</span>
-              </label>
-
-              {(store.drafts[uid] ?? []).length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
-                    Saved Drafts ({(store.drafts[uid] ?? []).length})
-                  </p>
-                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                    {(store.drafts[uid] ?? []).map((dft) => (
-                      <div
-                        key={dft.id}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#a855f7]/30 bg-[#1c102d] px-2.5 py-1 text-[11px]"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPostCaption(dft.caption);
-                            setPostCategory(dft.category);
-                            setPostMediaType(dft.mediaType);
-                            setPostMonetized(dft.monetizedAd);
-                            setToast('Draft loaded');
-                          }}
-                          className="max-w-[140px] truncate text-white/90 hover:text-white cursor-pointer"
-                        >
-                          {dft.caption || dft.category}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setStore((prev) => deleteDraftData(prev, uid, dft.id))
-                          }
-                          className="text-[#a89bb8] hover:text-[#fda4af] cursor-pointer"
-                          aria-label="Delete draft"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!postCaption.trim()) {
-                      setToast('Write a caption to save as draft');
-                      return;
-                    }
-                    setStore((prev) =>
-                      saveDraftData(prev, uid, {
-                        caption: postCaption,
-                        category: postCategory,
-                        mediaType: postMediaType,
-                        monetizedAd: postMonetized,
-                        allowComments: true,
-                        allowDownloads: true,
-                      }),
-                    );
-                    setToast('Saved to drafts');
-                  }}
-                  className="col-span-1 h-12 rounded-2xl border border-[#a855f7]/35 bg-[#1c102d] font-display text-xs font-bold text-[#d8b4fe] hover:bg-[#2a1742] cursor-pointer"
-                >
-                  Save Draft
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!postCaption.trim() && !postMediaUrl) {
-                      setToast('Add a caption or pick a photo/video');
-                      return;
-                    }
-                    setStore((prev) =>
-                      createPostData(prev, uid, {
-                        caption: postCaption || 'New performance on Talent Unbound!',
-                        mediaType: postMediaType,
-                        mediaUrl: postMediaUrl,
-                        category: postCategory,
-                        monetizedAd: postMonetized,
-                      }),
-                    );
-                    setPostCaption('');
-                    setPostMediaUrl(null);
-                    setShowCreateSheet(false);
-                    setActiveTab('home');
-                    setToast('Chapisho limechapishwa!');
-                  }}
-                  className="col-span-2 h-12 rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
-                >
-                  {strings.publishPost}
-                </button>
-              </div>
-            </div>
-          </div>
+          <CreateStudioSheet
+            strings={strings}
+            drafts={store.drafts[uid] ?? []}
+            onClose={() => setShowCreateSheet(false)}
+            onOpenLiveStudio={() => setShowLiveStudio(true)}
+            onSaveDraft={(dft) =>
+              setStore((prev) => saveDraftData(prev, uid, dft))
+            }
+            onDeleteDraft={(draftId) =>
+              setStore((prev) => deleteDraftData(prev, uid, draftId))
+            }
+            onPublish={(post) => {
+              setStore((prev) => createPostData(prev, uid, post));
+              setActiveTab('home');
+              setToast('Published to Talent Unbound!');
+            }}
+            onToast={setToast}
+          />
         )}
 
         {/* Snackbar Toast */}
@@ -1454,6 +1372,9 @@ export function App() {
           </div>
         )}
       </div>
+
+      {/* PNG Logo Startup Splash Screen */}
+      {showSplash && <StartupSplash onFinish={() => setShowSplash(false)} />}
 
       {/* Guest Action Auth Prompt Modal */}
       <AuthPromptModal

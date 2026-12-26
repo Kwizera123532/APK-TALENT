@@ -12,27 +12,68 @@ export type UserRole =
   | 'CREATOR'
   | 'USER';
 
+export type AudienceVisibility = 'public' | 'followers' | 'private';
+export type ListVisibility = 'everyone' | 'followers' | 'only_me';
+export type AccountType = 'personal' | 'creator' | 'business';
+
 export interface PrivacySettings {
   privateAccount: boolean;
+  activityStatus: boolean;
+  profileVisibility: AudienceVisibility;
   allowComments: boolean;
   allowMentions: boolean;
   allowDms: boolean;
   reuseContent: boolean;
   displayProfileOnShare: boolean;
   allowDownloads: boolean;
+  followingListVisibility: ListVisibility;
+  likedVideosVisibility: ListVisibility;
+  profileViewHistory: boolean;
   dataSaver: boolean;
+  autoplayVideos: boolean;
+  captionsEnabled: boolean;
+  liveCommentsEnabled: boolean;
+  liveGiftsEnabled: boolean;
+  screenTimeMinutes: number;
+  familyPairingEnabled: boolean;
+  restrictedMode: boolean;
+  accountType: AccountType;
 }
 
 export const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
   privateAccount: false,
+  activityStatus: true,
+  profileVisibility: 'public',
   allowComments: true,
   allowMentions: true,
   allowDms: true,
   reuseContent: true,
   displayProfileOnShare: true,
   allowDownloads: true,
+  followingListVisibility: 'everyone',
+  likedVideosVisibility: 'only_me',
+  profileViewHistory: true,
   dataSaver: false,
+  autoplayVideos: true,
+  captionsEnabled: false,
+  liveCommentsEnabled: true,
+  liveGiftsEnabled: true,
+  screenTimeMinutes: 120,
+  familyPairingEnabled: false,
+  restrictedMode: false,
+  accountType: 'creator',
 };
+
+export interface CreatorStory {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorHandle: string;
+  authorAvatar: string | null;
+  text: string;
+  createdAt: number;
+  expiresAt: number;
+}
 
 export interface PublicProfile {
   id: string;
@@ -76,6 +117,8 @@ export interface PrivateAccount {
   pushNotificationsEnabled?: boolean;
   preferredLanguage: AppLanguage;
   blockedUids: string[];
+  mutedUids?: string[];
+  deactivated?: boolean;
   privacySettings?: PrivacySettings;
   createdAt: number;
   updatedAt: number;
@@ -94,6 +137,9 @@ export type NotificationType =
   | 'LIKE'
   | 'COMMENT'
   | 'FOLLOW'
+  | 'MENTION'
+  | 'REPOST'
+  | 'LIVE'
   | 'GIFT'
   | 'AD'
   | 'PAYOUT'
@@ -154,7 +200,9 @@ export interface SocialPost {
   mediaUrl: string | null;
   localDrawableKey: string | null;
   category: string;
-  visibility: 'public' | 'private';
+  visibility: 'public' | 'followers' | 'private';
+  allowComments?: boolean;
+  allowDownloads?: boolean;
   likesCount: number;
   commentsCount: number;
   viewsCount: number;
