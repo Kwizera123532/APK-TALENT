@@ -14,7 +14,7 @@ It does not modify GRSEI tables, GRSEI policies, GRSEI credentials, or GRSEI app
 ## 1. Supabase migration
 
 Use the existing Supabase project only as hosting infrastructure. Apply:
-`supabase/migrations/202612270001_talent_unbound_payments.sql` and `supabase/migrations/202612270002_tu_user_state.sql`
+`supabase/migrations/202612270001_talent_unbound_payments.sql`, `supabase/migrations/202612270002_tu_user_state.sql`, `supabase/migrations/202612270003_tu_creator_payouts.sql`, and `supabase/migrations/202612270004_tu_payout_settlement.sql`
 
 All new tables are prefixed `tu_`, with RLS enabled. Authenticated users can read only their own records; client-side writes are revoked. Server Edge Functions use the service-role key. No GRSEI table is read or written.
 
@@ -28,6 +28,9 @@ Set these as Supabase Edge Function secrets (not Vite variables):
 - `PAYPAL_WEBHOOK_ID` = added after the webhook is created
 - `TALENT_UNBOUND_COIN_PACKS_JSON` = server-owned product catalog JSON, e.g. `{"STARTER":{"coins":100,"amountCents":199},"CREATOR":{"coins":550,"amountCents":899}}`
 - `APP_ALLOWED_ORIGIN` = **required** exact approved web origin (for example, the production HTTPS domain). The Edge Functions now fail closed instead of allowing every browser origin when this value is missing. Set the actual deployed web origin before testing browser checkout.
+- `APP_URL` = exact HTTPS app URL used for PayPal return/cancel URLs.
+- `TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON` = server-owned subscription mapping, e.g. `{"MONTHLY":{"planId":"P-...","name":"Monthly","amountCents":499,"interval":"month"}}`. Create PayPal Billing Plans first; the plan ID must be a real Sandbox plan.
+- `TALENT_UNBOUND_OWNER_EMAIL` = exact verified owner email allowed to approve/reject creator payouts. This must match the owner's Supabase Auth email.
 
 The example pack amounts above are examples only. Replace them with the prices and coin quantities approved by the owner before deployment. Do not use example pricing in production.
 
@@ -44,6 +47,14 @@ supabase secrets set PAYPAL_ENV=sandbox PAYPAL_CLIENT_ID='...' PAYPAL_CLIENT_SEC
 supabase functions deploy paypal-create-order
 supabase functions deploy paypal-capture-order
 supabase functions deploy paypal-webhook --no-verify-jwt
+supabase functions deploy paypal-coin-catalog
+supabase functions deploy paypal-subscription-catalog
+supabase functions deploy paypal-create-subscription
+supabase functions deploy paypal-request-payout
+supabase functions deploy paypal-approve-payout
+supabase functions deploy paypal-admin-payouts
+supabase functions deploy paypal-reject-payout
+supabase functions deploy paypal-settle-mobile-payout
 ``
 
 The webhook function verifies PayPal's signature itself. It must be deployed with JWT verification disabled because PayPal does not send a Supabase user JWT. Do not disable JWT verification on create-order or capture-order.
@@ -62,6 +73,8 @@ Select:
 - `BILLING.SUBSCRIPTION.SUSPENDED`
 - `BILLING.SUBSCRIPTION.EXPIRED`
 - `BILLING.SUBSCRIPTION.PAYMENT.FAILED`
+- `PAYMENT.PAYOUTSBATCH.SUCCESS`
+- `PAYMENT.PAYOUTSBATCH.DENIED`
 
 Copy the generated Webhook ID into the Supabase secret `PAYPAL_WEBHOOK_ID`. Do not register the webhook before the function is deployed.
 
@@ -75,15 +88,18 @@ Wallet crediting is atomic and idempotent via `tu_credit_coin_purchase`. A webho
 
 ## 6. Subscriptions and creator payouts
 
-The schema reserves isolated subscription and payout-request records. Subscription checkout/plan creation and owner approval UI are not yet wired to the app. Configure PayPal Billing Plans and test subscription webhooks before enabling recurring billing in production.
-
-Creator payout requests must remain `PENDING_OWNER_APPROVAL` until the owner approves them. The agreed 15% platform fee is represented as a fixed 0.1500 rate in the isolated payout table. PayPal Payouts availability and recipient eligibility must be verified in the live merchant account before sending real creator payouts.
+- The app now loads the server-owned coin catalog and subscription plan catalog. Coin checkout redirects to PayPal; the app captures the order on return and credits coins only through the idempotent server RPC after amount, currency, order reference, and user ownership are verified.
+- Subscription checkout uses PayPal Billing Plans configured in `TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON`. The subscription remains pending until PayPal's signed webhook confirms activation.
+- Creator balances are server-authoritative in `tu_creator_balances`. They start at zero. **Do not manually edit balances or enable payout requests until server-verified creator earnings are being credited from completed monetization events.** Local/demo gift credits have been disabled so they cannot create fake earnings.
+- Creator payout requests reserve the gross amount, calculate the 15% platform fee server-side, and remain `PENDING_OWNER_APPROVAL`. The owner approval queue is available in Creator Studio when the signed-in owner email matches `TALENT_UNBOUND_OWNER_EMAIL`.
+- PayPal payouts are sent only after owner approval and use the creator's net amount. Mobile Money is owner-approved and settled manually; the owner must send funds outside the app and then mark the request paid. Rejections release the reserved balance.
+- PayPal Payouts availability, recipient eligibility, webhook events, and live merchant account permissions must be verified before any real creator payout.
 
 ## 7. Go-live checklist
 
 - [ ] Confirm exact coin pack names, coin quantities, and prices.
 - [ ] Replace the current local/demo sign-in flow with real Supabase Auth and pass its verified Supabase access token to these functions. The current app still creates a hard-coded local demo session; this is a release blocker. Do not assume Firebase tokens are Supabase tokens.
-- [ ] Apply migration and deploy functions to Sandbox.
+- [ ] Apply all four migrations and deploy all listed functions to Sandbox.
 - [ ] Create webhook and store its ID as a server secret.
 - [ ] Run sandbox success, decline, duplicate webhook, refund, and ownership-tampering tests.
 - [ ] Connect the app wallet UI to server responses and remove demo/local-only financial credit paths from production. Local card deposit and payout UI are still preview-only and must not be used to move money.
