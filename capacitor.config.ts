@@ -4,7 +4,6 @@ const config: CapacitorConfig = {
   appId: 'app.talentunbound.mobile',
   appName: 'Talent Unbound',
   webDir: 'dist',
-  bundledWebRuntime: false,
   android: {
     allowMixedContent: false,
   },
