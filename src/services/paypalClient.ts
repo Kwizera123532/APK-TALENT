@@ -1,0 +1,57 @@
+export interface CoinPack {
+  sku: string;
+  coins: number;
+  amountCents: number;
+  currency: 'USD';
+}
+
+function config() {
+  const url = import.meta.env.VITE_SUPABASE_URL?.trim().replace(/\/$/, '');
+  const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
+  if (!url || !key) throw new Error('Supabase is not configured.');
+  return { url, key };
+}
+
+async function edgeRequest<T>(path: string, token: string, body?: Record<string, unknown>): Promise<T> {
+  const { url, key } = config();
+  const response = await fetch(`${url}/functions/v1/${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || `Payment request failed (HTTP ${response.status}).`);
+  return payload as T;
+}
+
+export async function loadCoinCatalog(token: string): Promise<CoinPack[]> {
+  const result = await edgeRequest<{ packs: CoinPack[] }>('paypal-coin-catalog', token);
+  return Array.isArray(result.packs) ? result.packs : [];
+}
+
+export async function loadCoinBalance(uid: string, token: string): Promise<number> {
+  const { url, key } = config();
+  const response = await fetch(`${url}/rest/v1/tu_coin_wallets?select=coin_balance&user_id=eq.${encodeURIComponent(uid)}&limit=1`, {
+    headers: { apikey: key, Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(`Could not load coin balance (HTTP ${response.status}).`);
+  const rows = await response.json() as Array<{ coin_balance: number | string }>;
+  return Number(rows[0]?.coin_balance ?? 0);
+}
+
+export async function startCoinCheckout(sku: string, token: string): Promise<void> {
+  const result = await edgeRequest<{ approveUrl: string }>('paypal-create-order', token, { sku });
+  const approval = new URL(result.approveUrl);
+  if (approval.protocol !== 'https:' || !approval.hostname.endsWith('paypal.com')) {
+    throw new Error('PayPal returned an unexpected approval URL.');
+  }
+  window.location.assign(approval.toString());
+}
+
+export async function captureCoinCheckout(orderId: string, token: string) {
+  return edgeRequest<{ status: string; purchaseId?: string }>('paypal-capture-order', token, { orderId });
+}
