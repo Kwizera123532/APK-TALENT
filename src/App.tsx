@@ -8,7 +8,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { AuthPromptModal } from './components/AuthPromptModal';
+import { SupabaseAuthModal } from './components/SupabaseAuthModal';
+import { signOutSupabase, type SupabaseAuthSession } from './services/supabaseAuth';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -122,6 +123,7 @@ export function App() {
   const [pinInput, setPinInput] = useState('');
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
+  const [authIntent, setAuthIntent] = useState<'signup' | 'login'>('signup');
   const [showSplash, setShowSplash] = useState(true);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
 
@@ -347,33 +349,44 @@ export function App() {
   };
 
   const handleAuth = (forceOnboarding: boolean) => {
-    const defaultSession = {
-      uid: 'local_creator_01',
-      email: 'creator@talentunbound.app',
-      displayName: 'MUSIC',
-      photoUrl: OFFICIAL_APP_ICON,
-    };
+    setAuthIntent(forceOnboarding ? 'signup' : 'login');
+    setAuthPromptOpen(true);
+  };
+
+  const handleSupabaseAuthenticated = (authenticated: SupabaseAuthSession) => {
     const actionToResume = pendingAction;
+    const authSession = {
+      uid: authenticated.uid,
+      email: authenticated.email,
+      displayName: authenticated.displayName,
+      photoUrl: authenticated.photoUrl,
+      sessionToken: authenticated.sessionToken,
+      issuedAt: authenticated.issuedAt,
+      expiresAt: authenticated.expiresAt,
+    };
     setAuthPromptOpen(false);
+    setTwoFactorUnlocked(true);
     setStore((prev) => {
-      const next = bootstrapSession(prev, defaultSession, forceOnboarding);
-      const acct = next.privateAccounts[defaultSession.uid];
-      const needs2FA =
-        !forceOnboarding && Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
-      if (needs2FA) {
-        setTwoFactorUnlocked(false);
-        return next;
-      }
-      setTwoFactorUnlocked(true);
-      const isDoneOnboarding = next.onboardingDoneByUid[defaultSession.uid] ?? false;
+      const next = bootstrapSession(prev, authSession, authIntent === 'signup');
+      const isDoneOnboarding = next.onboardingDoneByUid[authenticated.uid] ?? false;
       if (isDoneOnboarding && actionToResume) {
-        return executePendingAction(actionToResume, next, defaultSession.uid);
+        return executePendingAction(actionToResume, next, authenticated.uid);
       }
       return next;
     });
+    setActiveTab('home');
+    setToast('Signed in securely with Supabase.');
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    const token = store.session?.sessionToken;
+    if (token) {
+      try {
+        await signOutSupabase(token);
+      } catch {
+        // Clear the local session even if the network is unavailable.
+      }
+    }
     setStore((prev) => ({ ...prev, session: null }));
     setPendingAction(null);
     setAuthPromptOpen(false);
@@ -1377,11 +1390,11 @@ export function App() {
       {showSplash && <StartupSplash onFinish={() => setShowSplash(false)} />}
 
       {/* Guest Action Auth Prompt Modal */}
-      <AuthPromptModal
+      <SupabaseAuthModal
         open={authPromptOpen}
         pendingAction={pendingAction}
-        onCreateAccount={() => handleAuth(true)}
-        onLogIn={() => handleAuth(false)}
+        initialMode={authIntent}
+        onAuthenticated={handleSupabaseAuthenticated}
         onDismiss={() => {
           setAuthPromptOpen(false);
           setPendingAction(null);
