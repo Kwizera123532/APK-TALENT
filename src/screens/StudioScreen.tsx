@@ -49,7 +49,7 @@ import {
   canViewAuditLogs,
 } from '../utils/securityPolicy';
 import { formatCompactCount } from '../utils/securityUtils';
-import type { CoinPack, CreatorWalletBalance, SubscriptionPlan } from '../services/paypalClient';
+import type { CoinPack, CreatorPayoutRequest, CreatorWalletBalance, SubscriptionPlan } from '../services/paypalClient';
 import {
   computeRealStudioMetrics,
   type AnalyticsWindow,
@@ -74,6 +74,8 @@ interface StudioScreenProps {
   onBuyCoins: (sku: string) => void;
   subscriptionPlans: SubscriptionPlan[];
   onSubscribe: (planCode: string) => void;
+  payoutRequests: CreatorPayoutRequest[];
+  onReviewPayout: (payoutRequestId: string, action: 'approve' | 'reject' | 'settle') => void;
   reports: ModerationReport[];
   auditLogs?: AuditLogEntry[];
   initialTab?: StudioTab;
@@ -177,6 +179,8 @@ export function StudioScreen({
   onBuyCoins,
   subscriptionPlans,
   onSubscribe,
+  payoutRequests,
+  onReviewPayout,
   reports,
   auditLogs = [],
   initialTab = 'dashboard',
@@ -1274,6 +1278,42 @@ Card deposits are currently disabled. No card details are collected or stored.
               </div>
             )}
           </div>
+
+          {isAdminUser && (
+            <div className="rounded-2xl border border-[#ffb800]/30 bg-[#171020] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#fde68a]">Owner Payout Approval</p>
+                <span className="text-[10px] text-[#a89bb8]">{payoutRequests.length} open</span>
+              </div>
+              {payoutRequests.length === 0 ? (
+                <p className="text-xs text-[#a89bb8]">No pending creator payout requests.</p>
+              ) : payoutRequests.map((payout) => (
+                <div key={payout.id} className="rounded-xl border border-white/10 bg-black/25 p-3 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-white">{payout.payout_method === 'PAYPAL' ? 'PayPal' : 'Mobile Money'} · {payout.status}</p>
+                      <p className="mt-1 break-all text-[10px] text-[#a89bb8]">{payout.recipient_reference}</p>
+                      <p className="mt-1 text-[10px] text-[#a89bb8]">Creator: {payout.creator_user_id.slice(0, 8)}…</p>
+                    </div>
+                    <div className="text-right text-[10px] tabular-nums">
+                      <p className="font-bold text-white">${(payout.gross_amount_cents / 100).toFixed(2)} gross</p>
+                      <p className="text-[#ff79c6]">15% fee: ${(payout.platform_fee_cents / 100).toFixed(2)}</p>
+                      <p className="font-bold text-[#10d981]">Net: ${(payout.creator_net_cents / 100).toFixed(2)}</p>
+                    </div>
+                  </div>
+                  {payout.status === 'PENDING_OWNER_APPROVAL' && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" onClick={() => onReviewPayout(payout.id, 'approve')} className="rounded-lg bg-[#ec008c] px-3 py-2 text-[11px] font-bold text-white">Approve payout</button>
+                      <button type="button" onClick={() => onReviewPayout(payout.id, 'reject')} className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-[11px] font-bold text-red-200">Reject & refund hold</button>
+                    </div>
+                  )}
+                  {payout.status === 'APPROVED' && payout.payout_method === 'MOBILE_MONEY' && (
+                    <button type="button" onClick={() => onReviewPayout(payout.id, 'settle')} className="w-full rounded-lg bg-[#10b981] px-3 py-2 text-[11px] font-bold text-black">Mark mobile money as paid</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Quick Actions */}
           <div className="grid grid-cols-2 gap-3">
