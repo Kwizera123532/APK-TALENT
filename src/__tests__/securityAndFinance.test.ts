@@ -262,7 +262,7 @@ describe('Financial Integrity & 15% Platform Fee', () => {
     expect(isValidAmountUsd(25.5)).toBe(true);
   });
 
-  it('prevents gift price tampering and credits recipient 85% net', () => {
+  it('prevents gift price tampering and credits the full gift value before payout fee', () => {
     let state = makeTestStore();
     // Create live stream hosted by admin
     state = {
@@ -294,7 +294,8 @@ describe('Financial Integrity & 15% Platform Fee', () => {
     const res = sendVirtualGiftData(state, 'user_alice', state.liveStreams[0], tamperedGift, 'idem_gift_1');
     expect(res.error).toBeUndefined();
     expect(res.next.privateAccounts['user_alice'].walletBalanceUsd).toBe(aliceStart - 50);
-    expect(res.next.privateAccounts['user_admin'].totalEarningsUsd).toBe(hostStart + 42.5);
+    expect(res.next.privateAccounts['user_admin'].totalEarningsUsd).toBe(hostStart + 50);
+    expect((res.next.transactions['user_admin'] ?? []).some((tx) => tx.type === 'PLATFORM_FEE')).toBe(false);
 
     // Duplicate idempotency key must be rejected
     const dup = sendVirtualGiftData(res.next, 'user_alice', state.liveStreams[0], tamperedGift, 'idem_gift_1');
