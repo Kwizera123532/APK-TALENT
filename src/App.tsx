@@ -93,7 +93,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
-import { saveTalentProfile, signOutTalent } from './lib/talentBackend';
+import { getTalentSession, isTalentBackendReady, saveTalentProfile, signOutTalent } from './lib/talentBackend';
 import {
   detectCardBrand,
   hashPin,
@@ -387,6 +387,31 @@ export function App() {
     });
     setToast('Umeingia kwa usalama kupitia Talent Unbound.');
   };
+
+  // Restore the authoritative Supabase session after a reload. The local demo store
+  // is never treated as proof of authentication when the configured backend says
+  // there is no active Supabase session.
+  useEffect(() => {
+    if (!isTalentBackendReady()) return;
+    let cancelled = false;
+    void getTalentSession()
+      .then(async (remoteSession) => {
+        if (cancelled) return;
+        if (remoteSession) {
+          await handleSupabaseAuthenticated(remoteSession);
+          return;
+        }
+        setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setToast(error instanceof Error ? error.message : 'Session haikuweza kurejeshwa.');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleSignOut = () => {
     void signOutTalent().catch((error) => setToast(error instanceof Error ? error.message : 'Imeshindikana kutoka.'));
