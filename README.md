@@ -12,3 +12,15 @@ Global creator social platform rewritten from Android (Kotlin/Jetpack Compose) t
 
 ## Persistence Note
 This web rewrite currently persists data locally in `localStorage` so it runs immediately without external credentials. Live Firebase Auth and Firestore integration can be connected once Firebase setup is approved.
+
+
+## Supabase backend foundation
+
+Talent Unbound is configured to use the existing GRSEI Supabase project temporarily. Its application data is isolated with `tu_`-prefixed tables and a dedicated private `tu-media` bucket. Do not use or modify GRSEI tables for Talent Unbound.
+
+1. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` plus `VITE_SUPABASE_PUBLISHABLE_KEY`.
+2. Install dependencies with `bun install`.
+3. Review and run `supabase/migrations/202612260001_talent_unbound_foundation.sql` in the Supabase SQL Editor.
+4. Enable Supabase Auth providers before using real account registration/login.
+
+The Supabase client is optional until environment variables are present. Existing local demo persistence remains active; the current app's local-store actions have not yet been migrated to remote persistence. Wallet, deposits, payouts, moderation and role changes must be implemented with trusted server-side functions and must never be authorized by client-side state alone.
