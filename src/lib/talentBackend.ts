@@ -1,5 +1,6 @@
 import type { User, Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
+import type { SocialPost } from '../types/talent';
 
 export interface TalentProfileRecord {
   id: string;
@@ -198,4 +199,46 @@ export async function updateTalentPassword(password: string): Promise<void> {
   if (password.length < 8) throw new Error('Nenosiri lazima liwe na angalau herufi 8.');
   const { error } = await client().auth.updateUser({ password });
   if (error) throw error;
+}
+
+
+export async function getTalentFeedForApp(limit = 30): Promise<SocialPost[]> {
+  const records = await getPublicTalentFeed(limit);
+  const authorIds = [...new Set(records.map((post) => post.author_id))];
+  const profiles = await Promise.all(authorIds.map((id) => getTalentProfile(id)));
+  const profileById = new Map(profiles.filter((p): p is TalentProfileRecord => Boolean(p)).map((p) => [p.id, p]));
+  return Promise.all(records.map(async (post) => {
+    const profile = profileById.get(post.author_id);
+    let mediaUrl: string | null = null;
+    if (post.media_path) {
+      const { data } = await client().storage.from('tu-media').createSignedUrl(post.media_path, 60 * 60);
+      mediaUrl = data?.signedUrl ?? null;
+    }
+    const displayName = profile?.display_name ?? 'Talent Creator';
+    return {
+      id: post.id,
+      authorId: post.author_id,
+      authorName: displayName,
+      authorHandle: profile?.handle ? (profile.handle.startsWith('@') ? profile.handle : '@' + profile.handle) : '@creator',
+      authorAvatar: profile?.avatar_url ?? null,
+      caption: post.caption,
+      hashtags: [],
+      mediaType: post.media_type === 'IMAGE' ? 'PHOTO' as const : post.media_type,
+      mediaUrl,
+      localDrawableKey: null,
+      category: post.category,
+      visibility: post.visibility,
+      allowComments: post.allow_comments,
+      allowDownloads: false,
+      likesCount: 0,
+      commentsCount: 0,
+      viewsCount: 0,
+      sharesCount: 0,
+      boosted: false,
+      sponsored: false,
+      monetizedAd: false,
+      createdAt: new Date(post.created_at).getTime(),
+      updatedAt: new Date(post.updated_at).getTime(),
+    };
+  }));
 }
