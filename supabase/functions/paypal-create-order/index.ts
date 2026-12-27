@@ -25,8 +25,10 @@ Deno.serve(async (req: Request) => {
         typeof pack.title !== "string" || pack.title.length > 100) {
       return json(400, { error: "unknown_coin_pack" });
     }
-    if (env("PAYPAL_MODE") === "live" && Deno.env.get("PAYPAL_COIN_SALES_APPROVED") !== "true") {
-      return json(403, { error: "coin_sales_require_paypal_written_approval" });
+    if (env("PAYPAL_MODE") === "live" &&
+        (Deno.env.get("PAYPAL_MARKETPLACE_APPROVED") !== "true" ||
+         Deno.env.get("PAYPAL_COIN_SALES_APPROVED") !== "true")) {
+      return json(403, { error: "coin_marketplace_sales_require_paypal_written_approval" });
     }
 
     const db = adminClient();
