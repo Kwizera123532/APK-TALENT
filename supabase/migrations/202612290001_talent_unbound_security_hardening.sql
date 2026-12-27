@@ -45,12 +45,6 @@ grant execute on function public.tu_is_admin() to authenticated;
 revoke update on table public.tu_notifications from anon, authenticated;
 grant update (read_at) on table public.tu_notifications to authenticated;
 
--- Profile identity is immutable after creation. Only editable profile fields
--- are writable by the profile owner; RLS still enforces id = auth.uid().
-revoke update on table public.tu_profiles from anon, authenticated;
-grant update (handle, display_name, bio, avatar_url, visibility, updated_at)
-  on table public.tu_profiles to authenticated;
-
 -- Ensure the security registry itself cannot be modified by PUBLIC.
 revoke all on table public.tu_user_roles from public;
 revoke all on function public.tu_is_admin() from public;
