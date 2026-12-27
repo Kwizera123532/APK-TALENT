@@ -94,7 +94,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
-import { signOutTalent } from './lib/talentBackend';
+import { saveTalentProfile, signOutTalent } from './lib/talentBackend';
 import {
   detectCardBrand,
   hashPin,
@@ -356,7 +356,7 @@ export function App() {
     setAuthPromptOpen(false);
   };
 
-  const handleSupabaseAuthenticated = (authSession: import('@supabase/supabase-js').Session) => {
+  const handleSupabaseAuthenticated = async (authSession: import('@supabase/supabase-js').Session) => {
     const authUser = authSession.user;
     const displayName =
       String(authUser.user_metadata?.display_name ?? authUser.email?.split('@')[0] ?? 'Talent Creator');
@@ -369,6 +369,13 @@ export function App() {
       issuedAt: authSession.expires_at ? (authSession.expires_at - authSession.expires_in) * 1000 : Date.now(),
       expiresAt: authSession.expires_at ? authSession.expires_at * 1000 : Date.now() + authSession.expires_in * 1000,
     };
+    const handle = String(authUser.user_metadata?.handle ?? displayName.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20) || 'creator');
+    try {
+      await saveTalentProfile({ id: authUser.id, handle, displayName });
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Akaunti imethibitishwa lakini profile haijahifadhiwa.');
+      return;
+    }
     const actionToResume = pendingAction;
     setSupabaseAuthOpen(false);
     setStore((prev) => {
