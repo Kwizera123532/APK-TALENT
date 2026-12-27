@@ -1,5 +1,5 @@
 import { ArrowLeft, Eye, EyeOff, KeyRound, Loader2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { getPendingActionPrompt, type PendingAction } from '../types/pendingAction';
 import { OFFICIAL_APP_ICON } from '../types/talent';
 import { sendPasswordReset, signInWithEmail, signUpWithEmail, type SupabaseAuthSession } from '../services/supabaseAuth';
@@ -21,10 +21,18 @@ export function SupabaseAuthModal({ open, pendingAction, initialMode, onAuthenti
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode);
+      setError('');
+      setNotice('');
+      setPassword('');
+    }
+  }, [open, initialMode]);
   if (!open) return null;
   const prompt = getPendingActionPrompt(pendingAction);
 
-  const submit = async (event: React.FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError('');
     setNotice('');
