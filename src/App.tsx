@@ -82,7 +82,6 @@ import type {
   PendingActionPayload,
 } from './types/pendingAction';
 import {
-  ADMIN_EMAIL,
   GIFT_CATALOG,
   OFFICIAL_APP_ICON,
   type AppLanguage,
@@ -435,11 +434,7 @@ export function App() {
     ? store.adCampaigns.filter((c) => c.userId === uid)
     : [];
   const myRole = myProfile?.role ?? 'USER';
-  const isAdminUser = Boolean(
-    session &&
-      (session.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() ||
-        canAccessAdminConsole(myRole)),
-  );
+  const isAdminUser = Boolean(session && canAccessAdminConsole(myRole));
   const visibleReports = isAdminUser
     ? store.reports
     : uid
