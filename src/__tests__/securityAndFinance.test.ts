@@ -11,6 +11,7 @@ import {
   toggleCommentLikeData,
   togglePinCommentData,
   updateProfileData,
+  type TalentStoreData,
 } from '../data/store';
 import {
   adminChangeRoleData,
@@ -40,7 +41,7 @@ import {
 import { rankForYouPosts } from '../utils/recommendationEngine';
 import { hashPin, validateCardLuhn, verifyPin } from '../utils/securityUtils';
 
-function makeTestStore() {
+function makeTestStore(): TalentStoreData {
   let state = createInitialSeed();
   // Bootstrap a regular creator
   state = bootstrapSession(
