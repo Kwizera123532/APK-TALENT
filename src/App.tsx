@@ -94,7 +94,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
-import { getTalentFeedForApp, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, uploadTalentMedia } from './lib/talentBackend';
+import { addTalentComment, followTalentCreator, getTalentFeedForApp, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, unfollowTalentCreator, uploadTalentMedia } from './lib/talentBackend';
 import {
   detectCardBrand,
   hashPin,
@@ -694,9 +694,13 @@ export function App() {
               onSharePost={handleSharePost}
               onAddComment={(postId, text) => {
                 if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId),
-                );
+                if (isTalentBackendReady() && /^[0-9a-f-]{36}$/i.test(postId)) {
+                  void addTalentComment(postId, uid, text)
+                    .then(() => setToast('Maoni yamehifadhiwa.'))
+                    .catch((error) => setToast(error instanceof Error ? error.message : 'Maoni hayajahifadhiwa.'));
+                  return;
+                }
+                setStore((prev) => recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId));
               }}
               onDeleteComment={(postId, commentId) => {
                 if (isGuest) return;
@@ -745,6 +749,15 @@ export function App() {
               }}
               onFollowCreator={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
+                const wasFollowing = (store.followedUids[uid] ?? []).includes(targetUid);
+                if (isTalentBackendReady() && /^[0-9a-f-]{36}$/i.test(targetUid)) {
+                  const action = wasFollowing ? unfollowTalentCreator(uid, targetUid) : followTalentCreator(uid, targetUid);
+                  void action.then(() => {
+                    setStore((prev) => followCreatorData(prev, uid, targetUid));
+                    setToast(wasFollowing ? 'Umeacha kumfuata.' : 'Unamfuata creator sasa.');
+                  }).catch((error) => setToast(error instanceof Error ? error.message : 'Follow haikuhifadhiwa.'));
+                  return;
+                }
                 setStore((prev) => followCreatorData(prev, uid, targetUid));
                 setToast('Follow updated!');
               }}
