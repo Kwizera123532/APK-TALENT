@@ -411,6 +411,7 @@ export interface AuthSession {
   displayName: string;
   photoUrl: string | null;
   sessionToken?: string;
+  refreshToken?: string;
   issuedAt?: number;
   expiresAt?: number;
 }
