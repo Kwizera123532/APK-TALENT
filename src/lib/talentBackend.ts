@@ -204,6 +204,7 @@ export async function updateTalentPassword(password: string): Promise<void> {
 
 export async function getTalentFeedForApp(limit = 30): Promise<SocialPost[]> {
   const records = await getPublicTalentFeed(limit);
+  const likeCounts = await getTalentPostLikeCounts(records.map((post) => post.id));
   const authorIds = [...new Set(records.map((post) => post.author_id))];
   const profiles = await Promise.all(authorIds.map((id) => getTalentProfile(id)));
   const profileById = new Map<string, TalentProfileRecord>();
@@ -231,7 +232,7 @@ export async function getTalentFeedForApp(limit = 30): Promise<SocialPost[]> {
       visibility: post.visibility,
       allowComments: post.allow_comments,
       allowDownloads: false,
-      likesCount: 0,
+      likesCount: likeCounts[post.id] ?? 0,
       commentsCount: 0,
       viewsCount: 0,
       sharesCount: 0,
