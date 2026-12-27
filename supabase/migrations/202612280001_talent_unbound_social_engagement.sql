@@ -134,28 +134,32 @@ declare
   notification_kind text;
   notification_body text;
   notification_target uuid;
+  engagement_actor uuid;
 begin
   if tg_table_name = 'tu_post_likes' then
     select author_id into post_author from public.tu_posts where id = new.post_id;
     notification_kind := 'LIKE';
     notification_body := 'Someone liked your post.';
     notification_target := new.post_id;
+    engagement_actor := new.user_id;
   elsif tg_table_name = 'tu_comments' then
     select author_id into post_author from public.tu_posts where id = new.post_id;
     notification_kind := 'COMMENT';
     notification_body := left(new.body, 160);
     notification_target := new.post_id;
+    engagement_actor := new.author_id;
   else
     post_author := new.followed_id;
     notification_kind := 'FOLLOW';
     notification_body := 'Someone followed you.';
     notification_target := new.follower_id;
+    engagement_actor := new.follower_id;
   end if;
-  if post_author is not null and post_author <> new.user_id then
+  if post_author is not null and post_author <> engagement_actor then
     insert into public.tu_notifications(recipient_id, actor_id, kind, body, target_id)
     values (
       post_author,
-      case when tg_table_name = 'tu_follows' then new.follower_id else new.user_id end,
+      engagement_actor,
       notification_kind,
       notification_body,
       notification_target
