@@ -46,6 +46,9 @@ jobs:
       - name: Build web application
         run: bun run build
 
+      - name: Generate native Android project
+        run: bunx cap add android
+
       - name: Generate Android launcher icon from the app brand icon
         run: |
           python -m pip install --quiet Pillow
@@ -56,9 +59,6 @@ jobs:
           image.resize((1024, 1024), Image.Resampling.LANCZOS).save("assets/icon.png")
           PY
           bunx --yes @capacitor/assets generate --android
-
-      - name: Generate native Android project
-        run: bunx cap add android
 
       - name: Sync web assets and native plugins
         run: bunx cap sync android
