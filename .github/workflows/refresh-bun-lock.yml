@@ -1,0 +1,44 @@
+name: Refresh Bun Lockfile
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_branch:
+        description: "Branch whose package.json needs a matching bun.lock"
+        required: true
+        default: "feat/supabase-backend-foundation"
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout app branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_branch }}
+          fetch-depth: 0
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Regenerate lockfile
+        run: bun install
+
+      - name: Commit updated lockfile
+        env:
+          RELEASE_BRANCH: ${{ inputs.release_branch }}
+        run: |
+          if git diff --quiet -- bun.lock; then
+            echo "bun.lock is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bun.lock
+          git commit -m "fix(deps): refresh Bun lockfile"
+          git push origin "HEAD:${RELEASE_BRANCH}"
