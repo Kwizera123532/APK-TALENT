@@ -718,7 +718,7 @@ Card deposits are currently disabled. No card details are collected or stored.
               type="button"
               onClick={() => {
                 setToAds(true);
-                setToast('Card deposits are disabled until a real card processor is connected.');
+                onDepositCard('', '', '', 0, false);
               }}
               className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#d8b4fe] hover:underline cursor-pointer"
             >
