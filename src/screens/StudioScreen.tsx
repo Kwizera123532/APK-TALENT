@@ -49,7 +49,7 @@ import {
   canViewAuditLogs,
 } from '../utils/securityPolicy';
 import { formatCompactCount } from '../utils/securityUtils';
-import type { CoinPack } from '../services/paypalClient';
+import type { CoinPack, SubscriptionPlan } from '../services/paypalClient';
 import {
   computeRealStudioMetrics,
   type AnalyticsWindow,
@@ -71,6 +71,8 @@ interface StudioScreenProps {
   coinPacks: CoinPack[];
   coinLoading: boolean;
   onBuyCoins: (sku: string) => void;
+  subscriptionPlans: SubscriptionPlan[];
+  onSubscribe: (planCode: string) => void;
   reports: ModerationReport[];
   auditLogs?: AuditLogEntry[];
   initialTab?: StudioTab;
@@ -171,6 +173,8 @@ export function StudioScreen({
   coinPacks,
   coinLoading,
   onBuyCoins,
+  subscriptionPlans,
+  onSubscribe,
   reports,
   auditLogs = [],
   initialTab = 'dashboard',
@@ -1232,6 +1236,27 @@ export function StudioScreen({
                     <span className="block text-sm font-extrabold text-white">{pack.coins.toLocaleString()} coins</span>
                     <span className="mt-1 block text-xs font-bold text-[#ff79c6]">${(pack.amountCents / 100).toFixed(2)} USD</span>
                     <span className="mt-2 block text-[10px] text-[#a89bb8]">{coinLoading ? 'Opening PayPal…' : 'Buy securely'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* PayPal Recurring Memberships */}
+          <div className="rounded-2xl border border-[#a855f7]/35 bg-[#12091e] p-4 space-y-3">
+            <div>
+              <p className="text-xs font-semibold text-[#c084fc]">Creator Memberships</p>
+              <p className="mt-1 text-[10px] text-[#a89bb8]">Recurring plans are managed by PayPal. Membership activates only after PayPal confirms it.</p>
+            </div>
+            {subscriptionPlans.length === 0 ? (
+              <p className="text-xs text-[#a89bb8]">Subscription plans will appear after PayPal Billing Plans are configured on the server.</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {subscriptionPlans.map((plan) => (
+                  <button key={plan.code} type="button" disabled={coinLoading} onClick={() => onSubscribe(plan.code)} className="rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3 py-3 text-left transition hover:border-[#ec008c]/70 disabled:opacity-50">
+                    <span className="block text-sm font-extrabold text-white">{plan.name}</span>
+                    <span className="mt-1 block text-xs font-bold text-[#ff79c6]">${(plan.amountCents / 100).toFixed(2)} / {plan.interval}</span>
+                    <span className="mt-2 block text-[10px] text-[#a89bb8]">{coinLoading ? 'Opening PayPal…' : 'Subscribe securely'}</span>
                   </button>
                 ))}
               </div>
