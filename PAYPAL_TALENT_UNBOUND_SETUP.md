@@ -14,7 +14,7 @@ It does not modify GRSEI tables, GRSEI policies, GRSEI credentials, or GRSEI app
 ## 1. Supabase migration
 
 Use the existing Supabase project only as hosting infrastructure. Apply:
-`supabase/migrations/202612270001_talent_unbound_payments.sql`
+`supabase/migrations/202612270001_talent_unbound_payments.sql` and `supabase/migrations/202612270002_tu_user_state.sql`
 
 All new tables are prefixed `tu_`, with RLS enabled. Authenticated users can read only their own records; client-side writes are revoked. Server Edge Functions use the service-role key. No GRSEI table is read or written.
 
@@ -86,7 +86,7 @@ Creator payout requests must remain `PENDING_OWNER_APPROVAL` until the owner app
 - [ ] Apply migration and deploy functions to Sandbox.
 - [ ] Create webhook and store its ID as a server secret.
 - [ ] Run sandbox success, decline, duplicate webhook, refund, and ownership-tampering tests.
-- [ ] Connect app wallet UI to server responses and remove demo/local-only financial credit paths from production.
+- [ ] Connect the app wallet UI to server responses and remove demo/local-only financial credit paths from production. Local card deposit and payout UI are still preview-only and must not be used to move money.
 - [ ] Obtain/verify PayPal Live credentials and merchant eligibility, then deploy separately with `PAYPAL_ENV=live`.
 - [ ] Only then create the Live webhook and switch production app configuration.
 
