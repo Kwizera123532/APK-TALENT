@@ -192,3 +192,10 @@ export async function resetTalentPassword(email: string): Promise<void> {
   const { error } = await client().auth.resetPasswordForEmail(email.trim(), { redirectTo });
   if (error) throw error;
 }
+
+
+export async function updateTalentPassword(password: string): Promise<void> {
+  if (password.length < 8) throw new Error('Nenosiri lazima liwe na angalau herufi 8.');
+  const { error } = await client().auth.updateUser({ password });
+  if (error) throw error;
+}
