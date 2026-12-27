@@ -98,11 +98,13 @@ Wallet crediting is atomic and idempotent via `tu_credit_coin_purchase`. A webho
 ## 7. Go-live checklist
 
 - [ ] Confirm exact coin pack names, coin quantities, and prices.
-- [ ] Replace the current local/demo sign-in flow with real Supabase Auth and pass its verified Supabase access token to these functions. The current app still creates a hard-coded local demo session; this is a release blocker. Do not assume Firebase tokens are Supabase tokens.
+- [x] Replace the hard-coded demo sign-in flow with Supabase Auth. Legacy local demo sessions are rejected on startup; Supabase access and refresh tokens are required.
 - [ ] Apply all four migrations and deploy all listed functions to Sandbox.
+- [ ] Set `APP_URL`, `APP_ALLOWED_ORIGIN`, `TALENT_UNBOUND_OWNER_EMAIL`, coin pack catalog, and real PayPal Sandbox Billing Plan IDs.
 - [ ] Create webhook and store its ID as a server secret.
 - [ ] Run sandbox success, decline, duplicate webhook, refund, and ownership-tampering tests.
-- [ ] Connect the app wallet UI to server responses and remove demo/local-only financial credit paths from production. Local card deposit and payout UI are still preview-only and must not be used to move money.
+- [x] Connect coin wallet, subscription checkout, server balance display, and owner-controlled payout request/review UI to Edge Functions.
+- [ ] Connect completed gifts/subscription revenue to server-authoritative creator earnings before enabling payouts. Until then, creator balances remain zero and payout requests are safely rejected.
 - [ ] Obtain/verify PayPal Live credentials and merchant eligibility, then deploy separately with `PAYPAL_ENV=live`.
 - [ ] Only then create the Live webhook and switch production app configuration.
 
