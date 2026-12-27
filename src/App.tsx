@@ -257,6 +257,11 @@ export function App() {
     void refreshWallet().catch((cause) => {
       if (active) setToast(cause instanceof Error ? cause.message : 'Could not load coin wallet.');
     });
+    const walletTimer = window.setInterval(() => {
+      void refreshWallet().catch((cause) => {
+        if (active) setToast(cause instanceof Error ? cause.message : 'Could not refresh wallet.');
+      });
+    }, 30_000);
 
     const params = new URLSearchParams(window.location.search);
     const paypalResult = params.get('paypal');
@@ -286,7 +291,7 @@ export function App() {
       window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
       setToast('PayPal subscription approval returned. Activation is pending verified PayPal confirmation.');
     }
-    return () => { active = false; };
+    return () => { active = false; window.clearInterval(walletTimer); };
   }, [store.session?.uid, store.session?.sessionToken]);
 
   const handleBuyCoins = async (sku: string) => {
@@ -330,7 +335,8 @@ export function App() {
       .then((requests) => { if (active) setPayoutRequests(requests); })
       .catch((cause) => { if (active) setToast(cause instanceof Error ? cause.message : 'Could not load payout approvals.'); });
     void refreshPayoutQueue();
-    return () => { active = false; };
+    const payoutTimer = window.setInterval(() => { void refreshPayoutQueue(); }, 30_000);
+    return () => { active = false; window.clearInterval(payoutTimer); };
   }, [store.session?.uid, store.session?.sessionToken, store.session?.email]);
 
   const handlePayoutReview = async (payoutRequestId: string, action: 'approve' | 'reject' | 'settle') => {
