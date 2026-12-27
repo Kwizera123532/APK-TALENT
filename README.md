@@ -46,7 +46,7 @@ The security hardening migration creates `tu_user_roles` with no client-side rol
 - SQL migrations still require application and verification in the actual Supabase project.
 - The first admin must be provisioned securely; admin/moderator screens must be connected to trusted server-side authorization before use.
 - Several screens and actions still use local demo state. Backend helper functions do not mean every UI path is already connected.
-- Wallet balances, deposits, gifts, creator earnings, ad spend, refunds and withdrawals are not production financial services. A server-authoritative ledger, payment-provider integration, signed webhooks, idempotency, reconciliation, audit trails and fraud controls are required before accepting real money.
+- Wallet balances, deposits, gifts, creator earnings, ad spend, refunds and withdrawals are not production financial services. The PayPal Edge Function foundation is in a separate feature branch, but it is not deployed, Sandbox-tested, approved or connected to the purchase UI. A dedicated Talent Unbound Supabase project, PayPal credentials, written approval, signed webhooks, idempotency, reconciliation, audit trails and fraud controls are required before accepting real money.
 - Livestreaming requires a real streaming provider and server-issued credentials. The current live UI is not a production streaming security boundary.
 - Messaging encryption is not certified end-to-end encryption. Do not promise E2EE until a reviewed cryptographic protocol and key-management implementation exist.
 - The app's local PIN/2FA UI is not a substitute for provider-enforced MFA.
