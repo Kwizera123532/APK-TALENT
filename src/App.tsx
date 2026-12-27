@@ -56,7 +56,6 @@ import {
   createAdCampaignData,
   depositWithCardData,
   markNotificationReadData,
-  requestPayoutData,
   submitReportData,
   toggleBlockUserData,
   toggleCampaignData,
@@ -1177,7 +1176,7 @@ export function App() {
                   return;
                 }
                 try {
-                  const result = await requestCreatorPayout(
+                  await requestCreatorPayout(
                     Math.round(amount * 100),
                     method,
                     recipient,
