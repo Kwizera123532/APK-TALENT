@@ -94,7 +94,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
-import { getTalentFeedForApp, getTalentSession, isTalentBackendReady, saveTalentProfile, signOutTalent } from './lib/talentBackend';
+import { getTalentFeedForApp, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, uploadTalentMedia } from './lib/talentBackend';
 import {
   detectCardBrand,
   hashPin,
@@ -1413,7 +1413,28 @@ export function App() {
             onDeleteDraft={(draftId) =>
               setStore((prev) => deleteDraftData(prev, uid, draftId))
             }
-            onPublish={(post) => {
+            onPublish={async (post) => {
+              if (isTalentBackendReady()) {
+                try {
+                  const mediaPath = post.mediaFile ? await uploadTalentMedia(uid, post.mediaFile) : null;
+                  await publishTalentPost({
+                    authorId: uid,
+                    caption: post.caption,
+                    mediaType: post.mediaType === 'PHOTO' ? 'IMAGE' : post.mediaType,
+                    mediaPath,
+                    category: post.category,
+                    visibility: post.visibility,
+                    allowComments: post.allowComments,
+                  });
+                  const remotePosts = await getTalentFeedForApp(40);
+                  setStore((prev) => ({ ...prev, posts: [...remotePosts, ...prev.posts.filter((item) => !remotePosts.some((remote) => remote.id === item.id))] }));
+                  setActiveTab('home');
+                  setToast('Post imechapishwa kwenye Talent Unbound.');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Post haikuweza kuchapishwa.');
+                }
+                return;
+              }
               setStore((prev) => createPostData(prev, uid, post));
               setActiveTab('home');
               setToast('Published to Talent Unbound!');
