@@ -250,3 +250,33 @@ export async function getTalentFollowedIds(userId: string): Promise<string[]> {
   if (error) throw error;
   return (data ?? []).map((row) => row.followed_id as string);
 }
+
+
+export async function getTalentCommentsForPosts(postIds: string[]): Promise<Record<string, import('../types/talent').PostComment[]>> {
+  if (postIds.length === 0) return {};
+  const { data, error } = await client().from('tu_comments')
+    .select('id,post_id,author_id,body,created_at')
+    .in('post_id', postIds)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  const rows = data ?? [];
+  const authorIds = [...new Set(rows.map((row) => row.author_id as string))];
+  const profiles = await Promise.all(authorIds.map((id) => getTalentProfile(id)));
+  const profileById = new Map<string, TalentProfileRecord>();
+  profiles.forEach((profile) => { if (profile) profileById.set(profile.id, profile); });
+  const result: Record<string, import('../types/talent').PostComment[]> = {};
+  for (const row of rows) {
+    const profile = profileById.get(row.author_id as string);
+    const postId = row.post_id as string;
+    (result[postId] ??= []).push({
+      id: row.id as string,
+      postId,
+      postVisibility: 'public',
+      authorId: row.author_id as string,
+      authorName: profile?.display_name ?? 'Talent Creator',
+      text: row.body as string,
+      createdAt: new Date(row.created_at as string).getTime(),
+    });
+  }
+  return result;
+}
