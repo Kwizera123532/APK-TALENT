@@ -55,3 +55,25 @@ export async function startCoinCheckout(sku: string, token: string): Promise<voi
 export async function captureCoinCheckout(orderId: string, token: string) {
   return edgeRequest<{ status: string; purchaseId?: string }>('paypal-capture-order', token, { orderId });
 }
+
+export interface SubscriptionPlan {
+  code: string;
+  name: string;
+  amountCents: number;
+  currency: 'USD';
+  interval: string;
+}
+
+export async function loadSubscriptionCatalog(token: string): Promise<SubscriptionPlan[]> {
+  const result = await edgeRequest<{ plans: SubscriptionPlan[] }>('paypal-subscription-catalog', token);
+  return Array.isArray(result.plans) ? result.plans : [];
+}
+
+export async function startSubscriptionCheckout(planCode: string, token: string): Promise<void> {
+  const result = await edgeRequest<{ approveUrl: string }>('paypal-create-subscription', token, { planCode });
+  const approval = new URL(result.approveUrl);
+  if (approval.protocol !== 'https:' || !approval.hostname.endsWith('paypal.com')) {
+    throw new Error('PayPal returned an unexpected subscription approval URL.');
+  }
+  window.location.assign(approval.toString());
+}
