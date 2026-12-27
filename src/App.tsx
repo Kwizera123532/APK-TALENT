@@ -10,6 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { SupabaseAuthModal } from './components/SupabaseAuthModal';
+import { PasswordRecoveryScreen } from './components/PasswordRecoveryScreen';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -1412,6 +1413,8 @@ export function App() {
 
       {/* PNG Logo Startup Splash Screen */}
       {showSplash && <StartupSplash onFinish={() => setShowSplash(false)} />}
+
+      {window.location.pathname === '/reset-password' && <PasswordRecoveryScreen />}
 
       <SupabaseAuthModal
         open={supabaseAuthOpen}
