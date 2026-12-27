@@ -99,11 +99,24 @@ Wallet crediting is atomic and idempotent via `tu_credit_coin_purchase`. A webho
 - PayPal payouts are sent only after owner approval and use the creator's net amount. Mobile Money is owner-approved and settled manually; the owner must send funds outside the app and then mark the request paid. Rejections release the reserved balance.
 - PayPal Payouts availability, recipient eligibility, webhook events, and live merchant account permissions must be verified before any real creator payout.
 
-## 7. Go-live checklist
+## 7. Android build configuration
+
+The signed Android release workflow now defaults to `feat/talent-unbound-paypal-backend` and uses the repository's Capacitor configuration. Add these GitHub Actions secrets before running **Talent Unbound Android Production Bundle**:
+
+- `VITE_SUPABASE_PUBLISHABLE_KEY` — the Supabase publishable key (public client key; keep it in Actions configuration rather than committing it).
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+The workflow runs TypeScript checks, tests, a Vite production build, then generates and signs the Android AAB/APK. Never put PayPal Client Secret or Supabase service-role credentials into Vite variables or the APK.
+
+## 8. Go-live checklist
 
 - [ ] Confirm exact coin pack names, coin quantities, and prices.
 - [x] Replace the hard-coded demo sign-in flow with Supabase Auth. Legacy local demo sessions are rejected on startup; Supabase access and refresh tokens are required.
 - [ ] Apply all four migrations and deploy all listed functions to Sandbox.
+- [ ] Add the Android Actions secrets above and run the signed Android workflow using the current branch.
 - [ ] Set `APP_URL`, `APP_ALLOWED_ORIGIN`, `TALENT_UNBOUND_OWNER_EMAIL`, coin pack catalog, and real PayPal Sandbox Billing Plan IDs.
 - [ ] Create webhook and store its ID as a server secret.
 - [ ] Run sandbox success, decline, duplicate webhook, refund, and ownership-tampering tests.
@@ -112,4 +125,4 @@ Wallet crediting is atomic and idempotent via `tu_credit_coin_purchase`. A webho
 - [ ] Obtain/verify PayPal Live credentials and merchant eligibility, then deploy separately with `PAYPAL_ENV=live`.
 - [ ] Only then create the Live webhook and switch production app configuration.
 
-No real payments are enabled by this repository change alone.
+No real payments or creator earnings are enabled by this repository change alone until the Supabase migrations, Edge Functions, PayPal Sandbox credentials, webhook, and server-side revenue-credit flow have been deployed and verified.
