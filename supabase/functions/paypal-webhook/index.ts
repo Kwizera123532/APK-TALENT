@@ -77,6 +77,9 @@ Deno.serve(async (req: Request) => {
         status: nextSubscriptionStatus,
         updated_at: new Date().toISOString(),
       };
+      if (nextSubscriptionStatus === "active") {
+        patch.current_period_start = new Date().toISOString();
+      }
       if (event.resource.billing_info?.next_billing_time) {
         patch.current_period_end = event.resource.billing_info.next_billing_time;
       }
