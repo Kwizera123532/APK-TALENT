@@ -45,6 +45,18 @@ grant execute on function public.tu_is_admin() to authenticated;
 revoke update on table public.tu_notifications from anon, authenticated;
 grant update (read_at) on table public.tu_notifications to authenticated;
 
+
+-- Enforce upload constraints at the Storage service as well as in the UI.
+-- Client MIME metadata is not malware scanning; uploads still require
+-- asynchronous content inspection before broad public distribution.
+update storage.buckets
+set file_size_limit = 104857600,
+    allowed_mime_types = array[
+      'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+      'video/mp4', 'video/webm', 'video/quicktime'
+    ]
+where id = 'tu-media';
+
 -- Ensure the security registry itself cannot be modified by PUBLIC.
 revoke all on table public.tu_user_roles from public;
 revoke all on function public.tu_is_admin() from public;
