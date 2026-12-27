@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SupabaseAuthModal } from './components/SupabaseAuthModal';
 import { refreshSupabaseSession, signOutSupabase, type SupabaseAuthSession } from './services/supabaseAuth';
 import { buildUserCloudState, loadUserCloudState, mergeUserCloudState, saveUserCloudState } from './services/userStateSync';
+import { captureCoinCheckout, loadCoinBalance, loadCoinCatalog, startCoinCheckout, type CoinPack } from './services/paypalClient';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -126,6 +127,9 @@ export function App() {
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
   const [authIntent, setAuthIntent] = useState<'signup' | 'login'>('signup');
   const [showSplash, setShowSplash] = useState(true);
+  const [coinBalance, setCoinBalance] = useState(0);
+  const [coinPacks, setCoinPacks] = useState<CoinPack[]>([]);
+  const [coinLoading, setCoinLoading] = useState(false);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
   const cloudReadyUidRef = useRef<string | null>(null);
 
@@ -229,6 +233,69 @@ export function App() {
 
   const strings = stringsFor(store.language);
   const session = store.session;
+
+  useEffect(() => {
+    const current = store.session;
+    if (!current?.sessionToken) {
+      setCoinBalance(0);
+      setCoinPacks([]);
+      return;
+    }
+    let active = true;
+    const refreshWallet = async () => {
+      const [balance, packs] = await Promise.all([
+        loadCoinBalance(current.uid, current.sessionToken!),
+        loadCoinCatalog(current.sessionToken!),
+      ]);
+      if (!active) return;
+      setCoinBalance(balance);
+      setCoinPacks(packs);
+    };
+    void refreshWallet().catch((cause) => {
+      if (active) setToast(cause instanceof Error ? cause.message : 'Could not load coin wallet.');
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    const paypalResult = params.get('paypal');
+    const orderId = params.get('token');
+    if (paypalResult === 'cancel') {
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+      setToast('PayPal checkout was cancelled. No coins were added.');
+    } else if (paypalResult === 'success' && orderId) {
+      setCoinLoading(true);
+      void captureCoinCheckout(orderId, current.sessionToken!)
+        .then(async () => {
+          const balance = await loadCoinBalance(current.uid, current.sessionToken!);
+          if (active) {
+            setCoinBalance(balance);
+            setToast('PayPal payment verified. Coins have been added to your wallet.');
+          }
+        })
+        .catch((cause) => {
+          if (active) setToast(cause instanceof Error ? cause.message : 'Payment capture is pending verification.');
+        })
+        .finally(() => {
+          window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+          if (active) setCoinLoading(false);
+        });
+    }
+    return () => { active = false; };
+  }, [store.session?.uid, store.session?.sessionToken]);
+
+  const handleBuyCoins = async (sku: string) => {
+    const token = store.session?.sessionToken;
+    if (!token) {
+      setToast('Please sign in before buying coins.');
+      return;
+    }
+    setCoinLoading(true);
+    try {
+      await startCoinCheckout(sku, token);
+    } catch (cause) {
+      setToast(cause instanceof Error ? cause.message : 'Could not start PayPal checkout.');
+      setCoinLoading(false);
+    }
+  };
 
   const setLanguage = (lang: AppLanguage) => {
     setStore((prev) => {
@@ -1011,6 +1078,10 @@ export function App() {
               allProfiles={store.profiles}
               campaigns={myCampaigns}
               transactions={transactions}
+              coinBalance={coinBalance}
+              coinPacks={coinPacks}
+              coinLoading={coinLoading}
+              onBuyCoins={handleBuyCoins}
               reports={visibleReports}
               auditLogs={store.auditLogs}
               initialTab={studioInitialTab}
