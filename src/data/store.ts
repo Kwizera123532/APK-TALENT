@@ -515,9 +515,13 @@ export function loadStore(): TalentStoreData {
     const seed = createInitialSeed();
     const now = Date.now();
     // Enforce session expiry on startup — never keep expired sessions active
+    // Reject legacy demo sessions. A real Supabase session must contain
+    // both provider-issued tokens and a non-expired access-token timestamp.
     const validSession =
-      parsed.session &&
-      (!parsed.session.expiresAt || parsed.session.expiresAt > now)
+      parsed.session?.sessionToken &&
+      parsed.session?.refreshToken &&
+      parsed.session.expiresAt &&
+      parsed.session.expiresAt > now
         ? parsed.session
         : null;
     return {
