@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, UserRound } from 'lucide-react';
 import {
   resetTalentPassword,
@@ -23,6 +23,15 @@ export function SupabaseAuthModal({ open, initialMode, onClose, onAuthenticated 
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode);
+      setError('');
+      setMessage('');
+      setPassword('');
+    }
+  }, [open, initialMode]);
 
   if (!open) return null;
 
