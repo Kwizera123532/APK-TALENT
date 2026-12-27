@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SupabaseAuthModal } from './components/SupabaseAuthModal';
 import { refreshSupabaseSession, signOutSupabase, type SupabaseAuthSession } from './services/supabaseAuth';
 import { buildUserCloudState, loadUserCloudState, mergeUserCloudState, saveUserCloudState } from './services/userStateSync';
-import { captureCoinCheckout, loadCoinBalance, loadCoinCatalog, loadCreatorWallet, loadSubscriptionCatalog, requestCreatorPayout, startCoinCheckout, startSubscriptionCheckout, type CoinPack, type CreatorWalletBalance, type SubscriptionPlan } from './services/paypalClient';
+import { captureCoinCheckout, loadAdminPayoutRequests, loadCoinBalance, loadCoinCatalog, loadCreatorWallet, loadSubscriptionCatalog, requestCreatorPayout, reviewCreatorPayout, startCoinCheckout, startSubscriptionCheckout, type CoinPack, type CreatorPayoutRequest, type CreatorWalletBalance, type SubscriptionPlan } from './services/paypalClient';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -126,6 +126,7 @@ export function App() {
   const [creatorWallet, setCreatorWallet] = useState<CreatorWalletBalance>({ availableCents: 0, pendingCents: 0, lifetimeEarnedCents: 0 });
   const [coinPacks, setCoinPacks] = useState<CoinPack[]>([]);
   const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>([]);
+  const [payoutRequests, setPayoutRequests] = useState<CreatorPayoutRequest[]>([]);
   const [coinLoading, setCoinLoading] = useState(false);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
   const cloudReadyUidRef = useRef<string | null>(null);
@@ -316,6 +317,35 @@ export function App() {
     } catch (cause) {
       setToast(cause instanceof Error ? cause.message : 'Could not start subscription checkout.');
       setCoinLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const current = store.session;
+    if (!current?.sessionToken || current.email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      setPayoutRequests([]);
+      return;
+    }
+    let active = true;
+    const refreshPayoutQueue = () => loadAdminPayoutRequests(current.sessionToken!)
+      .then((requests) => { if (active) setPayoutRequests(requests); })
+      .catch((cause) => { if (active) setToast(cause instanceof Error ? cause.message : 'Could not load payout approvals.'); });
+    void refreshPayoutQueue();
+    return () => { active = false; };
+  }, [store.session?.uid, store.session?.sessionToken, store.session?.email]);
+
+  const handlePayoutReview = async (payoutRequestId: string, action: 'approve' | 'reject' | 'settle') => {
+    const token = store.session?.sessionToken;
+    if (!token) return;
+    try {
+      const result = await reviewCreatorPayout(payoutRequestId, action, token);
+      const requests = await loadAdminPayoutRequests(token);
+      setPayoutRequests(requests);
+      setToast(action === 'approve'
+        ? (result.status === 'PROCESSING' ? 'PayPal payout sent for processing.' : 'Mobile money payout approved. Send funds manually, then mark it paid.')
+        : action === 'reject' ? 'Payout rejected and creator balance released.' : 'Mobile money payout marked as paid.');
+    } catch (cause) {
+      setToast(cause instanceof Error ? cause.message : 'Payout review failed.');
     }
   };
 
@@ -1081,6 +1111,8 @@ export function App() {
               onBuyCoins={handleBuyCoins}
               subscriptionPlans={subscriptionPlans}
               onSubscribe={handleSubscribe}
+              payoutRequests={payoutRequests}
+              onReviewPayout={handlePayoutReview}
               reports={visibleReports}
               auditLogs={store.auditLogs}
               initialTab={studioInitialTab}
