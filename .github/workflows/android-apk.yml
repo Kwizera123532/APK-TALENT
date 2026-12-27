@@ -52,7 +52,7 @@ jobs:
       - name: Sync web assets and native plugins
         run: bunx cap sync android
 
-      - name: Build debug APK
+      - name: Build debug APK (CI)
         working-directory: android
         run: |
           chmod +x gradlew
