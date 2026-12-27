@@ -206,7 +206,8 @@ export async function getTalentFeedForApp(limit = 30): Promise<SocialPost[]> {
   const records = await getPublicTalentFeed(limit);
   const authorIds = [...new Set(records.map((post) => post.author_id))];
   const profiles = await Promise.all(authorIds.map((id) => getTalentProfile(id)));
-  const profileById = new Map(profiles.filter((p): p is TalentProfileRecord => Boolean(p)).map((p) => [p.id, p]));
+  const profileById = new Map<string, TalentProfileRecord>();
+  profiles.forEach((profile) => { if (profile) profileById.set(profile.id, profile); });
   return Promise.all(records.map(async (post) => {
     const profile = profileById.get(post.author_id);
     let mediaUrl: string | null = null;
