@@ -69,11 +69,13 @@ create table if not exists public.tu_subscription_entitlements (
   product_code text not null,
   provider text not null default 'paypal',
   provider_subscription_id text not null unique,
+  idempotency_key text not null,
   status text not null check (status in ('approval_pending','active','suspended','cancelled','expired')),
   current_period_start timestamptz,
   current_period_end timestamptz,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  unique (user_id, idempotency_key)
 );
 
 alter table public.tu_payment_orders enable row level security;
