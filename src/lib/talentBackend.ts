@@ -183,3 +183,12 @@ export async function uploadTalentMedia(
   if (error) throw error;
   return path;
 }
+
+
+export async function resetTalentPassword(email: string): Promise<void> {
+  const redirectTo = typeof window !== 'undefined'
+    ? `${window.location.origin}/reset-password`
+    : undefined;
+  const { error } = await client().auth.resetPasswordForEmail(email.trim(), { redirectTo });
+  if (error) throw error;
+}
