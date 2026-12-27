@@ -84,7 +84,6 @@ import type {
 } from './types/pendingAction';
 import {
   GIFT_CATALOG,
-  OFFICIAL_APP_ICON,
   type AppLanguage,
   type DeletionRequestRecord,
   type SocialPost,
