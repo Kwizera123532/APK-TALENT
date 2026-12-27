@@ -40,6 +40,21 @@ Deno.serve(async (req: Request) => {
       return json(409, { error: "duplicate_subscription_request", subscription_id: existing.provider_subscription_id, status: existing.status });
     }
 
+    const { data: activeSubscription } = await db.from("tu_subscription_entitlements")
+      .select("id,status,provider_subscription_id")
+      .eq("user_id", user.id)
+      .eq("product_code", productCode)
+      .in("status", ["approval_pending", "active"])
+      .limit(1)
+      .maybeSingle();
+    if (activeSubscription) {
+      return json(409, {
+        error: "subscription_already_active_or_pending",
+        subscription_id: activeSubscription.provider_subscription_id,
+        status: activeSubscription.status,
+      });
+    }
+
     const localId = crypto.randomUUID();
     const placeholderId = `pending-${localId}`;
     const { error: insertError } = await db.from("tu_subscription_entitlements").insert({
