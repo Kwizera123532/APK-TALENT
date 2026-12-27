@@ -7,6 +7,9 @@ Deno.serve(async (req) => {
     const webhookId = Deno.env.get("PAYPAL_WEBHOOK_ID");
     if (!webhookId) throw new Error("PayPal webhook ID is not configured");
     const event = await req.json();
+    if (typeof event.id !== "string" || typeof event.event_type !== "string") {
+      return json({ error: "Malformed PayPal event" }, 400);
+    }
     const h = req.headers;
     const verification = await paypalRequest("/v1/notifications/verify-webhook-signature", {
       method: "POST",
@@ -20,47 +23,66 @@ Deno.serve(async (req) => {
         webhook_event: event,
       }),
     });
-    if (verification.verification_status !== "SUCCESS") return json({ error: "Invalid webhook signature" }, 400);
+    if (verification.verification_status !== "SUCCESS") {
+      return json({ error: "Invalid webhook signature" }, 400);
+    }
 
     const db = supabaseAdmin();
-    const { error: eventInsertError } = await db.from("tu_paypal_events")
-      .insert({ event_id: event.id, event_type: event.event_type });
-    if (eventInsertError?.code === "23505") return json({ received: true, duplicate: true });
-    if (eventInsertError) throw new Error("Could not persist webhook event");
+    const { data: priorEvent, error: lookupError } = await db.from("tu_paypal_events")
+      .select("event_id").eq("event_id", event.id).maybeSingle();
+    if (lookupError) throw new Error("Could not check webhook idempotency");
+    if (priorEvent) return json({ received: true, duplicate: true });
 
     if (event.event_type === "PAYMENT.CAPTURE.COMPLETED") {
       const capture = event.resource;
       const orderId = capture?.supplementary_data?.related_ids?.order_id;
       if (orderId) {
-        const { data: purchase } = await db.from("tu_coin_purchases")
-          .select("id,user_id,amount_cents,currency,status,paypal_order_id")
+        const { data: purchase, error } = await db.from("tu_coin_purchases")
+          .select("id,amount_cents,currency,status,paypal_order_id")
           .eq("paypal_order_id", orderId).maybeSingle();
+        if (error) throw new Error("Could not locate matching purchase");
         if (purchase && purchase.status !== "COMPLETED" &&
             capture.amount?.currency_code === purchase.currency &&
             capture.amount?.value === (purchase.amount_cents / 100).toFixed(2) &&
             capture.status === "COMPLETED") {
-          const { error } = await db.rpc("tu_credit_coin_purchase", {
+          const { error: creditError } = await db.rpc("tu_credit_coin_purchase", {
             p_purchase_id: purchase.id, p_capture_id: capture.id,
           });
-          if (error) throw new Error("Wallet credit reconciliation required");
+          if (creditError) throw new Error("Wallet credit reconciliation required");
         }
       }
     } else if (event.event_type === "PAYMENT.CAPTURE.REFUNDED") {
       const captureId = event.resource?.id;
-      if (captureId) await db.from("tu_coin_purchases").update({ status: "REFUNDED" })
-        .eq("paypal_capture_id", captureId);
+      if (captureId) {
+        const { error } = await db.from("tu_coin_purchases").update({ status: "REFUNDED" })
+          .eq("paypal_capture_id", captureId);
+        if (error) throw new Error("Could not record refund for reconciliation");
+      }
       // Do not silently claw back already-spent coins; route refunds to owner review.
-    } else if (event.event_type === "BILLING.SUBSCRIPTION.ACTIVATED" ||
-               event.event_type === "BILLING.SUBSCRIPTION.CANCELLED" ||
-               event.event_type === "BILLING.SUBSCRIPTION.SUSPENDED" ||
-               event.event_type === "BILLING.SUBSCRIPTION.EXPIRED") {
+    } else if ([
+      "BILLING.SUBSCRIPTION.ACTIVATED",
+      "BILLING.SUBSCRIPTION.CANCELLED",
+      "BILLING.SUBSCRIPTION.SUSPENDED",
+      "BILLING.SUBSCRIPTION.EXPIRED",
+      "BILLING.SUBSCRIPTION.PAYMENT.FAILED",
+    ].includes(event.event_type)) {
       const subscriptionId = event.resource?.id;
-      if (subscriptionId) await db.from("tu_subscriptions")
-        .update({ status: event.event_type.split(".").at(-1), updated_at: new Date().toISOString() })
-        .eq("paypal_subscription_id", subscriptionId);
+      if (subscriptionId) {
+        const status = event.event_type.split(".").at(-1) ?? "UNKNOWN";
+        const { error } = await db.from("tu_subscriptions")
+          .update({ status, updated_at: new Date().toISOString() })
+          .eq("paypal_subscription_id", subscriptionId);
+        if (error) throw new Error("Could not update subscription status");
+      }
     }
+
+    // Record only after successful processing, so PayPal retries can recover failures.
+    const { error: eventInsertError } = await db.from("tu_paypal_events")
+      .insert({ event_id: event.id, event_type: event.event_type });
+    if (eventInsertError?.code === "23505") return json({ received: true, duplicate: true });
+    if (eventInsertError) throw new Error("Could not persist processed webhook event");
     return json({ received: true });
   } catch (error) {
-    return json({ error: error instanceof Error ? error.message : "Webhook processing failed" }, 400);
+    return json({ error: error instanceof Error ? error.message : "Webhook processing failed" }, 500);
   }
 });
