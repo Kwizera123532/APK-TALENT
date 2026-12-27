@@ -94,7 +94,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
-import { addTalentComment, followTalentCreator, getTalentCommentsForPosts, getTalentFeedForApp, getTalentFollowedIds, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, toggleTalentPostLike, unfollowTalentCreator, uploadTalentMedia } from './lib/talentBackend';
+import { addTalentComment, followTalentCreator, getTalentCommentsForPosts, getTalentFeedForApp, getTalentFollowedIds, getTalentLikedPostIds, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, toggleTalentPostLike, unfollowTalentCreator, uploadTalentMedia } from './lib/talentBackend';
 import {
   detectCardBrand,
   hashPin,
@@ -398,6 +398,26 @@ export function App() {
         if (!cancelled) setStore((prev) => ({ ...prev, followedUids: { ...prev.followedUids, [store.session!.uid]: ids } }));
       })
       .catch((error) => { if (!cancelled) setToast(error instanceof Error ? error.message : 'Follow list haikuweza kupakiwa.'); });
+    return () => { cancelled = true; };
+  }, [store.session?.uid]);
+
+  // Restore the signed-in creator's likes from Supabase so likes survive reloads/devices.
+  useEffect(() => {
+    const userId = store.session?.uid;
+    if (!isTalentBackendReady() || !userId) return;
+    let cancelled = false;
+    void getTalentLikedPostIds(userId)
+      .then((ids) => {
+        if (!cancelled) {
+          setStore((prev) => ({
+            ...prev,
+            likedPostIds: { ...prev.likedPostIds, [userId]: ids },
+          }));
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) setToast(error instanceof Error ? error.message : 'Likes hazikuweza kurejeshwa.');
+      });
     return () => { cancelled = true; };
   }, [store.session?.uid]);
 
