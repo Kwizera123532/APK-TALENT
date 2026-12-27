@@ -94,7 +94,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
-import { addTalentComment, followTalentCreator, getTalentFeedForApp, getTalentFollowedIds, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, unfollowTalentCreator, uploadTalentMedia } from './lib/talentBackend';
+import { addTalentComment, followTalentCreator, getTalentCommentsForPosts, getTalentFeedForApp, getTalentFollowedIds, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, unfollowTalentCreator, uploadTalentMedia } from './lib/talentBackend';
 import {
   detectCardBrand,
   hashPin,
@@ -406,12 +406,14 @@ export function App() {
     if (!isTalentBackendReady()) return;
     let cancelled = false;
     void getTalentFeedForApp(40)
-      .then((remotePosts) => {
+      .then(async (remotePosts) => {
+        if (cancelled) return;
+        const remoteComments = await getTalentCommentsForPosts(remotePosts.map((post) => post.id));
         if (cancelled) return;
         setStore((prev) => {
           const remoteIds = new Set(remotePosts.map((post) => post.id));
           const retained = prev.posts.filter((post) => !remoteIds.has(post.id));
-          return { ...prev, posts: [...remotePosts, ...retained] };
+          return { ...prev, posts: [...remotePosts, ...retained], comments: { ...prev.comments, ...remoteComments } };
         });
       })
       .catch((error) => {
