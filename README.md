@@ -8,7 +8,7 @@ The interface includes creator onboarding, a vertical-video feed, profiles, comm
 
 ## Backend architecture
 
-Talent Unbound temporarily reuses the existing GRSEI Supabase project. All Talent Unbound application tables use the `tu_` prefix and media uses its own `tu-media` bucket. Do not mix Talent Unbound records with GRSEI operational data.
+Talent Unbound must use a dedicated Supabase project separate from GRSEI. Do not reuse, deploy migrations to, or change the GRSEI operational Supabase project. All Talent Unbound application tables use the `tu_` prefix and media uses its own `tu-media` bucket inside the separate Talent Unbound project.
 
 - Supabase Auth is the intended identity provider.
 - The browser uses only the Supabase publishable/anon key. Never put a Supabase `service_role` or secret key in Vite variables, source code, GitHub, or a browser.
@@ -19,13 +19,13 @@ Talent Unbound temporarily reuses the existing GRSEI Supabase project. All Talen
 ## Supabase setup
 
 1. Copy `.env.example` to `.env.local`.
-2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` using the existing project credentials.
+2. Create a new Supabase project for Talent Unbound, then set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` using only that new project's credentials. Never use GRSEI project credentials.
 3. Review and apply the SQL migrations in order:
    - `202612260001_talent_unbound_foundation.sql`
    - `202612270001_talent_unbound_post_likes.sql`
    - `202612280001_talent_unbound_social_engagement.sql`
    - `202612290001_talent_unbound_security_hardening.sql`
-4. Enable and configure the required Supabase Auth providers, site URL and redirect URLs (including `/reset-password`).
+4. Enable and configure the required Supabase Auth providers, site URL and redirect URLs (including `/reset-password`) in the dedicated Talent Unbound project.
 5. Verify the migration results and test with at least two ordinary accounts. Do not assume migrations have run because files exist in GitHub.
 
 The security hardening migration creates `tu_user_roles` with no client-side role write path, adds `tu_is_admin()` for checking the current user's admin role, and restricts notification updates to the `read_at` column. No administrator is automatically assigned. Provision the first trusted administrator only through a verified operator process in the Supabase SQL Editor or trusted server environment; never expose service-role credentials to the client.
