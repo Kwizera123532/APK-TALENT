@@ -49,7 +49,7 @@ import {
   canViewAuditLogs,
 } from '../utils/securityPolicy';
 import { formatCompactCount } from '../utils/securityUtils';
-import type { CoinPack, SubscriptionPlan } from '../services/paypalClient';
+import type { CoinPack, CreatorWalletBalance, SubscriptionPlan } from '../services/paypalClient';
 import {
   computeRealStudioMetrics,
   type AnalyticsWindow,
@@ -68,6 +68,7 @@ interface StudioScreenProps {
   campaigns: AdCampaign[];
   transactions: WalletTransaction[];
   coinBalance: number;
+  creatorWallet: CreatorWalletBalance;
   coinPacks: CoinPack[];
   coinLoading: boolean;
   onBuyCoins: (sku: string) => void;
@@ -91,7 +92,7 @@ interface StudioScreenProps {
     postId: string | null,
   ) => void;
   onToggleCampaign: (campaignId: string) => void;
-  onRequestPayout: (amountUsd: number, method: string) => void;
+  onRequestPayout: (amountUsd: number, method: 'PAYPAL' | 'MOBILE_MONEY', recipient: string) => void;
   onActivateMonetization: () => void;
   onDeletePost?: (postId: string) => void;
   onDeleteDraft?: (draftId: string) => void;
@@ -170,6 +171,7 @@ export function StudioScreen({
   campaigns,
   transactions,
   coinBalance,
+  creatorWallet,
   coinPacks,
   coinLoading,
   onBuyCoins,
@@ -217,7 +219,8 @@ export function StudioScreen({
 
   // Payout form
   const [payoutAmt, setPayoutAmt] = useState('20');
-  const [payoutMethod, setPayoutMethod] = useState('M-Pesa / Mobile Money');
+  const [payoutMethod, setPayoutMethod] = useState<'PAYPAL' | 'MOBILE_MONEY'>('PAYPAL');
+  const [payoutRecipient, setPayoutRecipient] = useState('');
 
   const metrics = computeRealStudioMetrics({
     myPosts,
@@ -460,7 +463,7 @@ export function StudioScreen({
                 </button>
               </div>
               <p className="text-xs text-[#a89bb8]">
-                Available: ${metrics.walletBalanceUsd.toFixed(2)}
+                Available: ${(creatorWallet.availableCents / 100).toFixed(2)}
               </p>
               <input
                 type="number"
@@ -498,13 +501,22 @@ export function StudioScreen({
               )}
               <input
                 value={payoutMethod}
-                onChange={(e) => setPayoutMethod(e.target.value)}
+                onChange={(e) => setPayoutMethod(e.target.value as 'PAYPAL' | 'MOBILE_MONEY')}
+                className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
+              >
+                <option value="PAYPAL">PayPal</option>
+                <option value="MOBILE_MONEY">Mobile Money (manual owner settlement)</option>
+              </select>
+              <input
+                value={payoutRecipient}
+                onChange={(e) => setPayoutRecipient(e.target.value)}
+                placeholder={payoutMethod === 'PAYPAL' ? 'PayPal recipient email' : 'Mobile money phone number'}
                 className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
               />
               <button
                 type="button"
                 onClick={() => {
-                  onRequestPayout(Number(payoutAmt) || 0, payoutMethod);
+                  onRequestPayout(Number(payoutAmt) || 0, payoutMethod, payoutRecipient);
                   setShowWithdraw(false);
                 }}
                 className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white cursor-pointer"
@@ -1186,7 +1198,7 @@ export function StudioScreen({
                 <div>
                   <p className="text-xs font-medium text-[#a89bb8]">My Wallet</p>
                   <p className="font-display text-2xl font-extrabold text-white tabular-nums">
-                    ${metrics.walletBalanceUsd.toFixed(2)}
+                    ${(creatorWallet.availableCents / 100).toFixed(2)}
                   </p>
                 </div>
               </div>
@@ -1201,11 +1213,11 @@ export function StudioScreen({
             <div className="grid grid-cols-3 gap-2 border-t border-white/10 pt-2.5 text-[11px]">
               <div>
                 <p className="text-[#a89bb8]">Earnings</p>
-                <p className="font-bold text-white tabular-nums">${metrics.totalEarningsUsd.toFixed(2)}</p>
+                <p className="font-bold text-white tabular-nums">${(creatorWallet.lifetimeEarnedCents / 100).toFixed(2)}</p>
               </div>
               <div>
-                <p className="text-[#a89bb8]">Gifts (Net)</p>
-                <p className="font-bold text-[#10d981] tabular-nums">${metrics.giftsEarnedUsd.toFixed(2)}</p>
+                <p className="text-[#a89bb8]">Pending Payout</p>
+                <p className="font-bold text-[#10d981] tabular-nums">${(creatorWallet.pendingCents / 100).toFixed(2)}</p>
               </div>
               <div>
                 <p className="text-[#a89bb8]">Ad Credit</p>
