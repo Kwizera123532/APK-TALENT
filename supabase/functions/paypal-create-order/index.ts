@@ -3,18 +3,24 @@ import { corsHeaders, json, parseCoinPacks, paypalRequest, requireUser } from ".
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  let purchaseId: string | null = null;
+  let db: Awaited<ReturnType<typeof requireUser>>["client"] | null = null;
   try {
-    const { client, user } = await requireUser(req);
+    const auth = await requireUser(req);
+    db = auth.client;
+    const user = auth.user;
     const body = await req.json();
     const sku = typeof body.sku === "string" ? body.sku : "";
     const pack = parseCoinPacks()[sku];
     if (!pack) return json({ error: "Unknown coin pack" }, 400);
 
-    const { data: purchase, error: insertError } = await client
+    const { data: purchase, error: insertError } = await db
       .from("tu_coin_purchases")
       .insert({ user_id: user.id, sku, coins: pack.coins, amount_cents: pack.amountCents, currency: "USD" })
       .select("id").single();
     if (insertError || !purchase) throw new Error("Could not create purchase record");
+    purchaseId = purchase.id;
 
     const order = await paypalRequest("/v2/checkout/orders", {
       method: "POST",
@@ -35,11 +41,27 @@ Deno.serve(async (req) => {
         } } },
       }),
     });
-    const { error: updateError } = await client.from("tu_coin_purchases")
+
+    if (typeof order.id !== "string" || !order.id) {
+      await db.from("tu_coin_purchases").update({ status: "REVIEW" }).eq("id", purchase.id);
+      throw new Error("PayPal did not return a valid order ID; purchase needs owner review");
+    }
+    const { error: updateError } = await db.from("tu_coin_purchases")
       .update({ paypal_order_id: order.id }).eq("id", purchase.id);
-    if (updateError) throw new Error("Could not link PayPal order to purchase");
+    if (updateError) {
+      await db.from("tu_coin_purchases").update({ status: "REVIEW" }).eq("id", purchase.id);
+      throw new Error("PayPal order created but could not be linked; purchase needs owner review");
+    }
     return json({ orderId: order.id, purchaseId: purchase.id });
   } catch (error) {
+    if (purchaseId && db) {
+      // Failed PayPal requests must not leave a purchase looking payable.
+      await db.from("tu_coin_purchases")
+        .update({ status: "FAILED" })
+        .eq("id", purchaseId)
+        .eq("status", "CREATED")
+        .is("paypal_order_id", null);
+    }
     return json({ error: error instanceof Error ? error.message : "Unable to create order" }, 400);
   }
 });
