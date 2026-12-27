@@ -44,7 +44,7 @@ Deno.serve(async (req: Request) => {
     const captured = await paypalRequest<CaptureResponse>(
       `/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}/capture`,
       "POST",
-      {},
+      undefined,
       `capture-${order.id}`,
     );
     const capture = captured.purchase_units?.[0]?.payments?.captures?.[0];
