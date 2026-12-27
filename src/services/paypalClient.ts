@@ -110,3 +110,34 @@ export async function requestCreatorPayout(
     { grossAmountCents, method, recipientReference },
   );
 }
+
+export interface CreatorPayoutRequest {
+  id: string;
+  creator_user_id: string;
+  gross_amount_cents: number;
+  platform_fee_cents: number;
+  creator_net_cents: number;
+  payout_method: 'PAYPAL' | 'MOBILE_MONEY';
+  recipient_reference: string;
+  status: string;
+  created_at: string;
+  paypal_payout_batch_id?: string | null;
+}
+
+export async function loadAdminPayoutRequests(token: string): Promise<CreatorPayoutRequest[]> {
+  const result = await edgeRequest<{ payouts: CreatorPayoutRequest[] }>('paypal-admin-payouts', token);
+  return Array.isArray(result.payouts) ? result.payouts : [];
+}
+
+export async function reviewCreatorPayout(
+  payoutRequestId: string,
+  action: 'approve' | 'reject' | 'settle',
+  token: string,
+) {
+  const endpoint = action === 'approve'
+    ? 'paypal-approve-payout'
+    : action === 'reject'
+      ? 'paypal-reject-payout'
+      : 'paypal-settle-mobile-payout';
+  return edgeRequest<{ status: string }>(endpoint, token, { payoutRequestId });
+}
