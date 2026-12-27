@@ -6,3 +6,6 @@ verify_jwt = true
 
 [functions.paypal-capture-order]
 verify_jwt = true
+
+[functions.paypal-create-subscription]
+verify_jwt = true
