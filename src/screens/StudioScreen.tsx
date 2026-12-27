@@ -499,7 +499,7 @@ export function StudioScreen({
                   </div>
                 </div>
               )}
-              <input
+              <select
                 value={payoutMethod}
                 onChange={(e) => setPayoutMethod(e.target.value as 'PAYPAL' | 'MOBILE_MONEY')}
                 className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
