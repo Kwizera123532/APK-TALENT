@@ -76,7 +76,23 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Record only after successful processing, so PayPal retries can recover failures.
+    } else if (event.event_type === "PAYMENT.PAYOUTSBATCH.SUCCESS" ||
+               event.event_type === "PAYMENT.PAYOUTSBATCH.DENIED") {
+      const batchId = event.resource?.batch_header?.payout_batch_id;
+      if (batchId) {
+        const { data: payout, error } = await db.from("tu_creator_payout_requests")
+          .select("id,status").eq("paypal_payout_batch_id", batchId).maybeSingle();
+        if (error) throw new Error("Could not locate creator payout batch");
+        if (payout && payout.status !== "PAID" && payout.status !== "FAILED") {
+          const rpcName = event.event_type === "PAYMENT.PAYOUTSBATCH.SUCCESS"
+            ? "tu_complete_creator_payout"
+            : "tu_fail_creator_payout";
+          const { error: settleError } = await db.rpc(rpcName, { p_payout_id: payout.id });
+          if (settleError) throw new Error("Creator payout settlement requires owner reconciliation");
+        }
+      }
+
+        // Record only after successful processing, so PayPal retries can recover failures.
     const { error: eventInsertError } = await db.from("tu_paypal_events")
       .insert({ event_id: event.id, event_type: event.event_type });
     if (eventInsertError?.code === "23505") return json({ received: true, duplicate: true });
