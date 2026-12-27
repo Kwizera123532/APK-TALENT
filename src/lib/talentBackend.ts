@@ -175,7 +175,7 @@ export async function uploadTalentMedia(
   if (!file.type.startsWith('video/') && !file.type.startsWith('image/')) {
     throw new Error('Aina ya faili hairuhusiwi.');
   }
-  const extension = file.name.split('.').pop()?.toLowerCase() || 'bin';
+  const extension = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'bin';
   const path = `${ownerId}/${crypto.randomUUID()}.${extension}`;
   const { error } = await client().storage.from('tu-media').upload(path, file, {
     upsert: false,
