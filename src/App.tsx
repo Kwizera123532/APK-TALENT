@@ -37,7 +37,6 @@ import {
   saveStore,
   sendDirectMessageData,
   sendLiveMessageData,
-  sendVirtualGiftData,
   sharePostData,
   startLiveStreamData,
   toggleCommentLikeData,
@@ -54,7 +53,6 @@ import {
   adminResolveReportData,
   adminVerifyCreatorData,
   createAdCampaignData,
-  depositWithCardData,
   markNotificationReadData,
   submitReportData,
   toggleBlockUserData,
@@ -96,9 +94,7 @@ import {
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
 import {
-  detectCardBrand,
   hashPin,
-  validateCardLuhn,
   verifyPin,
 } from './utils/securityUtils';
 
@@ -416,20 +412,8 @@ export function App() {
         return next;
       }
       case 'SEND_GIFT': {
-        const stream = baseState.liveStreams.find((s) => s.id === claimed.streamId);
-        const gift = GIFT_CATALOG.find((g) => g.id === claimed.giftId);
-        if (!stream || !gift) return baseState;
-        const { next, error } = sendVirtualGiftData(
-          baseState,
-          authedUid,
-          stream,
-          gift,
-          `gift_${crypto.randomUUID()}`,
-        );
-        setToast(
-          error ?? `Sent ${gift.emoji} ${gift.name}! (15% platform fee applied)`,
-        );
-        return next;
+        setToast('Gift sending is paused until server-verified coin spending is enabled.');
+        return baseState;
       }
       case 'OPEN_CREATE_SHEET':
         setShowCreateSheet(true);
@@ -945,21 +929,7 @@ export function App() {
                 if (!requireAuthOrPrompt({ type: 'SEND_GIFT', streamId: stream.id, giftId: gift.id })) {
                   return;
                 }
-                const idemKey = `gift_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error } = sendVirtualGiftData(
-                    prev,
-                    uid,
-                    stream,
-                    gift,
-                    idemKey,
-                  );
-                  setToast(
-                    error ??
-                      `Sent ${gift.emoji} ${gift.name}! (15% platform fee applied)`,
-                  );
-                  return next;
-                });
+                setToast('Gift sending is paused until server-verified coin spending is enabled.');
               }}
               onViewCreatorProfile={openCreatorProfile}
               onOpenFeed={() => setActiveTab('home')}
@@ -1126,30 +1096,8 @@ export function App() {
                 setToast('Draft deleted');
               }}
               onOpenCreate={() => setShowCreateSheet(true)}
-              onDepositCard={(cardNumber, expiry, cvv, amount, toAds) => {
-                const digits = cardNumber.replace(/\D/g, '');
-                if (!validateCardLuhn(digits)) {
-                  setToast('Namba ya kadi si sahihi / Invalid card number');
-                  return;
-                }
-                if (expiry.length < 4 || cvv.length < 3 || cvv.length > 4) {
-                  setToast('Tarehe au CVV si sahihi / Invalid expiry or CVV');
-                  return;
-                }
-                const idemKey = `dep_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error } = depositWithCardData(prev, uid, {
-                    amountUsd: amount,
-                    cardLast4: digits.slice(-4),
-                    cardBrand: detectCardBrand(digits),
-                    allocateToAds: toAds,
-                    idempotencyKey: idemKey,
-                  });
-                  setToast(
-                    error ?? `Deposit $${amount.toFixed(2)} imefanikiwa!`,
-                  );
-                  return next;
-                });
+              onDepositCard={() => {
+                setToast('Card deposits are disabled until a real card processor is connected. Use PayPal coin checkout instead.');
               }}
               onCreateAdCampaign={(title, region, format, budget, postId) => {
                 const idemKey = `ad_${crypto.randomUUID()}`;
