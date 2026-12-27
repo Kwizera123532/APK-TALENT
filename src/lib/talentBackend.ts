@@ -304,3 +304,13 @@ export async function getTalentPostLikeCounts(postIds: string[]): Promise<Record
   }
   return counts;
 }
+
+
+export async function getTalentLikedPostIds(userId: string): Promise<string[]> {
+  const { data, error } = await client()
+    .from('tu_post_likes')
+    .select('post_id')
+    .eq('user_id', userId);
+  if (error) throw error;
+  return (data ?? []).map((row) => row.post_id as string);
+}
