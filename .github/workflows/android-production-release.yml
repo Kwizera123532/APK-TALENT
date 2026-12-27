@@ -1,0 +1,147 @@
+name: Talent Unbound Android Production Bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Release version (for example 1.0.0)"
+        required: true
+        default: "1.0.0"
+        type: string
+      version_code:
+        description: "Google Play version code (must increase for every upload)"
+        required: true
+        default: "1"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: talent-unbound-production-release
+  cancel-in-progress: false
+
+jobs:
+  signed-android-bundle:
+    name: Build signed Android App Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v4
+
+      - name: Validate release secrets
+        env:
+          SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in SUPABASE_KEY KEYSTORE_B64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build production web assets
+        env:
+          VITE_SUPABASE_URL: https://sppegdlvstfbhovhparh.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          bun run lint
+          bun test
+          bun run build
+
+      - name: Generate Android project and branded launcher assets
+        run: |
+          set -euo pipefail
+          bunx cap add android
+          python -m pip install --quiet Pillow
+          mkdir -p assets
+          python - <<'PY'
+          from PIL import Image
+          image = Image.open("public/pwa-512x512.png").convert("RGBA")
+          image.resize((1024, 1024), Image.Resampling.LANCZOS).save("assets/icon.png")
+          PY
+          bunx --yes @capacitor/assets generate --android
+          bunx cap sync android
+
+      - name: Configure Play signing and version
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/talent-unbound-upload.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::VERSION_CODE must be a positive integer"; exit 1; }
+          [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$ ]] || { echo "::error::VERSION_NAME must use semantic versioning"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/talent-unbound-upload.jks"
+          keytool -list -keystore "$RUNNER_TEMP/talent-unbound-upload.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          path = Path("android/app/build.gradle")
+          text = path.read_text()
+          if "signingConfigs" not in text:
+              text = re.sub(
+                  r"buildTypes\s*\{\s*release\s*\{",
+                  """signingConfigs {
+                  release {
+                      storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
+                      storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                      keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                      keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release""",
+                  text,
+                  count=1,
+              )
+          else:
+              raise SystemExit("Unexpected pre-existing signing config; inspect Gradle file before release.")
+          text, code_count = re.subn(r"versionCode\s+\d+", "versionCode " + os.environ["VERSION_CODE"], text, count=1)
+          text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "' + os.environ["VERSION_NAME"] + '"', text, count=1)
+          if code_count != 1 or name_count != 1 or "signingConfig signingConfigs.release" not in text:
+              raise SystemExit("Could not safely patch Android release signing/version configuration.")
+          path.write_text(text)
+          PY
+
+      - name: Build signed Play Store bundle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease
+
+      - name: Upload signed AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: talent-unbound-play-release-${{ inputs.version_name }}-${{ inputs.version_code }}
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
