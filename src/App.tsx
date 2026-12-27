@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
+import { SupabaseAuthModal } from './components/SupabaseAuthModal';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -93,6 +94,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
+import { signOutTalent } from './lib/talentBackend';
 import {
   detectCardBrand,
   hashPin,
@@ -122,6 +124,8 @@ export function App() {
   const [pinInput, setPinInput] = useState('');
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
+  const [supabaseAuthOpen, setSupabaseAuthOpen] = useState(false);
+  const [supabaseAuthMode, setSupabaseAuthMode] = useState<'signup' | 'login'>('login');
   const [showSplash, setShowSplash] = useState(true);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
 
@@ -347,33 +351,39 @@ export function App() {
   };
 
   const handleAuth = (forceOnboarding: boolean) => {
-    const defaultSession = {
-      uid: 'local_creator_01',
-      email: 'creator@talentunbound.app',
-      displayName: 'MUSIC',
-      photoUrl: OFFICIAL_APP_ICON,
+    setSupabaseAuthMode(forceOnboarding ? 'signup' : 'login');
+    setSupabaseAuthOpen(true);
+    setAuthPromptOpen(false);
+  };
+
+  const handleSupabaseAuthenticated = (authSession: import('@supabase/supabase-js').Session) => {
+    const authUser = authSession.user;
+    const displayName =
+      String(authUser.user_metadata?.display_name ?? authUser.email?.split('@')[0] ?? 'Talent Creator');
+    const authProfile = {
+      uid: authUser.id,
+      email: authUser.email ?? '',
+      displayName,
+      photoUrl: null,
+      sessionToken: undefined,
+      issuedAt: authSession.expires_at ? (authSession.expires_at - authSession.expires_in) * 1000 : Date.now(),
+      expiresAt: authSession.expires_at ? authSession.expires_at * 1000 : Date.now() + authSession.expires_in * 1000,
     };
     const actionToResume = pendingAction;
-    setAuthPromptOpen(false);
+    setSupabaseAuthOpen(false);
     setStore((prev) => {
-      const next = bootstrapSession(prev, defaultSession, forceOnboarding);
-      const acct = next.privateAccounts[defaultSession.uid];
-      const needs2FA =
-        !forceOnboarding && Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
-      if (needs2FA) {
-        setTwoFactorUnlocked(false);
-        return next;
-      }
-      setTwoFactorUnlocked(true);
-      const isDoneOnboarding = next.onboardingDoneByUid[defaultSession.uid] ?? false;
+      const next = bootstrapSession(prev, authProfile, supabaseAuthMode === 'signup');
+      const isDoneOnboarding = next.onboardingDoneByUid[authUser.id] ?? false;
       if (isDoneOnboarding && actionToResume) {
-        return executePendingAction(actionToResume, next, defaultSession.uid);
+        return executePendingAction(actionToResume, next, authUser.id);
       }
       return next;
     });
+    setToast('Umeingia kwa usalama kupitia Talent Unbound.');
   };
 
   const handleSignOut = () => {
+    void signOutTalent().catch((error) => setToast(error instanceof Error ? error.message : 'Imeshindikana kutoka.'));
     setStore((prev) => ({ ...prev, session: null }));
     setPendingAction(null);
     setAuthPromptOpen(false);
@@ -1375,6 +1385,13 @@ export function App() {
 
       {/* PNG Logo Startup Splash Screen */}
       {showSplash && <StartupSplash onFinish={() => setShowSplash(false)} />}
+
+      <SupabaseAuthModal
+        open={supabaseAuthOpen}
+        initialMode={supabaseAuthMode}
+        onClose={() => setSupabaseAuthOpen(false)}
+        onAuthenticated={handleSupabaseAuthenticated}
+      />
 
       {/* Guest Action Auth Prompt Modal */}
       <AuthPromptModal
