@@ -41,7 +41,7 @@ export function PasswordRecoveryScreen() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#07040d] px-4 py-10 text-white">
+    <main className="fixed inset-0 z-[200] flex min-h-screen items-center justify-center bg-[#07040d] px-4 py-10 text-white">
       <section className="w-full max-w-md rounded-3xl border border-[#a855f7]/40 bg-[#10091b] p-7 shadow-[0_24px_90px_rgba(236,0,140,0.2)]">
         <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#ff79c6]">Talent Unbound</p>
         {complete ? (
