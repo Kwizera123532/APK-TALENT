@@ -2,7 +2,6 @@ import {
   DEFAULT_PRIVACY_SETTINGS,
   GIFT_CATALOG,
   OFFICIAL_APP_ICON,
-  PLATFORM_FEE_RATE,
   type AdCampaign,
   type AppLanguage,
   type AppNotification,
@@ -30,7 +29,6 @@ import {
 } from '../types/talent';
 import { normalizeHandle } from '../utils/authValidators';
 import {
-  calculateFinancialSplit,
   generateSessionToken,
   isSafeAvatarSrc,
   isSafeHttpUrl,
@@ -1430,7 +1428,8 @@ export function sendVirtualGiftData(
   if (idempotencyKey && state.processedIdempotencyKeys.includes(idempotencyKey)) {
     return { next: state, error: 'Duplicate gift transaction ignored' };
   }
-  const split = calculateFinancialSplit(catalogGift.priceUsd, PLATFORM_FEE_RATE);
+  // Gifts credit the creator at 100%; the 15% service fee is charged once on successful payout.
+  const split = { grossUsd: catalogGift.priceUsd, platformFeeUsd: 0, netAmountUsd: catalogGift.priceUsd };
   const balance = acct.walletBalanceUsd ?? 0;
   if (balance < split.grossUsd) {
     return {
@@ -1453,7 +1452,7 @@ export function sendVirtualGiftData(
     updatedAt: now,
   };
 
-  // Credit recipient creator (85% net after 15% platform fee)
+  // Credit recipient creator with the full gift amount; payout settlement applies the platform fee once.
   let transactions = appendTransaction(state, {
     userId: uid,
     type: 'GIFT_SENT',
@@ -1461,7 +1460,7 @@ export function sendVirtualGiftData(
     platformFeeUsd: split.platformFeeUsd,
     netAmountUsd: split.netAmountUsd,
     idempotencyKey: idempotencyKey ?? null,
-    description: `Sent ${catalogGift.emoji} ${catalogGift.name} to ${canonicalStream.hostName} (15% platform fee: $${split.platformFeeUsd.toFixed(2)})`,
+    description: `Sent ${catalogGift.emoji} ${catalogGift.name} to ${canonicalStream.hostName}. Creator payout fee is applied at withdrawal.`,
   });
 
   if (canonicalStream.hostId !== uid) {
@@ -1484,23 +1483,10 @@ export function sendVirtualGiftData(
         platformFeeUsd: split.platformFeeUsd,
         netAmountUsd: split.netAmountUsd,
         idempotencyKey: idempotencyKey ? `${idempotencyKey}:credit` : null,
-        description: `Received ${catalogGift.emoji} ${catalogGift.name} (net 85% after 15% fee)`,
+        description: `Received ${catalogGift.emoji} ${catalogGift.name}. Full gift value credited before payout fee.`,
       },
     );
   }
-
-  transactions = appendTransaction(
-    { ...state, transactions },
-    {
-      userId: canonicalStream.hostId,
-      type: 'PLATFORM_FEE',
-      amountUsd: split.platformFeeUsd,
-      platformFeeUsd: split.platformFeeUsd,
-      netAmountUsd: 0,
-      idempotencyKey: idempotencyKey ? `${idempotencyKey}:fee` : null,
-      description: `Talent Unbound 15% platform fee (${catalogGift.name})`,
-    },
-  );
 
   const liveStreams = state.liveStreams.map((s) =>
     s.id === canonicalStream.id
@@ -1539,7 +1525,7 @@ export function sendVirtualGiftData(
         senderName: state.session?.displayName || 'Supporter',
         type: 'GIFT',
         title: 'Virtual Gift Received!',
-        body: `You received ${catalogGift.emoji} ${catalogGift.name} ($${split.netAmountUsd.toFixed(2)} net after 15% fee).`,
+        body: `You received ${catalogGift.emoji} ${catalogGift.name} worth ${split.grossUsd.toFixed(2)}. The 15% platform fee is applied once when you withdraw.`,
         targetId: canonicalStream.id,
       },
     );

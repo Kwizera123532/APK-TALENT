@@ -132,7 +132,7 @@ const ACADEMY_LESSONS = [
     summary:
       'Learn how Talent Unbound calculates creator earnings transparently.',
     tips: [
-      'Virtual gifts and payouts apply a 15% platform service fee.',
+      'Creators receive the full gift value. The 15% platform service fee is applied once when a payout succeeds.',
       'External payment-provider fees are disclosed separately at settlement.',
       'Every transaction creates an inspectable receipt inside your Wallet ledger.',
     ],
@@ -1200,7 +1200,7 @@ export function StudioScreen({
               </div>
             </div>
             <p className="text-[10px] text-[#a89bb8]">
-              15% platform service fee applies to gifts and payouts. Payment-provider fees are separate.
+              15% platform service fee is charged once on successful creator payouts. Payment-provider fees are separate.
             </p>
           </div>
 
