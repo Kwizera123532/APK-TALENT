@@ -94,7 +94,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
-import { getTalentSession, isTalentBackendReady, saveTalentProfile, signOutTalent } from './lib/talentBackend';
+import { getTalentFeedForApp, getTalentSession, isTalentBackendReady, saveTalentProfile, signOutTalent } from './lib/talentBackend';
 import {
   detectCardBrand,
   hashPin,
@@ -388,6 +388,25 @@ export function App() {
     });
     setToast('Umeingia kwa usalama kupitia Talent Unbound.');
   };
+
+  // Load the public creator feed from the isolated Talent Unbound schema.
+  useEffect(() => {
+    if (!isTalentBackendReady()) return;
+    let cancelled = false;
+    void getTalentFeedForApp(40)
+      .then((remotePosts) => {
+        if (cancelled) return;
+        setStore((prev) => {
+          const remoteIds = new Set(remotePosts.map((post) => post.id));
+          const retained = prev.posts.filter((post) => !remoteIds.has(post.id));
+          return { ...prev, posts: [...remotePosts, ...retained] };
+        });
+      })
+      .catch((error) => {
+        if (!cancelled) setToast(error instanceof Error ? error.message : 'Feed haikuweza kupakiwa kutoka server.');
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   // Restore the authoritative Supabase session after a reload. The local demo store
   // is never treated as proof of authentication when the configured backend says
