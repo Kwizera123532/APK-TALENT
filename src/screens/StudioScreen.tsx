@@ -301,7 +301,7 @@ export function StudioScreen({
                 </button>
               </div>
               <p className="rounded-xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3 py-2 text-[11px] text-[#fde68a]">
-                Preview mode: card checks run locally (Luhn check). Connect a live payment gateway before processing real funds.
+Card deposits are currently disabled. No card details are collected or stored.
               </p>
               <input
                 value={cardNumber}
@@ -714,7 +714,7 @@ export function StudioScreen({
               type="button"
               onClick={() => {
                 setToAds(true);
-                setShowDeposit(true);
+                setToast('Card deposits are disabled until a real card processor is connected.');
               }}
               className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#d8b4fe] hover:underline cursor-pointer"
             >
