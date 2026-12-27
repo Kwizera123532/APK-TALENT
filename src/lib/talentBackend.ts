@@ -280,3 +280,26 @@ export async function getTalentCommentsForPosts(postIds: string[]): Promise<Reco
   }
   return result;
 }
+
+export async function toggleTalentPostLike(postId: string): Promise<boolean> {
+  const { data, error } = await client().rpc('tu_toggle_post_like', {
+    p_post_id: postId,
+  });
+  if (error) throw error;
+  return data === true;
+}
+
+export async function getTalentPostLikeCounts(postIds: string[]): Promise<Record<string, number>> {
+  if (postIds.length === 0) return {};
+  const { data, error } = await client()
+    .from('tu_post_likes')
+    .select('post_id')
+    .in('post_id', postIds);
+  if (error) throw error;
+  const counts: Record<string, number> = {};
+  for (const row of data ?? []) {
+    const id = row.post_id as string;
+    counts[id] = (counts[id] ?? 0) + 1;
+  }
+  return counts;
+}
