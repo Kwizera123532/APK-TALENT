@@ -7,6 +7,8 @@ type PayPalEvent = {
     id?: string;
     status?: string;
     amount?: { value?: string; currency_code?: string };
+    billing_agreement_id?: string;
+    billing_info?: { next_billing_time?: string };
     supplementary_data?: { related_ids?: { order_id?: string } };
   };
 };
@@ -57,6 +59,34 @@ Deno.serve(async (req: Request) => {
       if (prior.processed) return json(200, { received: true, duplicate: true });
       // A prior attempt may have failed before completing. Retry processing;
       // all money-credit RPCs are independently idempotent.
+    }
+
+    const subscriptionEventStatus: Record<string, string> = {
+      "BILLING.SUBSCRIPTION.ACTIVATED": "active",
+      "BILLING.SUBSCRIPTION.CANCELLED": "cancelled",
+      "BILLING.SUBSCRIPTION.SUSPENDED": "suspended",
+      "BILLING.SUBSCRIPTION.EXPIRED": "expired",
+      "BILLING.SUBSCRIPTION.PAYMENT.FAILED": "suspended",
+      "PAYMENT.SALE.REVERSED": "suspended",
+    };
+    const nextSubscriptionStatus = subscriptionEventStatus[event.event_type];
+    if (nextSubscriptionStatus) {
+      const subscriptionId = event.resource.id ?? event.resource.billing_agreement_id;
+      if (!subscriptionId) throw new Error("subscription_webhook_missing_subscription_id");
+      const patch: Record<string, unknown> = {
+        status: nextSubscriptionStatus,
+        updated_at: new Date().toISOString(),
+      };
+      if (event.resource.billing_info?.next_billing_time) {
+        patch.current_period_end = event.resource.billing_info.next_billing_time;
+      }
+      const { data: updated, error: subscriptionError } = await db
+        .from("tu_subscription_entitlements")
+        .update(patch)
+        .eq("provider_subscription_id", subscriptionId)
+        .select("id")
+        .maybeSingle();
+      if (subscriptionError || !updated) throw new Error("subscription_record_not_found");
     }
 
     if (event.event_type === "PAYMENT.CAPTURE.COMPLETED") {
