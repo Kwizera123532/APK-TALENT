@@ -82,6 +82,10 @@ Copy the generated Webhook ID into the Supabase secret `PAYPAL_WEBHOOK_ID`. Do n
 
 - `POST /functions/v1/paypal-create-order` — authenticated JSON body `{"sku":"OWNER_CONFIGURED_SKU"}`; amount and coins are loaded from server-only catalog.
 - `POST /functions/v1/paypal-capture-order` — authenticated JSON body `{"orderId":"PAYPAL_ORDER_ID"}`; verifies owner, capture status, USD amount, purchase reference, and payer UID before crediting.
+- `GET /functions/v1/paypal-coin-catalog` and `GET /functions/v1/paypal-subscription-catalog` — authenticated server-owned product catalogs.
+- `POST /functions/v1/paypal-create-subscription` — authenticated JSON body `{"planCode":"OWNER_CONFIGURED_PLAN"}`; returns PayPal approval URL.
+- `POST /functions/v1/paypal-request-payout` — authenticated payout request; server verifies available earnings, reserves gross amount, and calculates the 15% fee.
+- `GET /functions/v1/paypal-admin-payouts`, `POST /functions/v1/paypal-approve-payout`, `POST /functions/v1/paypal-reject-payout`, and `POST /functions/v1/paypal-settle-mobile-payout` — owner-only payout review and settlement.
 - `POST /functions/v1/paypal-webhook` — public PayPal listener; verifies the PayPal transmission signature and deduplicates event IDs.
 
 Wallet crediting is atomic and idempotent via `tu_credit_coin_purchase`. A webhook refund marks the purchase for reconciliation; it intentionally does not silently subtract coins that may already have been spent.
