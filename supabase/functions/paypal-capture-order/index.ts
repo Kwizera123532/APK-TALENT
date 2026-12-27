@@ -18,7 +18,7 @@ Deno.serve(async (req) => {
 
     const capture = await paypalRequest(`/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, {
       method: "POST",
-      headers: { "PayPal-Request-Id": `capture-${purchase.id}` },
+      headers: { "PayPal-Request-Id": `cap-${purchase.id.replaceAll("-", "").slice(0, 30)}` },
       body: "{}",
     });
     const unit = capture.purchase_units?.[0];
