@@ -231,12 +231,23 @@ jobs:
           set -euo pipefail
           test -s "$ANDROID_KEYSTORE_PATH"
           chmod +x gradlew
-          ./gradlew bundleRelease
+          ./gradlew bundleRelease assembleRelease
 
-      - name: Upload signed AAB
+      - name: Verify signed release outputs
+        run: |
+          set -euo pipefail
+          test -s android/app/build/outputs/bundle/release/app-release.aab
+          test -s android/app/build/outputs/apk/release/app-release.apk
+          echo "SIGNED_AAB_READY=true"
+          echo "SIGNED_APK_READY=true"
+          ls -lh android/app/build/outputs/bundle/release/app-release.aab android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload signed AAB and installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: talent-unbound-play-release-${{ inputs.version_name }}-${{ inputs.version_code }}
-          path: android/app/build/outputs/bundle/release/app-release.aab
+          name: talent-unbound-android-release-${{ inputs.version_name }}-${{ inputs.version_code }}
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
