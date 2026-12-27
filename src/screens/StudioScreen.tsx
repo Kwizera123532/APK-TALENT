@@ -1225,7 +1225,7 @@ Card deposits are currently disabled. No card details are collected or stored.
               </div>
               <div>
                 <p className="text-[#a89bb8]">Ad Credit</p>
-                <p className="font-bold text-[#d8b4fe] tabular-nums">${metrics.adCreditUsd.toFixed(2)}</p>
+                <p className="font-bold text-[#d8b4fe]">Not live yet</p>
               </div>
             </div>
             <p className="text-[10px] text-[#a89bb8]">
