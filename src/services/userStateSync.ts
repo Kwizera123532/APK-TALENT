@@ -19,7 +19,15 @@ function config() {
 }
 
 export function buildUserCloudState(store: TalentStoreData, uid: string): CloudState {
-  const ownProfile = store.profiles.filter((profile) => profile.userId === uid);
+  const ownProfile = store.profiles.filter((profile) => profile.userId === uid).map((profile) => ({
+    ...profile,
+    // Privilege and trust flags are never accepted from user-editable JSON.
+    role: 'CREATOR' as const,
+    suspended: false,
+    isAdultVerified: false,
+    verified: false,
+    monetized: false,
+  }));
   const privateAccount = store.privateAccounts[uid];
   const safePrivateAccount = privateAccount ? {
     ...privateAccount,
@@ -75,7 +83,16 @@ export function buildUserCloudState(store: TalentStoreData, uid: string): CloudS
 }
 
 export function mergeUserCloudState(local: TalentStoreData, uid: string, cloud: CloudState): TalentStoreData {
-  const profile = cloud.profile as TalentStoreData['profiles'][number] | null;
+  const rawProfile = cloud.profile as TalentStoreData['profiles'][number] | null;
+  const existingProfile = local.profiles.find((item) => item.userId === uid);
+  const profile = rawProfile ? {
+    ...rawProfile,
+    role: existingProfile?.role ?? 'CREATOR',
+    suspended: existingProfile?.suspended ?? false,
+    isAdultVerified: existingProfile?.isAdultVerified ?? false,
+    verified: existingProfile?.verified ?? false,
+    monetized: existingProfile?.monetized ?? false,
+  } : null;
   const privateAccount = cloud.privateAccount as TalentStoreData['privateAccounts'][string] | null;
   const mergeMap = <T,>(current: Record<string, T[]>, key: string, values: T[] | undefined) =>
     values ? { ...current, [key]: values } : current;
