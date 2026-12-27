@@ -13,6 +13,11 @@ on:
         required: true
         default: "1"
         type: string
+      release_branch:
+        description: "App source branch to build"
+        required: true
+        default: "feat/supabase-backend-foundation"
+        type: string
 
 permissions:
   contents: read
@@ -28,6 +33,8 @@ jobs:
     steps:
       - name: Checkout release branch
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_branch }}
 
       - name: Validate release secrets
         env:
@@ -72,7 +79,7 @@ jobs:
       - name: Generate Android project and branded launcher assets
         run: |
           set -euo pipefail
-          bunx cap add android
+          bun run cap add android
           python -m pip install --quiet Pillow
           mkdir -p assets
           python - <<'PY'
@@ -81,7 +88,7 @@ jobs:
           image.resize((1024, 1024), Image.Resampling.LANCZOS).save("assets/icon.png")
           PY
           bunx --yes @capacitor/assets generate --android
-          bunx cap sync android
+          bun run cap sync android
 
       - name: Configure Play signing and version
         env:
