@@ -74,8 +74,6 @@ Deno.serve(async (req) => {
           .eq("paypal_subscription_id", subscriptionId);
         if (error) throw new Error("Could not update subscription status");
       }
-    }
-
     } else if (event.event_type === "PAYMENT.PAYOUTSBATCH.SUCCESS" ||
                event.event_type === "PAYMENT.PAYOUTSBATCH.DENIED") {
       const batchId = event.resource?.batch_header?.payout_batch_id;
@@ -91,8 +89,9 @@ Deno.serve(async (req) => {
           if (settleError) throw new Error("Creator payout settlement requires owner reconciliation");
         }
       }
+    }
 
-        // Record only after successful processing, so PayPal retries can recover failures.
+    // Record only after successful processing, so PayPal retries can recover failures.
     const { error: eventInsertError } = await db.from("tu_paypal_events")
       .insert({ event_id: event.id, event_type: event.event_type });
     if (eventInsertError?.code === "23505") return json({ received: true, duplicate: true });
