@@ -94,7 +94,7 @@ interface StudioScreenProps {
     postId: string | null,
   ) => void;
   onToggleCampaign: (campaignId: string) => void;
-  onRequestPayout: (amountUsd: number, method: 'PAYPAL' | 'MOBILE_MONEY', recipient: string) => void;
+  onRequestPayout: (amountUsd: number, method: 'PAYPAL' | 'MOBILE_MONEY', recipient: string) => Promise<boolean> | boolean;
   onActivateMonetization: () => void;
   onDeletePost?: (postId: string) => void;
   onDeleteDraft?: (draftId: string) => void;
@@ -519,9 +519,9 @@ Card deposits are currently disabled. No card details are collected or stored.
               />
               <button
                 type="button"
-                onClick={() => {
-                  onRequestPayout(Number(payoutAmt) || 0, payoutMethod, payoutRecipient);
-                  setShowWithdraw(false);
+                onClick={async () => {
+                  const submitted = await onRequestPayout(Number(payoutAmt) || 0, payoutMethod, payoutRecipient);
+                  if (submitted) setShowWithdraw(false);
                 }}
                 className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white cursor-pointer"
               >
