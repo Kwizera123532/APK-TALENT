@@ -126,7 +126,12 @@ export interface CreatorPayoutRequest {
 
 export async function loadAdminPayoutRequests(token: string): Promise<CreatorPayoutRequest[]> {
   const result = await edgeRequest<{ payouts: CreatorPayoutRequest[] }>('paypal-admin-payouts', token);
-  return Array.isArray(result.payouts) ? result.payouts : [];
+  return Array.isArray(result.payouts) ? result.payouts.map((payout) => ({
+    ...payout,
+    gross_amount_cents: Number(payout.gross_amount_cents),
+    platform_fee_cents: Number(payout.platform_fee_cents),
+    creator_net_cents: Number(payout.creator_net_cents),
+  })) : [];
 }
 
 export async function reviewCreatorPayout(
