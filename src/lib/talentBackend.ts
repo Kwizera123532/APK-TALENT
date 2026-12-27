@@ -243,3 +243,10 @@ export async function getTalentFeedForApp(limit = 30): Promise<SocialPost[]> {
     };
   }));
 }
+
+
+export async function getTalentFollowedIds(userId: string): Promise<string[]> {
+  const { data, error } = await client().from('tu_follows').select('followed_id').eq('follower_id', userId);
+  if (error) throw error;
+  return (data ?? []).map((row) => row.followed_id as string);
+}
