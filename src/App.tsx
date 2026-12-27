@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { SupabaseAuthModal } from './components/SupabaseAuthModal';
-import { signOutSupabase, type SupabaseAuthSession } from './services/supabaseAuth';
+import { refreshSupabaseSession, signOutSupabase, type SupabaseAuthSession } from './services/supabaseAuth';
 import { buildUserCloudState, loadUserCloudState, mergeUserCloudState, saveUserCloudState } from './services/userStateSync';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
@@ -200,22 +200,32 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Periodically revoke expired sessions and return cleanly to guest feed
+  // Refresh Supabase sessions before expiry; never revive a local demo session.
   useEffect(() => {
-    if (!store.session?.expiresAt) return;
-    const check = () => {
-      if (store.session?.expiresAt && store.session.expiresAt <= Date.now()) {
-        setStore((prev) => ({ ...prev, session: null }));
+    const current = store.session;
+    if (!current?.expiresAt || !current.refreshToken) return;
+    let active = true;
+    const check = async () => {
+      if (current.expiresAt > Date.now() + 120_000) return;
+      try {
+        const refreshed = await refreshSupabaseSession(current.refreshToken!);
+        if (!active) return;
+        setStore((prev) => prev.session?.uid === current.uid
+          ? { ...prev, session: { ...prev.session, ...refreshed } }
+          : prev);
+      } catch {
+        if (!active) return;
+        setStore((prev) => prev.session?.uid === current.uid ? { ...prev, session: null } : prev);
         setPendingAction(null);
         setAuthPromptOpen(false);
         setActiveTab('home');
-        setToast('Session expired — continue watching as guest or sign in');
+        setToast('Session expired — please sign in again.');
       }
     };
-    check();
-    const timer = setInterval(check, 60_000);
-    return () => clearInterval(timer);
-  }, [store.session?.expiresAt]);
+    void check();
+    const timer = window.setInterval(() => { void check(); }, 60_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [store.session?.uid, store.session?.expiresAt, store.session?.refreshToken]);
 
   const strings = stringsFor(store.language);
   const session = store.session;
@@ -405,6 +415,7 @@ export function App() {
       displayName: authenticated.displayName,
       photoUrl: authenticated.photoUrl,
       sessionToken: authenticated.sessionToken,
+      refreshToken: authenticated.refreshToken,
       issuedAt: authenticated.issuedAt,
       expiresAt: authenticated.expiresAt,
     };
