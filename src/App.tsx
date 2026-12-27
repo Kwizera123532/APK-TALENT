@@ -93,6 +93,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
+import { trackAnalyticsEvent } from './lib/analytics';
 import {
   detectCardBrand,
   hashPin,
@@ -136,6 +137,10 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = store.language;
   }, [store.language]);
+
+  useEffect(() => {
+    trackAnalyticsEvent('screen_view', { screen_name: activeTab });
+  }, [activeTab]);
 
   useEffect(() => {
     const onUp = () => setIsOnline(true);
