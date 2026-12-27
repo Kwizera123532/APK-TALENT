@@ -44,6 +44,17 @@ export function buildUserCloudState(store: TalentStoreData, uid: string): CloudS
   } : null;
   const ownConversations = store.conversations.filter((item) => item.memberUids.includes(uid));
   const conversationIds = new Set(ownConversations.map((item) => item.id));
+  const ownStreams = store.liveStreams.filter((stream) => stream.hostId === uid);
+  const streamIds = new Set(ownStreams.map((stream) => stream.id));
+  const ownLiveMessages: Record<string, unknown[]> = {};
+  for (const [streamId, messages] of Object.entries(store.liveMessages)) {
+    if (streamIds.has(streamId)) ownLiveMessages[streamId] = messages;
+  }
+  const ownPostIds = new Set(store.posts.filter((post) => post.authorId === uid).map((post) => post.id));
+  const ownPinnedComments: Record<string, string> = {};
+  for (const [postId, commentId] of Object.entries(store.pinnedCommentByPost)) {
+    if (ownPostIds.has(postId)) ownPinnedComments[postId] = commentId;
+  }
   const ownComments: Record<string, unknown[]> = {};
   for (const [postId, comments] of Object.entries(store.comments)) {
     const mine = comments.filter((comment) => comment.authorId === uid);
@@ -72,6 +83,9 @@ export function buildUserCloudState(store: TalentStoreData, uid: string): CloudS
     drafts: store.drafts[uid] ?? [],
     followedUids: store.followedUids[uid] ?? [],
     comments: ownComments,
+    pinnedCommentByPost: ownPinnedComments,
+    liveStreams: ownStreams,
+    liveMessages: ownLiveMessages,
     conversations: ownConversations,
     chatMessages: ownChatMessages,
     adCampaigns: store.adCampaigns.filter((campaign) => campaign.userId === uid),
@@ -98,6 +112,9 @@ export function mergeUserCloudState(local: TalentStoreData, uid: string, cloud: 
     values ? { ...current, [key]: values } : current;
   const ownPosts = Array.isArray(cloud.posts) ? cloud.posts as TalentStoreData['posts'] : [];
   const ownConversations = Array.isArray(cloud.conversations) ? cloud.conversations as TalentStoreData['conversations'] : [];
+  const ownStreams = Array.isArray(cloud.liveStreams) ? cloud.liveStreams as TalentStoreData['liveStreams'] : [];
+  const cloudLiveMessages = (cloud.liveMessages && typeof cloud.liveMessages === 'object') ? cloud.liveMessages as Record<string, TalentStoreData['liveMessages'][string]> : {};
+  const cloudPinnedComments = (cloud.pinnedCommentByPost && typeof cloud.pinnedCommentByPost === 'object') ? cloud.pinnedCommentByPost as Record<string, string> : {};
   const ownCampaigns = Array.isArray(cloud.adCampaigns) ? cloud.adCampaigns as TalentStoreData['adCampaigns'] : [];
   const ownReports = Array.isArray(cloud.reports) ? cloud.reports as TalentStoreData['reports'] : [];
   const ownStories = Array.isArray(cloud.stories) ? cloud.stories as TalentStoreData['stories'] : [];
@@ -135,6 +152,9 @@ export function mergeUserCloudState(local: TalentStoreData, uid: string, cloud: 
     drafts: { ...local.drafts, [uid]: Array.isArray(cloud.drafts) ? cloud.drafts as TalentStoreData['drafts'][string] : [] },
     followedUids: { ...local.followedUids, [uid]: Array.isArray(cloud.followedUids) ? cloud.followedUids as string[] : [] },
     comments: { ...local.comments, ...cloudComments },
+    pinnedCommentByPost: { ...Object.fromEntries(Object.entries(local.pinnedCommentByPost).filter(([postId]) => !local.posts.some((post) => post.id === postId && post.authorId === uid))), ...cloudPinnedComments },
+    liveStreams: [...local.liveStreams.filter((item) => item.hostId !== uid), ...ownStreams],
+    liveMessages: { ...local.liveMessages, ...cloudLiveMessages },
     conversations: [...local.conversations.filter((item) => !item.memberUids.includes(uid)), ...ownConversations],
     chatMessages: { ...local.chatMessages, ...cloudMessages },
     adCampaigns: [...local.adCampaigns.filter((item) => item.userId !== uid), ...ownCampaigns],
