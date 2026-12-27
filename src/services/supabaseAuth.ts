@@ -4,12 +4,14 @@ export interface SupabaseAuthSession {
   displayName: string;
   photoUrl: string | null;
   sessionToken: string;
+  refreshToken: string;
   issuedAt: number;
   expiresAt: number;
 }
 
 interface AuthResponse {
   access_token?: string;
+  refresh_token?: string;
   expires_in?: number;
   expires_at?: number;
   user?: {
@@ -45,7 +47,7 @@ async function authRequest(path: string, body: Record<string, unknown>): Promise
 }
 
 function toSession(payload: AuthResponse): SupabaseAuthSession {
-  if (!payload.access_token || !payload.user?.id || !payload.user.email) {
+  if (!payload.access_token || !payload.refresh_token || !payload.user?.id || !payload.user.email) {
     throw new Error('Email confirmation may be required. Check your inbox, confirm your email, then log in.');
   }
   const now = Date.now();
@@ -57,6 +59,7 @@ function toSession(payload: AuthResponse): SupabaseAuthSession {
     displayName: metadata.full_name || metadata.name || email.split('@')[0] || 'Creator',
     photoUrl: metadata.avatar_url || null,
     sessionToken: payload.access_token,
+    refreshToken: payload.refresh_token,
     issuedAt: now,
     expiresAt: payload.expires_at ? payload.expires_at * 1000 : now + (payload.expires_in ?? 3600) * 1000,
   };
@@ -98,4 +101,9 @@ export async function signOutSupabase(accessToken: string) {
     method: 'POST',
     headers: { apikey: key, Authorization: `Bearer ${accessToken}` },
   });
+}
+
+export async function refreshSupabaseSession(refreshToken: string) {
+  const payload = await authRequest('token?grant_type=refresh_token', { refresh_token: refreshToken });
+  return toSession(payload);
 }
