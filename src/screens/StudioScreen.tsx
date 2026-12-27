@@ -49,6 +49,7 @@ import {
   canViewAuditLogs,
 } from '../utils/securityPolicy';
 import { formatCompactCount } from '../utils/securityUtils';
+import type { CoinPack } from '../services/paypalClient';
 import {
   computeRealStudioMetrics,
   type AnalyticsWindow,
@@ -66,6 +67,10 @@ interface StudioScreenProps {
   allProfiles: PublicProfile[];
   campaigns: AdCampaign[];
   transactions: WalletTransaction[];
+  coinBalance: number;
+  coinPacks: CoinPack[];
+  coinLoading: boolean;
+  onBuyCoins: (sku: string) => void;
   reports: ModerationReport[];
   auditLogs?: AuditLogEntry[];
   initialTab?: StudioTab;
@@ -162,6 +167,10 @@ export function StudioScreen({
   allProfiles,
   campaigns,
   transactions,
+  coinBalance,
+  coinPacks,
+  coinLoading,
+  onBuyCoins,
   reports,
   auditLogs = [],
   initialTab = 'dashboard',
@@ -1202,6 +1211,31 @@ export function StudioScreen({
             <p className="text-[10px] text-[#a89bb8]">
               15% platform service fee applies to gifts and payouts. Payment-provider fees are separate.
             </p>
+          </div>
+
+          {/* Server-backed PayPal Coin Wallet */}
+          <div className="rounded-2xl border border-[#a855f7]/35 bg-[#12091e] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-[#ff79c6]">Talent Unbound Coins</p>
+                <p className="font-display text-2xl font-extrabold text-white tabular-nums">{coinBalance.toLocaleString()} coins</p>
+                <p className="text-[10px] text-[#a89bb8]">Purchases are verified by PayPal before coins are credited.</p>
+              </div>
+              <span className="rounded-xl bg-[#ec008c]/15 px-3 py-2 text-xs font-bold text-[#ff79c6]">PAYPAL</span>
+            </div>
+            {coinPacks.length === 0 ? (
+              <p className="text-xs text-[#a89bb8]">Coin packs will appear after the server catalog is configured.</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {coinPacks.map((pack) => (
+                  <button key={pack.sku} type="button" disabled={coinLoading} onClick={() => onBuyCoins(pack.sku)} className="rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3 py-3 text-left transition hover:border-[#ec008c]/70 disabled:opacity-50">
+                    <span className="block text-sm font-extrabold text-white">{pack.coins.toLocaleString()} coins</span>
+                    <span className="mt-1 block text-xs font-bold text-[#ff79c6]">${(pack.amountCents / 100).toFixed(2)} USD</span>
+                    <span className="mt-2 block text-[10px] text-[#a89bb8]">{coinLoading ? 'Opening PayPal…' : 'Buy securely'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Quick Actions */}
