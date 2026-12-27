@@ -10,6 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { SupabaseAuthModal } from './components/SupabaseAuthModal';
 import { signOutSupabase, type SupabaseAuthSession } from './services/supabaseAuth';
+import { buildUserCloudState, loadUserCloudState, mergeUserCloudState, saveUserCloudState } from './services/userStateSync';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -126,9 +127,52 @@ export function App() {
   const [authIntent, setAuthIntent] = useState<'signup' | 'login'>('signup');
   const [showSplash, setShowSplash] = useState(true);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
+  const cloudReadyUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     saveStore(store);
+  }, [store]);
+
+  // Load the authenticated user's isolated cloud state before syncing changes.
+  useEffect(() => {
+    const current = store.session;
+    if (!current?.sessionToken) {
+      cloudReadyUidRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    cloudReadyUidRef.current = null;
+    loadUserCloudState(current.uid, current.sessionToken)
+      .then((cloudState) => {
+        if (cancelled) return;
+        if (cloudState) {
+          setStore((prev) => mergeUserCloudState(prev, current.uid, cloudState));
+        } else {
+          return saveUserCloudState(
+            current.uid,
+            current.sessionToken!,
+            buildUserCloudState(store, current.uid),
+          );
+        }
+      })
+      .then(() => {
+        if (!cancelled) cloudReadyUidRef.current = current.uid;
+      })
+      .catch((cause) => {
+        if (!cancelled) setToast(cause instanceof Error ? cause.message : 'Cloud sync is unavailable.');
+      });
+    return () => { cancelled = true; };
+  }, [store.session?.uid, store.session?.sessionToken]);
+
+  // Only user-owned, non-financial state is synchronized to tu_user_state.
+  useEffect(() => {
+    const current = store.session;
+    if (!current?.sessionToken || cloudReadyUidRef.current !== current.uid) return;
+    const timer = window.setTimeout(() => {
+      saveUserCloudState(current.uid, current.sessionToken!, buildUserCloudState(store, current.uid))
+        .catch((cause) => setToast(cause instanceof Error ? cause.message : 'Could not sync your data.'));
+    }, 900);
+    return () => window.clearTimeout(timer);
   }, [store]);
 
   useEffect(() => {
