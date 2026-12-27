@@ -94,7 +94,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
-import { addTalentComment, followTalentCreator, getTalentCommentsForPosts, getTalentFeedForApp, getTalentFollowedIds, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, unfollowTalentCreator, uploadTalentMedia } from './lib/talentBackend';
+import { addTalentComment, followTalentCreator, getTalentCommentsForPosts, getTalentFeedForApp, getTalentFollowedIds, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, toggleTalentPostLike, unfollowTalentCreator, uploadTalentMedia } from './lib/talentBackend';
 import {
   detectCardBrand,
   hashPin,
@@ -704,6 +704,11 @@ export function App() {
                 setStore((prev) =>
                   recordWatchHistoryData(likePostData(prev, uid, postId), uid, postId),
                 );
+                if (isTalentBackendReady() && /^[0-9a-f-]{36}$/i.test(postId)) {
+                  void toggleTalentPostLike(postId)
+                    .then(() => setToast('Like imehifadhiwa kwenye akaunti yako.'))
+                    .catch((error) => setToast(error instanceof Error ? error.message : 'Like haijahifadhiwa.'));
+                }
               }}
               onSharePost={handleSharePost}
               onAddComment={(postId, text) => {
