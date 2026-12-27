@@ -22,6 +22,8 @@ Deno.serve(async (req) => {
     if (insertError || !purchase) throw new Error("Could not create purchase record");
     purchaseId = purchase.id;
 
+    const appUrl = Deno.env.get("APP_URL");
+    if (!appUrl) throw new Error("APP_URL must be configured for PayPal return URLs");
     const order = await paypalRequest("/v2/checkout/orders", {
       method: "POST",
       headers: { "PayPal-Request-Id": purchase.id },
@@ -38,6 +40,8 @@ Deno.serve(async (req) => {
           brand_name: "Talent Unbound",
           user_action: "PAY_NOW",
           shipping_preference: "NO_SHIPPING",
+          return_url: `${appUrl.replace(/\\/$/, "")}?paypal=success`,
+          cancel_url: `${appUrl.replace(/\\/$/, "")}?paypal=cancel`,
         } } },
       }),
     });
@@ -52,7 +56,14 @@ Deno.serve(async (req) => {
       await db.from("tu_coin_purchases").update({ status: "REVIEW" }).eq("id", purchase.id);
       throw new Error("PayPal order created but could not be linked; purchase needs owner review");
     }
-    return json({ orderId: order.id, purchaseId: purchase.id });
+    const approveUrl = Array.isArray(order.links)
+      ? order.links.find((link: { rel?: string }) => link.rel === "approve")?.href
+      : null;
+    if (typeof approveUrl !== "string") {
+      await db.from("tu_coin_purchases").update({ status: "REVIEW" }).eq("id", purchase.id);
+      throw new Error("PayPal did not return an approval URL; purchase needs owner review");
+    }
+    return json({ orderId: order.id, purchaseId: purchase.id, approveUrl });
   } catch (error) {
     if (purchaseId && db) {
       // Failed PayPal requests must not leave a purchase looking payable.
