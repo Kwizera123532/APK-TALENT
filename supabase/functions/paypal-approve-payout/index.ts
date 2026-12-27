@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
         headers: { "PayPal-Request-Id": payout.id },
         body: JSON.stringify({
           sender_batch_header: {
-            sender_batch_id: `tu-${payout.id}`,
+            sender_batch_id: `tu-${payout.id.replaceAll('-', '').slice(0, 24)}`,
             email_subject: "Your Talent Unbound creator payout",
             email_message: "Your approved Talent Unbound creator payout is being processed.",
           },
