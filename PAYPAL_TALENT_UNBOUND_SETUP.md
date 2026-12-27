@@ -27,7 +27,7 @@ Set these as Supabase Edge Function secrets (not Vite variables):
 - `PAYPAL_CLIENT_SECRET` = Sandbox REST app Secret
 - `PAYPAL_WEBHOOK_ID` = added after the webhook is created
 - `TALENT_UNBOUND_COIN_PACKS_JSON` = server-owned product catalog JSON, e.g. `{"STARTER":{"coins":100,"amountCents":199},"CREATOR":{"coins":550,"amountCents":899}}`
-- `APP_ALLOWED_ORIGIN` = exact approved app/web origin when known
+- `APP_ALLOWED_ORIGIN` = **required** exact approved web origin (for example, the production HTTPS domain). The Edge Functions now fail closed instead of allowing every browser origin when this value is missing. Set the actual deployed web origin before testing browser checkout.
 
 The example pack amounts above are examples only. Replace them with the prices and coin quantities approved by the owner before deployment. Do not use example pricing in production.
 
@@ -82,7 +82,7 @@ Creator payout requests must remain `PENDING_OWNER_APPROVAL` until the owner app
 ## 7. Go-live checklist
 
 - [ ] Confirm exact coin pack names, coin quantities, and prices.
-- [ ] Confirm the APK's actual authentication provider and pass its verified Supabase JWT to these functions. Do not assume Firebase tokens are Supabase tokens.
+- [ ] Replace the current local/demo sign-in flow with real Supabase Auth and pass its verified Supabase access token to these functions. The current app still creates a hard-coded local demo session; this is a release blocker. Do not assume Firebase tokens are Supabase tokens.
 - [ ] Apply migration and deploy functions to Sandbox.
 - [ ] Create webhook and store its ID as a server secret.
 - [ ] Run sandbox success, decline, duplicate webhook, refund, and ownership-tampering tests.
