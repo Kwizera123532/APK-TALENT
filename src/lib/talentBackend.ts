@@ -314,3 +314,157 @@ export async function getTalentLikedPostIds(userId: string): Promise<string[]> {
   if (error) throw error;
   return (data ?? []).map((row) => row.post_id as string);
 }
+
+
+async function requireTalentUserId(): Promise<string> {
+  const { data, error } = await client().auth.getUser();
+  if (error) throw error;
+  if (!data.user) throw new Error('Ingia kwenye akaunti yako kwanza.');
+  return data.user.id;
+}
+
+export async function saveTalentPost(postId: string): Promise<void> {
+  const userId = await requireTalentUserId();
+  const { error } = await client().from('tu_saved_posts').upsert(
+    { user_id: userId, post_id: postId },
+    { onConflict: 'user_id,post_id', ignoreDuplicates: true },
+  );
+  if (error) throw error;
+}
+
+export async function unsaveTalentPost(postId: string): Promise<void> {
+  const userId = await requireTalentUserId();
+  const { error } = await client().from('tu_saved_posts')
+    .delete().eq('user_id', userId).eq('post_id', postId);
+  if (error) throw error;
+}
+
+export async function getTalentSavedPostIds(): Promise<string[]> {
+  const userId = await requireTalentUserId();
+  const { data, error } = await client().from('tu_saved_posts').select('post_id')
+    .eq('user_id', userId).order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []).map((row) => row.post_id as string);
+}
+
+export async function recordTalentPostView(postId: string): Promise<void> {
+  const viewerId = await requireTalentUserId();
+  const { error } = await client().from('tu_post_views').insert({
+    post_id: postId,
+    viewer_id: viewerId,
+  });
+  if (error) throw error;
+}
+
+export async function shareTalentPost(
+  postId: string,
+  destination: 'copy_link' | 'message' | 'external' = 'copy_link',
+): Promise<void> {
+  const userId = await requireTalentUserId();
+  const { error } = await client().from('tu_post_shares').insert({
+    post_id: postId,
+    user_id: userId,
+    destination,
+  });
+  if (error) throw error;
+}
+
+export interface TalentStoryRecord {
+  id: string;
+  author_id: string;
+  media_path: string | null;
+  text_content: string;
+  created_at: string;
+  expires_at: string;
+}
+
+export async function getActiveTalentStories(limit = 50): Promise<TalentStoryRecord[]> {
+  const { data, error } = await client().from('tu_stories')
+    .select('id,author_id,media_path,text_content,created_at,expires_at')
+    .gt('expires_at', new Date().toISOString())
+    .order('created_at', { ascending: false })
+    .limit(Math.max(1, Math.min(limit, 100)));
+  if (error) throw error;
+  return (data ?? []) as TalentStoryRecord[];
+}
+
+export async function createTalentStory(input: {
+  mediaPath?: string | null;
+  textContent?: string;
+}): Promise<TalentStoryRecord> {
+  const authorId = await requireTalentUserId();
+  const textContent = (input.textContent ?? '').trim();
+  if (!input.mediaPath && !textContent) {
+    throw new Error('Story lazima iwe na picha, video au maandishi.');
+  }
+  if (textContent.length > 500) throw new Error('Maandishi ya story yasizidi herufi 500.');
+  const { data, error } = await client().from('tu_stories').insert({
+    author_id: authorId,
+    media_path: input.mediaPath ?? null,
+    text_content: textContent,
+  }).select('id,author_id,media_path,text_content,created_at,expires_at').single();
+  if (error) throw error;
+  return data as TalentStoryRecord;
+}
+
+export async function deleteTalentStory(storyId: string): Promise<void> {
+  const { error } = await client().from('tu_stories').delete().eq('id', storyId);
+  if (error) throw error;
+}
+
+export interface TalentNotificationRecord {
+  id: string;
+  recipient_id: string;
+  actor_id: string | null;
+  kind: 'LIKE' | 'COMMENT' | 'FOLLOW' | 'SYSTEM';
+  body: string;
+  target_id: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export async function getTalentNotifications(limit = 40): Promise<TalentNotificationRecord[]> {
+  const userId = await requireTalentUserId();
+  const { data, error } = await client().from('tu_notifications')
+    .select('id,recipient_id,actor_id,kind,body,target_id,read_at,created_at')
+    .eq('recipient_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(Math.max(1, Math.min(limit, 100)));
+  if (error) throw error;
+  return (data ?? []) as TalentNotificationRecord[];
+}
+
+export async function markTalentNotificationRead(notificationId: string): Promise<void> {
+  const userId = await requireTalentUserId();
+  const { error } = await client().from('tu_notifications').update({
+    read_at: new Date().toISOString(),
+  }).eq('id', notificationId).eq('recipient_id', userId);
+  if (error) throw error;
+}
+
+export async function markAllTalentNotificationsRead(): Promise<void> {
+  const userId = await requireTalentUserId();
+  const { error } = await client().from('tu_notifications').update({
+    read_at: new Date().toISOString(),
+  }).eq('recipient_id', userId).is('read_at', null);
+  if (error) throw error;
+}
+
+export async function submitTalentReport(input: {
+  targetType: 'POST' | 'PROFILE' | 'COMMENT' | 'LIVE';
+  targetId: string;
+  reason: string;
+}): Promise<void> {
+  const reporterId = await requireTalentUserId();
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 1000) {
+    throw new Error('Sababu ya ripoti lazima iwe na herufi 3 hadi 1,000.');
+  }
+  const { error } = await client().from('tu_reports').insert({
+    reporter_id: reporterId,
+    target_type: input.targetType,
+    target_id: input.targetId,
+    reason,
+  });
+  if (error) throw error;
+}
