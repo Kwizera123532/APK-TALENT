@@ -369,7 +369,7 @@ export function App() {
       issuedAt: authSession.expires_at ? (authSession.expires_at - authSession.expires_in) * 1000 : Date.now(),
       expiresAt: authSession.expires_at ? authSession.expires_at * 1000 : Date.now() + authSession.expires_in * 1000,
     };
-    const handle = String(authUser.user_metadata?.handle ?? displayName.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20) || 'creator');
+    const handle = String(authUser.user_metadata?.handle ?? (displayName.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20) || 'creator'));
     try {
       await saveTalentProfile({ id: authUser.id, handle, displayName });
     } catch (error) {
