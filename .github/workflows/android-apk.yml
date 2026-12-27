@@ -1,0 +1,78 @@
+name: Talent Unbound Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "feat/**"
+    paths:
+      - "src/**"
+      - "public/**"
+      - "package.json"
+      - "bun.lock"
+      - "vite.config.ts"
+      - "capacitor.config.ts"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: talent-unbound-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-debug-apk:
+    name: Build Android debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Build web application
+        run: bun run build
+
+      - name: Generate native Android project
+        run: bunx cap add android
+
+      - name: Generate Android launcher icon from the app brand icon
+        run: |
+          python -m pip install --quiet Pillow
+          mkdir -p assets
+          python - <<'PY'
+          from PIL import Image
+          image = Image.open("public/pwa-512x512.png").convert("RGBA")
+          image.resize((1024, 1024), Image.Resampling.LANCZOS).save("assets/icon.png")
+          PY
+          bunx --yes @capacitor/assets generate --android
+
+      - name: Sync web assets and native plugins
+        run: bunx cap sync android
+
+      - name: Build debug APK (CI)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: talent-unbound-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

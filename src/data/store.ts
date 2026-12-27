@@ -1,5 +1,4 @@
 import {
-  ADMIN_EMAIL,
   DEFAULT_PRIVACY_SETTINGS,
   GIFT_CATALOG,
   OFFICIAL_APP_ICON,
@@ -624,7 +623,8 @@ export function bootstrapSession(
   forceOnboarding: boolean,
 ): TalentStoreData {
   const now = Date.now();
-  const isAdmin = session.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+  // Privileged roles are assigned only by trusted server-side administration.
+  const isAdmin = false;
   const hasProfile = state.profiles.some((p) => p.userId === session.uid);
   const initialRole: UserRole = isAdmin ? 'SUPER_ADMIN' : 'CREATOR';
 
@@ -657,13 +657,13 @@ export function bootstrapSession(
           visibility: 'public' as const,
           role: initialRole,
           suspended: false,
-          isAdultVerified: true,
-          followersCount: 2,
+          isAdultVerified: false,
+          followersCount: 0,
           followingCount: 0,
           totalLikes: 0,
           totalViews: 0,
           verified: isAdmin,
-          monetized: true,
+          monetized: false,
           createdAt: now,
           updatedAt: now,
         },
@@ -683,9 +683,9 @@ export function bootstrapSession(
           birthYear: 1999,
           twoFactorEnabled: false,
           twoFactorPinHash: null,
-          walletBalanceUsd: 248.5,
-          adCreditUsd: 50.0,
-          totalEarningsUsd: 248.5,
+          walletBalanceUsd: 0,
+          adCreditUsd: 0,
+          totalEarningsUsd: 0,
           cardLast4: null,
           cardBrand: null,
           payoutMethod: null,

@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
+import { SupabaseAuthModal } from './components/SupabaseAuthModal';
+import { PasswordRecoveryScreen } from './components/PasswordRecoveryScreen';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -81,9 +83,7 @@ import type {
   PendingActionPayload,
 } from './types/pendingAction';
 import {
-  ADMIN_EMAIL,
   GIFT_CATALOG,
-  OFFICIAL_APP_ICON,
   type AppLanguage,
   type DeletionRequestRecord,
   type SocialPost,
@@ -93,6 +93,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
+import { addTalentComment, followTalentCreator, getTalentCommentsForPosts, getTalentFeedForApp, getTalentFollowedIds, getTalentLikedPostIds, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, toggleTalentPostLike, unfollowTalentCreator, uploadTalentMedia } from './lib/talentBackend';
 import {
   detectCardBrand,
   hashPin,
@@ -122,6 +123,8 @@ export function App() {
   const [pinInput, setPinInput] = useState('');
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
+  const [supabaseAuthOpen, setSupabaseAuthOpen] = useState(false);
+  const [supabaseAuthMode, setSupabaseAuthMode] = useState<'signup' | 'login'>('login');
   const [showSplash, setShowSplash] = useState(true);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
 
@@ -347,33 +350,124 @@ export function App() {
   };
 
   const handleAuth = (forceOnboarding: boolean) => {
-    const defaultSession = {
-      uid: 'local_creator_01',
-      email: 'creator@talentunbound.app',
-      displayName: 'MUSIC',
-      photoUrl: OFFICIAL_APP_ICON,
-    };
-    const actionToResume = pendingAction;
+    setSupabaseAuthMode(forceOnboarding ? 'signup' : 'login');
+    setSupabaseAuthOpen(true);
     setAuthPromptOpen(false);
+  };
+
+  const handleSupabaseAuthenticated = async (authSession: import('@supabase/supabase-js').Session) => {
+    const authUser = authSession.user;
+    const displayName =
+      String(authUser.user_metadata?.display_name ?? authUser.email?.split('@')[0] ?? 'Talent Creator');
+    const authProfile = {
+      uid: authUser.id,
+      email: authUser.email ?? '',
+      displayName,
+      photoUrl: null,
+      sessionToken: undefined,
+      issuedAt: authSession.expires_at ? (authSession.expires_at - authSession.expires_in) * 1000 : Date.now(),
+      expiresAt: authSession.expires_at ? authSession.expires_at * 1000 : Date.now() + authSession.expires_in * 1000,
+    };
+    const handle = String(authUser.user_metadata?.handle ?? (displayName.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20) || 'creator'));
+    try {
+      await saveTalentProfile({ id: authUser.id, handle, displayName });
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Akaunti imethibitishwa lakini profile haijahifadhiwa.');
+      return;
+    }
+    const actionToResume = pendingAction;
+    setSupabaseAuthOpen(false);
     setStore((prev) => {
-      const next = bootstrapSession(prev, defaultSession, forceOnboarding);
-      const acct = next.privateAccounts[defaultSession.uid];
-      const needs2FA =
-        !forceOnboarding && Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
-      if (needs2FA) {
-        setTwoFactorUnlocked(false);
-        return next;
-      }
-      setTwoFactorUnlocked(true);
-      const isDoneOnboarding = next.onboardingDoneByUid[defaultSession.uid] ?? false;
+      const next = bootstrapSession(prev, authProfile, supabaseAuthMode === 'signup');
+      const isDoneOnboarding = next.onboardingDoneByUid[authUser.id] ?? false;
       if (isDoneOnboarding && actionToResume) {
-        return executePendingAction(actionToResume, next, defaultSession.uid);
+        return executePendingAction(actionToResume, next, authUser.id);
       }
       return next;
     });
+    setToast('Umeingia kwa usalama kupitia Talent Unbound.');
   };
 
+  // Restore follow relationships for the authenticated account.
+  useEffect(() => {
+    if (!isTalentBackendReady() || !store.session?.uid) return;
+    let cancelled = false;
+    void getTalentFollowedIds(store.session.uid)
+      .then((ids) => {
+        if (!cancelled) setStore((prev) => ({ ...prev, followedUids: { ...prev.followedUids, [store.session!.uid]: ids } }));
+      })
+      .catch((error) => { if (!cancelled) setToast(error instanceof Error ? error.message : 'Follow list haikuweza kupakiwa.'); });
+    return () => { cancelled = true; };
+  }, [store.session?.uid]);
+
+  // Restore the signed-in creator's likes from Supabase so likes survive reloads/devices.
+  useEffect(() => {
+    const userId = store.session?.uid;
+    if (!isTalentBackendReady() || !userId) return;
+    let cancelled = false;
+    void getTalentLikedPostIds(userId)
+      .then((ids) => {
+        if (!cancelled) {
+          setStore((prev) => ({
+            ...prev,
+            likedPostIds: { ...prev.likedPostIds, [userId]: ids },
+          }));
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) setToast(error instanceof Error ? error.message : 'Likes hazikuweza kurejeshwa.');
+      });
+    return () => { cancelled = true; };
+  }, [store.session?.uid]);
+
+  // Load the public creator feed from the isolated Talent Unbound schema.
+  useEffect(() => {
+    if (!isTalentBackendReady()) return;
+    let cancelled = false;
+    void getTalentFeedForApp(40)
+      .then(async (remotePosts) => {
+        if (cancelled) return;
+        const remoteComments = await getTalentCommentsForPosts(remotePosts.map((post) => post.id));
+        if (cancelled) return;
+        setStore((prev) => {
+          const remoteIds = new Set(remotePosts.map((post) => post.id));
+          const retained = prev.posts.filter((post) => !remoteIds.has(post.id));
+          return { ...prev, posts: [...remotePosts, ...retained], comments: { ...prev.comments, ...remoteComments } };
+        });
+      })
+      .catch((error) => {
+        if (!cancelled) setToast(error instanceof Error ? error.message : 'Feed haikuweza kupakiwa kutoka server.');
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Restore the authoritative Supabase session after a reload. The local demo store
+  // is never treated as proof of authentication when the configured backend says
+  // there is no active Supabase session.
+  useEffect(() => {
+    if (!isTalentBackendReady()) return;
+    let cancelled = false;
+    void getTalentSession()
+      .then(async (remoteSession) => {
+        if (cancelled) return;
+        if (remoteSession) {
+          await handleSupabaseAuthenticated(remoteSession);
+          return;
+        }
+        setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setToast(error instanceof Error ? error.message : 'Session haikuweza kurejeshwa.');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleSignOut = () => {
+    void signOutTalent().catch((error) => setToast(error instanceof Error ? error.message : 'Imeshindikana kutoka.'));
     setStore((prev) => ({ ...prev, session: null }));
     setPendingAction(null);
     setAuthPromptOpen(false);
@@ -418,11 +512,7 @@ export function App() {
     ? store.adCampaigns.filter((c) => c.userId === uid)
     : [];
   const myRole = myProfile?.role ?? 'USER';
-  const isAdminUser = Boolean(
-    session &&
-      (session.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() ||
-        canAccessAdminConsole(myRole)),
-  );
+  const isAdminUser = Boolean(session && canAccessAdminConsole(myRole));
   const visibleReports = isAdminUser
     ? store.reports
     : uid
@@ -633,13 +723,22 @@ export function App() {
                 setStore((prev) =>
                   recordWatchHistoryData(likePostData(prev, uid, postId), uid, postId),
                 );
+                if (isTalentBackendReady() && /^[0-9a-f-]{36}$/i.test(postId)) {
+                  void toggleTalentPostLike(postId)
+                    .then(() => setToast('Like imehifadhiwa kwenye akaunti yako.'))
+                    .catch((error) => setToast(error instanceof Error ? error.message : 'Like haijahifadhiwa.'));
+                }
               }}
               onSharePost={handleSharePost}
               onAddComment={(postId, text) => {
                 if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId),
-                );
+                if (isTalentBackendReady() && /^[0-9a-f-]{36}$/i.test(postId)) {
+                  void addTalentComment(postId, uid, text)
+                    .then(() => setToast('Maoni yamehifadhiwa.'))
+                    .catch((error) => setToast(error instanceof Error ? error.message : 'Maoni hayajahifadhiwa.'));
+                  return;
+                }
+                setStore((prev) => recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId));
               }}
               onDeleteComment={(postId, commentId) => {
                 if (isGuest) return;
@@ -688,6 +787,15 @@ export function App() {
               }}
               onFollowCreator={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
+                const wasFollowing = (store.followedUids[uid] ?? []).includes(targetUid);
+                if (isTalentBackendReady() && /^[0-9a-f-]{36}$/i.test(targetUid)) {
+                  const action = wasFollowing ? unfollowTalentCreator(uid, targetUid) : followTalentCreator(uid, targetUid);
+                  void action.then(() => {
+                    setStore((prev) => followCreatorData(prev, uid, targetUid));
+                    setToast(wasFollowing ? 'Umeacha kumfuata.' : 'Unamfuata creator sasa.');
+                  }).catch((error) => setToast(error instanceof Error ? error.message : 'Follow haikuhifadhiwa.'));
+                  return;
+                }
                 setStore((prev) => followCreatorData(prev, uid, targetUid));
                 setToast('Follow updated!');
               }}
@@ -1356,7 +1464,28 @@ export function App() {
             onDeleteDraft={(draftId) =>
               setStore((prev) => deleteDraftData(prev, uid, draftId))
             }
-            onPublish={(post) => {
+            onPublish={async (post) => {
+              if (isTalentBackendReady()) {
+                try {
+                  const mediaPath = post.mediaFile ? await uploadTalentMedia(uid, post.mediaFile) : null;
+                  await publishTalentPost({
+                    authorId: uid,
+                    caption: post.caption,
+                    mediaType: post.mediaType === 'PHOTO' ? 'IMAGE' : post.mediaType,
+                    mediaPath,
+                    category: post.category,
+                    visibility: post.visibility,
+                    allowComments: post.allowComments,
+                  });
+                  const remotePosts = await getTalentFeedForApp(40);
+                  setStore((prev) => ({ ...prev, posts: [...remotePosts, ...prev.posts.filter((item) => !remotePosts.some((remote) => remote.id === item.id))] }));
+                  setActiveTab('home');
+                  setToast('Post imechapishwa kwenye Talent Unbound.');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Post haikuweza kuchapishwa.');
+                }
+                return;
+              }
               setStore((prev) => createPostData(prev, uid, post));
               setActiveTab('home');
               setToast('Published to Talent Unbound!');
@@ -1375,6 +1504,15 @@ export function App() {
 
       {/* PNG Logo Startup Splash Screen */}
       {showSplash && <StartupSplash onFinish={() => setShowSplash(false)} />}
+
+      {window.location.pathname === '/reset-password' && <PasswordRecoveryScreen />}
+
+      <SupabaseAuthModal
+        open={supabaseAuthOpen}
+        initialMode={supabaseAuthMode}
+        onClose={() => setSupabaseAuthOpen(false)}
+        onAuthenticated={handleSupabaseAuthenticated}
+      />
 
       {/* Guest Action Auth Prompt Modal */}
       <AuthPromptModal

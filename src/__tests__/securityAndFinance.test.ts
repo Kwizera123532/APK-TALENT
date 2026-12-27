@@ -11,6 +11,7 @@ import {
   toggleCommentLikeData,
   togglePinCommentData,
   updateProfileData,
+  type TalentStoreData,
 } from '../data/store';
 import {
   adminChangeRoleData,
@@ -40,7 +41,7 @@ import {
 import { rankForYouPosts } from '../utils/recommendationEngine';
 import { hashPin, validateCardLuhn, verifyPin } from '../utils/securityUtils';
 
-function makeTestStore() {
+function makeTestStore(): TalentStoreData {
   let state = createInitialSeed();
   // Bootstrap a regular creator
   state = bootstrapSession(
@@ -82,7 +83,25 @@ function makeTestStore() {
       p.userId === 'user_bob' ? { ...p, role: 'USER', suspended: true } : p,
     ),
   };
-  return state;
+  // Explicitly seed privileged roles and balances for isolated unit tests.
+  // Production bootstrap never grants admin privileges from an email address.
+  return {
+    ...state,
+    profiles: state.profiles.map((profile) =>
+      profile.userId === 'user_admin'
+        ? { ...profile, role: 'SUPER_ADMIN' as const }
+        : profile,
+    ),
+    privateAccounts: {
+      ...state.privateAccounts,
+      user_alice: {
+        ...state.privateAccounts.user_alice,
+        walletBalanceUsd: 50,
+        adCreditUsd: 10,
+        totalEarningsUsd: 248.5,
+      },
+    },
+  };
 }
 
 describe('Access Control & RBAC', () => {

@@ -31,6 +31,7 @@ interface CreateStudioSheetProps {
     category: string;
     mediaType: MediaType;
     mediaUrl: string | null;
+    mediaFile: File | null;
     monetizedAd: boolean;
     visibility: AudienceVisibility;
     allowComments: boolean;
@@ -55,6 +56,7 @@ export function CreateStudioSheet({
   const [category, setCategory] = useState('Music');
   const [mediaType, setMediaType] = useState<MediaType>('VIDEO');
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [visibility, setVisibility] = useState<AudienceVisibility>('public');
   const [monetized, setMonetized] = useState(true);
   const [allowComments, setAllowComments] = useState(true);
@@ -132,6 +134,7 @@ export function CreateStudioSheet({
         category,
         mediaType,
         mediaUrl,
+        mediaFile,
         monetizedAd: monetized,
         visibility,
         allowComments,
@@ -248,6 +251,7 @@ export function CreateStudioSheet({
             }
             setMediaType(file.type.startsWith('video') ? 'VIDEO' : 'PHOTO');
             setMediaUrl(URL.createObjectURL(file));
+            setMediaFile(file);
             setPublishError(null);
           }}
         />
