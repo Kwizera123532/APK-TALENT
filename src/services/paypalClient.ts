@@ -77,3 +77,36 @@ export async function startSubscriptionCheckout(planCode: string, token: string)
   }
   window.location.assign(approval.toString());
 }
+
+export interface CreatorWalletBalance {
+  availableCents: number;
+  pendingCents: number;
+  lifetimeEarnedCents: number;
+}
+
+export async function loadCreatorWallet(uid: string, token: string): Promise<CreatorWalletBalance> {
+  const { url, key } = config();
+  const response = await fetch(`${url}/rest/v1/tu_creator_balances?select=available_cents,pending_cents,lifetime_earned_cents&user_id=eq.${encodeURIComponent(uid)}&limit=1`, {
+    headers: { apikey: key, Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(`Could not load creator payout balance (HTTP ${response.status}).`);
+  const rows = await response.json() as Array<{ available_cents: number | string; pending_cents: number | string; lifetime_earned_cents: number | string }>;
+  return {
+    availableCents: Number(rows[0]?.available_cents ?? 0),
+    pendingCents: Number(rows[0]?.pending_cents ?? 0),
+    lifetimeEarnedCents: Number(rows[0]?.lifetime_earned_cents ?? 0),
+  };
+}
+
+export async function requestCreatorPayout(
+  grossAmountCents: number,
+  method: 'PAYPAL' | 'MOBILE_MONEY',
+  recipientReference: string,
+  token: string,
+) {
+  return edgeRequest<{ payoutRequestId: string; status: string; platformFeeRate: number }>(
+    'paypal-request-payout',
+    token,
+    { grossAmountCents, method, recipientReference },
+  );
+}
