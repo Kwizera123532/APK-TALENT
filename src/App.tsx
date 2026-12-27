@@ -1158,7 +1158,7 @@ export function App() {
                 const token = store.session?.sessionToken;
                 if (!token) {
                   setToast('Please sign in before requesting a payout.');
-                  return;
+                  return false;
                 }
                 try {
                   await requestCreatorPayout(
@@ -1170,8 +1170,10 @@ export function App() {
                   const wallet = await loadCreatorWallet(uid, token);
                   setCreatorWallet(wallet);
                   setToast(`Payout request submitted. Owner approval required; 15% platform fee applied.`);
+                  return true;
                 } catch (cause) {
                   setToast(cause instanceof Error ? cause.message : 'Payout request failed.');
+                  return false;
                 }
               }}
               onActivateMonetization={() => {
