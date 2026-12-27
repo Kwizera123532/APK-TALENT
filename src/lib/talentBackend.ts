@@ -168,14 +168,28 @@ export async function addTalentComment(postId: string, authorId: string, body: s
   if (error) throw error;
 }
 
+const TALENT_MEDIA_TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
+const MAX_TALENT_MEDIA_BYTES = 100 * 1024 * 1024;
+
 export async function uploadTalentMedia(
   ownerId: string,
   file: File,
 ): Promise<string> {
-  if (!file.type.startsWith('video/') && !file.type.startsWith('image/')) {
-    throw new Error('Aina ya faili hairuhusiwi.');
+  const extension = TALENT_MEDIA_TYPES[file.type];
+  if (!extension) {
+    throw new Error('Aina ya faili hairuhusiwi. Tumia JPG, PNG, WebP, GIF, MP4, WebM au MOV.');
   }
-  const extension = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'bin';
+  if (file.size <= 0 || file.size > MAX_TALENT_MEDIA_BYTES) {
+    throw new Error('Faili lazima liwe na ukubwa kati ya byte 1 na MB 100.');
+  }
   const path = `${ownerId}/${crypto.randomUUID()}.${extension}`;
   const { error } = await client().storage.from('tu-media').upload(path, file, {
     upsert: false,
