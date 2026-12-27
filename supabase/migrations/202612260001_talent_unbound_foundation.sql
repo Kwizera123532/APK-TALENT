@@ -131,6 +131,17 @@ create policy "tu_media_owner_read" on storage.objects
   for select to authenticated using (
     bucket_id = 'tu-media' and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+-- Public post media can be viewed by guests and signed-in viewers; private/follower
+-- media remains owner-only until a dedicated follower authorization endpoint exists.
+drop policy if exists "tu_media_public_post_read" on storage.objects;
+create policy "tu_media_public_post_read" on storage.objects
+  for select to anon, authenticated using (
+    bucket_id = 'tu-media' and exists (
+      select 1 from public.tu_posts p
+      where p.media_path = storage.objects.name and p.visibility = 'public'
+    )
+  );
 drop policy if exists "tu_media_owner_insert" on storage.objects;
 create policy "tu_media_owner_insert" on storage.objects
   for insert to authenticated with check (
