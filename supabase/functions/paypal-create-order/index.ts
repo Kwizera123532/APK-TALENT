@@ -24,6 +24,7 @@ Deno.serve(async (req) => {
 
     const appUrl = Deno.env.get("APP_URL");
     if (!appUrl) throw new Error("APP_URL must be configured for PayPal return URLs");
+    const appBaseUrl = appUrl.endsWith("/") ? appUrl.slice(0, -1) : appUrl;
     const order = await paypalRequest("/v2/checkout/orders", {
       method: "POST",
       headers: { "PayPal-Request-Id": purchase.id },
@@ -40,8 +41,8 @@ Deno.serve(async (req) => {
           brand_name: "Talent Unbound",
           user_action: "PAY_NOW",
           shipping_preference: "NO_SHIPPING",
-          return_url: `${appUrl.replace(/\\/$/, "")}?paypal=success`,
-          cancel_url: `${appUrl.replace(/\\/$/, "")}?paypal=cancel`,
+          return_url: `${appBaseUrl}?paypal=success`,
+          cancel_url: `${appBaseUrl}?paypal=cancel`,
         } } },
       }),
     });
