@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SupabaseAuthModal } from './components/SupabaseAuthModal';
 import { refreshSupabaseSession, signOutSupabase, type SupabaseAuthSession } from './services/supabaseAuth';
 import { buildUserCloudState, loadUserCloudState, mergeUserCloudState, saveUserCloudState } from './services/userStateSync';
-import { captureCoinCheckout, loadCoinBalance, loadCoinCatalog, startCoinCheckout, type CoinPack } from './services/paypalClient';
+import { captureCoinCheckout, loadCoinBalance, loadCoinCatalog, loadSubscriptionCatalog, startCoinCheckout, startSubscriptionCheckout, type CoinPack, type SubscriptionPlan } from './services/paypalClient';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -129,6 +129,7 @@ export function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [coinBalance, setCoinBalance] = useState(0);
   const [coinPacks, setCoinPacks] = useState<CoinPack[]>([]);
+  const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>([]);
   const [coinLoading, setCoinLoading] = useState(false);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
   const cloudReadyUidRef = useRef<string | null>(null);
@@ -239,17 +240,20 @@ export function App() {
     if (!current?.sessionToken) {
       setCoinBalance(0);
       setCoinPacks([]);
+      setSubscriptionPlans([]);
       return;
     }
     let active = true;
     const refreshWallet = async () => {
-      const [balance, packs] = await Promise.all([
+      const [balance, packs, plans] = await Promise.all([
         loadCoinBalance(current.uid, current.sessionToken!),
         loadCoinCatalog(current.sessionToken!),
+        loadSubscriptionCatalog(current.sessionToken!),
       ]);
       if (!active) return;
       setCoinBalance(balance);
       setCoinPacks(packs);
+      setSubscriptionPlans(plans);
     };
     void refreshWallet().catch((cause) => {
       if (active) setToast(cause instanceof Error ? cause.message : 'Could not load coin wallet.');
@@ -258,9 +262,10 @@ export function App() {
     const params = new URLSearchParams(window.location.search);
     const paypalResult = params.get('paypal');
     const orderId = params.get('token');
-    if (paypalResult === 'cancel') {
+    const subscriptionResult = params.get('subscription');
+    if (paypalResult === 'cancel' || subscriptionResult === 'cancel') {
       window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
-      setToast('PayPal checkout was cancelled. No coins were added.');
+      setToast('PayPal checkout was cancelled. No purchase or subscription was activated.');
     } else if (paypalResult === 'success' && orderId) {
       setCoinLoading(true);
       void captureCoinCheckout(orderId, current.sessionToken!)
@@ -278,6 +283,9 @@ export function App() {
           window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
           if (active) setCoinLoading(false);
         });
+    } else if (subscriptionResult === 'success') {
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+      setToast('PayPal subscription approval returned. Activation is pending verified PayPal confirmation.');
     }
     return () => { active = false; };
   }, [store.session?.uid, store.session?.sessionToken]);
@@ -293,6 +301,21 @@ export function App() {
       await startCoinCheckout(sku, token);
     } catch (cause) {
       setToast(cause instanceof Error ? cause.message : 'Could not start PayPal checkout.');
+      setCoinLoading(false);
+    }
+  };
+
+  const handleSubscribe = async (planCode: string) => {
+    const token = store.session?.sessionToken;
+    if (!token) {
+      setToast('Please sign in before subscribing.');
+      return;
+    }
+    setCoinLoading(true);
+    try {
+      await startSubscriptionCheckout(planCode, token);
+    } catch (cause) {
+      setToast(cause instanceof Error ? cause.message : 'Could not start subscription checkout.');
       setCoinLoading(false);
     }
   };
@@ -1082,6 +1105,8 @@ export function App() {
               coinPacks={coinPacks}
               coinLoading={coinLoading}
               onBuyCoins={handleBuyCoins}
+              subscriptionPlans={subscriptionPlans}
+              onSubscribe={handleSubscribe}
               reports={visibleReports}
               auditLogs={store.auditLogs}
               initialTab={studioInitialTab}
