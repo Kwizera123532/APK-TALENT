@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SupabaseAuthModal } from './components/SupabaseAuthModal';
 import { refreshSupabaseSession, signOutSupabase, type SupabaseAuthSession } from './services/supabaseAuth';
 import { buildUserCloudState, loadUserCloudState, mergeUserCloudState, saveUserCloudState } from './services/userStateSync';
-import { captureCoinCheckout, loadCoinBalance, loadCoinCatalog, loadSubscriptionCatalog, startCoinCheckout, startSubscriptionCheckout, type CoinPack, type SubscriptionPlan } from './services/paypalClient';
+import { captureCoinCheckout, loadCoinBalance, loadCoinCatalog, loadCreatorWallet, loadSubscriptionCatalog, requestCreatorPayout, startCoinCheckout, startSubscriptionCheckout, type CoinPack, type CreatorWalletBalance, type SubscriptionPlan } from './services/paypalClient';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -128,6 +128,7 @@ export function App() {
   const [authIntent, setAuthIntent] = useState<'signup' | 'login'>('signup');
   const [showSplash, setShowSplash] = useState(true);
   const [coinBalance, setCoinBalance] = useState(0);
+  const [creatorWallet, setCreatorWallet] = useState<CreatorWalletBalance>({ availableCents: 0, pendingCents: 0, lifetimeEarnedCents: 0 });
   const [coinPacks, setCoinPacks] = useState<CoinPack[]>([]);
   const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>([]);
   const [coinLoading, setCoinLoading] = useState(false);
@@ -239,21 +240,24 @@ export function App() {
     const current = store.session;
     if (!current?.sessionToken) {
       setCoinBalance(0);
+      setCreatorWallet({ availableCents: 0, pendingCents: 0, lifetimeEarnedCents: 0 });
       setCoinPacks([]);
       setSubscriptionPlans([]);
       return;
     }
     let active = true;
     const refreshWallet = async () => {
-      const [balance, packs, plans] = await Promise.all([
+      const [balance, packs, plans, creator] = await Promise.all([
         loadCoinBalance(current.uid, current.sessionToken!),
         loadCoinCatalog(current.sessionToken!),
         loadSubscriptionCatalog(current.sessionToken!),
+        loadCreatorWallet(current.uid, current.sessionToken!),
       ]);
       if (!active) return;
       setCoinBalance(balance);
       setCoinPacks(packs);
       setSubscriptionPlans(plans);
+      setCreatorWallet(creator);
     };
     void refreshWallet().catch((cause) => {
       if (active) setToast(cause instanceof Error ? cause.message : 'Could not load coin wallet.');
@@ -1102,6 +1106,7 @@ export function App() {
               campaigns={myCampaigns}
               transactions={transactions}
               coinBalance={coinBalance}
+              creatorWallet={creatorWallet}
               coinPacks={coinPacks}
               coinLoading={coinLoading}
               onBuyCoins={handleBuyCoins}
@@ -1165,22 +1170,25 @@ export function App() {
               onToggleCampaign={(campaignId) =>
                 setStore((prev) => toggleCampaignData(prev, uid, campaignId))
               }
-              onRequestPayout={(amount, method) => {
-                const idemKey = `pay_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error, netUsd } = requestPayoutData(
-                    prev,
-                    uid,
-                    amount,
+              onRequestPayout={async (amount, method, recipient) => {
+                const token = store.session?.sessionToken;
+                if (!token) {
+                  setToast('Please sign in before requesting a payout.');
+                  return;
+                }
+                try {
+                  const result = await requestCreatorPayout(
+                    Math.round(amount * 100),
                     method,
-                    idemKey,
+                    recipient,
+                    token,
                   );
-                  setToast(
-                    error ??
-                      `Payout requested! Net $${(netUsd ?? amount).toFixed(2)} after 15% fee.`,
-                  );
-                  return next;
-                });
+                  const wallet = await loadCreatorWallet(uid, token);
+                  setCreatorWallet(wallet);
+                  setToast(`Payout request submitted. Owner approval required; 15% platform fee applied.`);
+                } catch (cause) {
+                  setToast(cause instanceof Error ? cause.message : 'Payout request failed.');
+                }
               }}
               onActivateMonetization={() => {
                 setStore((prev) => activateMonetizationData(prev, uid));
