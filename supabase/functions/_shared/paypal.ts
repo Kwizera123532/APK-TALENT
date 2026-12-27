@@ -1,7 +1,11 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+// Fail closed: production must configure the exact web origin. Native clients
+// can call the endpoint without browser CORS enforcement.
+const allowedOrigin = Deno.env.get("APP_ALLOWED_ORIGIN");
 export const corsHeaders = {
-  "Access-Control-Allow-Origin": Deno.env.get("APP_ALLOWED_ORIGIN") ?? "*",
+  "Access-Control-Allow-Origin": allowedOrigin ?? "null",
+  "Vary": "Origin",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
