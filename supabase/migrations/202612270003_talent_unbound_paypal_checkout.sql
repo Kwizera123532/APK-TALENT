@@ -29,6 +29,18 @@ create table if not exists public.tu_payment_orders (
 create index if not exists tu_payment_orders_user_created_idx
   on public.tu_payment_orders(user_id, created_at desc);
 
+create table if not exists public.tu_paypal_webhook_events (
+  event_id text primary key,
+  event_type text not null,
+  processed boolean not null default false,
+  error_code text,
+  received_at timestamptz not null default now(),
+  processed_at timestamptz
+);
+
+alter table public.tu_paypal_webhook_events enable row level security;
+revoke all on public.tu_paypal_webhook_events from anon, authenticated;
+
 create table if not exists public.tu_coin_accounts (
   user_id uuid primary key references auth.users(id) on delete restrict,
   balance bigint not null default 0 check (balance >= 0),
