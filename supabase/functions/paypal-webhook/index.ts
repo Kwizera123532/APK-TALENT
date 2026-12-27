@@ -48,19 +48,15 @@ Deno.serve(async (req: Request) => {
     }
 
     const db = adminClient();
-    const { data: seen } = await db.from("tu_paypal_webhook_events")
-      .select("event_id")
-      .eq("event_id", event.id)
-      .maybeSingle();
-    if (seen) return json(200, { received: true, duplicate: true });
-
     const { error: eventInsertError } = await db.from("tu_paypal_webhook_events")
       .insert({ event_id: event.id, event_type: event.event_type, processed: false });
     if (eventInsertError) {
-      const { data: duplicate } = await db.from("tu_paypal_webhook_events")
-        .select("event_id").eq("event_id", event.id).maybeSingle();
-      if (duplicate) return json(200, { received: true, duplicate: true });
-      throw new Error("could_not_record_webhook_event");
+      const { data: prior, error: priorError } = await db.from("tu_paypal_webhook_events")
+        .select("processed").eq("event_id", event.id).maybeSingle();
+      if (priorError || !prior) throw new Error("could_not_record_webhook_event");
+      if (prior.processed) return json(200, { received: true, duplicate: true });
+      // A prior attempt may have failed before completing. Retry processing;
+      // all money-credit RPCs are independently idempotent.
     }
 
     if (event.event_type === "PAYMENT.CAPTURE.COMPLETED") {
