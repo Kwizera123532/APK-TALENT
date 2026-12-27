@@ -28,7 +28,7 @@ Before live transactions, contact PayPal and disclose the complete business mode
 
 Ask PayPal to confirm whether this is permitted on the Kenya Business account, whether marketplace/third-party creator funds require PayPal Complete Payments or another partner agreement, and whether virtual coins/gifts require pre-approval. Do not describe coin purchases as ordinary merchandise if they are actually stored value or a mechanism to transfer value to creators.
 
-**Live coin sales and live subscriptions remain disabled by default.** Do not set PAYPAL_LIVE_APPROVED=true, PAYPAL_COIN_SALES_APPROVED=true, or PAYPAL_SUBSCRIPTIONS_APPROVED=true until PayPal has approved the exact model and account/legal-entity combination in writing. If PayPal does not approve the coin/creator-funds flow, use another provider for that product rather than bypassing PayPal policy.
+**Live coin sales and live subscriptions remain disabled by default.** Do not set PAYPAL_LIVE_APPROVED=true, PAYPAL_MARKETPLACE_APPROVED=true, PAYPAL_COIN_SALES_APPROVED=true, or PAYPAL_SUBSCRIPTIONS_APPROVED=true until PayPal has approved the exact model and account/legal-entity combination in writing. If PayPal does not approve the coin/creator-funds flow, use another provider for that product rather than bypassing PayPal policy.
 
 ## Step 1 — create the dedicated Talent Unbound Supabase project
 
@@ -70,6 +70,7 @@ For Sandbox, the live-approval flags may remain false. Sandbox does not collect 
 
 For production, replace Sandbox credentials and webhook ID with Live values, set PAYPAL_MODE=live, and keep all three approval flags false until written PayPal approval and launch checks are complete:
 - PAYPAL_LIVE_APPROVED
+- PAYPAL_MARKETPLACE_APPROVED
 - PAYPAL_COIN_SALES_APPROVED
 - PAYPAL_SUBSCRIPTIONS_APPROVED
 
