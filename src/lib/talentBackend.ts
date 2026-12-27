@@ -104,14 +104,49 @@ export async function saveTalentProfile(input: {
   avatarUrl?: string | null;
   visibility?: 'public' | 'private';
 }): Promise<void> {
-  const { error } = await client().from('tu_profiles').upsert({
-    id: input.id,
+  const supabaseClient = client();
+  const profileValues: {
+    handle: string;
+    display_name: string;
+    updated_at: string;
+    bio?: string;
+    avatar_url?: string | null;
+    visibility?: 'public' | 'private';
+  } = {
     handle: input.handle.trim().replace(/^@/, '').toLowerCase(),
     display_name: input.displayName.trim(),
-    bio: input.bio ?? '',
-    avatar_url: input.avatarUrl ?? null,
-    visibility: input.visibility ?? 'public',
     updated_at: new Date().toISOString(),
+  };
+
+  // Only update optional profile fields when the caller explicitly supplied them.
+  // Session restoration calls this function with identity fields only and must
+  // never erase a creator's existing bio, avatar, or privacy preference.
+  if (input.bio !== undefined) profileValues.bio = input.bio;
+  if (input.avatarUrl !== undefined) profileValues.avatar_url = input.avatarUrl;
+  if (input.visibility !== undefined) profileValues.visibility = input.visibility;
+
+  const { data: existing, error: lookupError } = await supabaseClient
+    .from('tu_profiles')
+    .select('id')
+    .eq('id', input.id)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+
+  if (existing) {
+    const { error } = await supabaseClient
+      .from('tu_profiles')
+      .update(profileValues)
+      .eq('id', input.id);
+    if (error) throw error;
+    return;
+  }
+
+  const { error } = await supabaseClient.from('tu_profiles').insert({
+    id: input.id,
+    ...profileValues,
+    bio: profileValues.bio ?? '',
+    avatar_url: profileValues.avatar_url ?? null,
+    visibility: profileValues.visibility ?? 'public',
   });
   if (error) throw error;
 }
