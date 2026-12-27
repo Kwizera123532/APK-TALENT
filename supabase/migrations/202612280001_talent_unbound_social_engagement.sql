@@ -84,6 +84,22 @@ drop policy if exists tu_stories_owner_delete on public.tu_stories;
 create policy tu_stories_owner_delete on public.tu_stories
   for delete to authenticated using (author_id = auth.uid());
 
+-- Public media for active stories from public profiles can be viewed by guests.
+-- The bucket remains private; this narrowly scoped policy exposes only media
+-- paths currently referenced by an unexpired story from a public profile.
+drop policy if exists tu_media_active_public_story_read on storage.objects;
+create policy tu_media_active_public_story_read on storage.objects
+  for select to anon, authenticated using (
+    bucket_id = 'tu-media' and exists (
+      select 1
+      from public.tu_stories s
+      join public.tu_profiles pr on pr.id = s.author_id
+      where s.media_path = storage.objects.name
+        and s.expires_at > now()
+        and pr.visibility = 'public'
+    )
+  );
+
 create table if not exists public.tu_notifications (
   id uuid primary key default gen_random_uuid(),
   recipient_id uuid not null references auth.users(id) on delete cascade,
