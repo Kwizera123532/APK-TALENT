@@ -90,8 +90,10 @@ Deno.serve(async (req: Request) => {
         status: "approval_pending",
       });
     } catch (error) {
+      // Keep the reservation for reconciliation. A timeout may happen after
+      // PayPal has created the subscription but before the response reached us.
       await db.from("tu_subscription_entitlements")
-        .delete()
+        .update({ status: "suspended", updated_at: new Date().toISOString() })
         .eq("provider_subscription_id", placeholderId);
       throw error;
     }
