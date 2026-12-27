@@ -94,7 +94,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
-import { addTalentComment, followTalentCreator, getTalentFeedForApp, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, unfollowTalentCreator, uploadTalentMedia } from './lib/talentBackend';
+import { addTalentComment, followTalentCreator, getTalentFeedForApp, getTalentFollowedIds, getTalentSession, isTalentBackendReady, publishTalentPost, saveTalentProfile, signOutTalent, unfollowTalentCreator, uploadTalentMedia } from './lib/talentBackend';
 import {
   detectCardBrand,
   hashPin,
@@ -388,6 +388,18 @@ export function App() {
     });
     setToast('Umeingia kwa usalama kupitia Talent Unbound.');
   };
+
+  // Restore follow relationships for the authenticated account.
+  useEffect(() => {
+    if (!isTalentBackendReady() || !store.session?.uid) return;
+    let cancelled = false;
+    void getTalentFollowedIds(store.session.uid)
+      .then((ids) => {
+        if (!cancelled) setStore((prev) => ({ ...prev, followedUids: { ...prev.followedUids, [store.session!.uid]: ids } }));
+      })
+      .catch((error) => { if (!cancelled) setToast(error instanceof Error ? error.message : 'Follow list haikuweza kupakiwa.'); });
+    return () => { cancelled = true; };
+  }, [store.session?.uid]);
 
   // Load the public creator feed from the isolated Talent Unbound schema.
   useEffect(() => {
