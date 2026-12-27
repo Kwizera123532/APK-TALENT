@@ -207,7 +207,7 @@ export function App() {
     if (!current?.expiresAt || !current.refreshToken) return;
     let active = true;
     const check = async () => {
-      if (current.expiresAt > Date.now() + 120_000) return;
+      if (!current.expiresAt || current.expiresAt > Date.now() + 120_000) return;
       try {
         const refreshed = await refreshSupabaseSession(current.refreshToken!);
         if (!active) return;
