@@ -157,7 +157,7 @@ export function App() {
           email: (user.email ?? '').toLowerCase(),
           displayName,
           photoUrl: null,
-          sessionToken: data.session.access_token,
+          sessionToken: '',
           issuedAt: now,
           expiresAt: (data.session.expires_at ?? Math.floor(now / 1000) + 3600) * 1000,
         }, false));
@@ -166,7 +166,7 @@ export function App() {
         if (active) setToast('Could not restore your secure sign-in session.');
       });
 
-    const { data: authListener } = client.auth.onAuthStateChange((event) => {
+    const { data: authListener } = client.auth.onAuthStateChange((event, providerSession) => {
       if (!active) return;
       if (event === 'PASSWORD_RECOVERY') {
         setAuthInitialMode('new-password');
