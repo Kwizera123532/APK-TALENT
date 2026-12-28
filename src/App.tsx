@@ -85,7 +85,6 @@ import type {
 import {
   ADMIN_EMAIL,
   GIFT_CATALOG,
-  OFFICIAL_APP_ICON,
   type AppLanguage,
   type DeletionRequestRecord,
   type SocialPost,
@@ -134,7 +133,8 @@ export function App() {
   }, [store]);
 
   useEffect(() => {
-    if (!supabaseConfigured || !supabase) return;
+    const client = supabase;
+    if (!supabaseConfigured || !client) return;
     let active = true;
 
     getCurrentSupabaseSession()
@@ -142,7 +142,7 @@ export function App() {
         if (!active || error || !data.session) return;
         const user = data.session.user;
         const displayName = String(user.user_metadata?.display_name ?? user.email?.split('@')[0] ?? 'Creator');
-        const { error: profileError } = await supabase.from('tu_profiles').upsert(
+        const { error: profileError } = await client.from('tu_profiles').upsert(
           { user_id: user.id, display_name: displayName },
           { onConflict: 'user_id' },
         );
@@ -166,7 +166,7 @@ export function App() {
         if (active) setToast('Could not restore your secure sign-in session.');
       });
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+    const { data: authListener } = client.auth.onAuthStateChange((event) => {
       if (!active) return;
       if (event === 'PASSWORD_RECOVERY') {
         setAuthInitialMode('new-password');
