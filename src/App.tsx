@@ -1115,31 +1115,80 @@ export function App() {
               onMarkAllNotificationsRead={() =>
                 setStore((prev) => markAllNotificationsReadData(prev, uid))
               }
-              onAddStory={(text) =>
-                setStore((prev) => addStoryData(prev, uid, text))
-              }
+              onAddStory={async (text) => {
+                try {
+                  await createTalentStory({ body: text, mediaType: 'TEXT' });
+                  setStore((prev) => addStoryData(prev, uid, text));
+                  setToast('Story published.');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not publish story.');
+                }
+              }}
               onSelectConversation={(convId) => {
                 setActiveConvId(convId);
                 if (convId) {
                   setStore((prev) => markConversationReadData(prev, convId));
                 }
               }}
-              onStartChatWith={(creator) => {
-                setStore((prev) => {
-                  const { next, convId } = getOrCreateConversationData(
-                    prev,
-                    uid,
-                    creator,
-                  );
-                  setActiveConvId(convId);
-                  return next;
-                });
+              onStartChatWith={async (creator) => {
+                const existing = store.conversations.find((conversation) =>
+                  conversation.memberUids.length === 2
+                  && conversation.memberUids.includes(uid)
+                  && conversation.memberUids.includes(creator.userId),
+                );
+                if (existing) {
+                  setActiveConvId(existing.id);
+                  return;
+                }
+                try {
+                  const cloudConversationId = await createTalentConversation([creator.userId]);
+                  setStore((prev) => {
+                    const { next, convId: localId } = getOrCreateConversationData(prev, uid, creator);
+                    const localConversation = next.conversations.find((conversation) => conversation.id === localId);
+                    if (!localConversation) return next;
+                    return {
+                      ...next,
+                      conversations: [
+                        { ...localConversation, id: cloudConversationId },
+                        ...next.conversations.filter((conversation) => conversation.id !== localId),
+                      ],
+                    };
+                  });
+                  setActiveConvId(cloudConversationId);
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not start conversation.');
+                }
               }}
-              onSendMessage={(conv, text) =>
-                setStore((prev) =>
-                  sendDirectMessageData(prev, uid, conv, text),
-                )
-              }
+              onSendMessage={async (conv, text) => {
+                try {
+                  const saved = await sendTalentMessage(conv.id, text);
+                  setStore((prev) => {
+                    const existing = prev.chatMessages[conv.id] ?? [];
+                    if (existing.some((message) => message.id === saved.id)) return prev;
+                    const mapped: ChatMessage = {
+                      id: saved.id,
+                      conversationId: saved.conversation_id,
+                      memberUids: conv.memberUids,
+                      senderId: saved.sender_id,
+                      senderName: prev.profiles.find((profile) => profile.userId === saved.sender_id)?.displayName ?? 'Creator',
+                      text: saved.body,
+                      sharedPostId: null,
+                      sharedPostTitle: null,
+                      encrypted: false,
+                      createdAt: Date.parse(saved.created_at) || Date.now(),
+                    };
+                    return {
+                      ...prev,
+                      chatMessages: { ...prev.chatMessages, [conv.id]: [...existing, mapped] },
+                      conversations: prev.conversations.map((item) => item.id === conv.id
+                        ? { ...item, lastMessage: mapped.text.slice(0, 490), lastSenderId: mapped.senderId, updatedAt: mapped.createdAt }
+                        : item),
+                    };
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not send message.');
+                }
+              }}
               onBlockUser={(targetUid) => {
                 setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
                 setToast('User blocked');
