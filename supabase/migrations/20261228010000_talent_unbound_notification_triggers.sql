@@ -2,6 +2,10 @@
 -- Apply ONLY to the dedicated APK-TALENT Supabase project.
 begin;
 
+-- Clients may acknowledge their own notifications but cannot rewrite notification content.
+revoke update on public.tu_notifications from authenticated;
+grant update (read_at) on public.tu_notifications to authenticated;
+
 create or replace function public.tu_notify_post_like()
 returns trigger
 language plpgsql
