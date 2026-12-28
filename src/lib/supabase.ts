@@ -37,19 +37,31 @@ export function requireSupabase(): SupabaseClient {
   return supabase;
 }
 
-export async function signUpWithEmail(input: {
-  email: string;
-  password: string;
-  displayName: string;
-}) {
-  const client = requireSupabase();
-  return client.auth.signUp({
-    email: input.email.trim().toLowerCase(),
-    password: input.password,
-    options: {
-      data: { display_name: input.displayName.trim() },
-    },
+export async function requestSignupEmailOtp(input: { email: string; displayName: string }) {
+  const { data, error } = await requireSupabase().functions.invoke('tu-email-signup', {
+    body: { action: 'request', email: input.email.trim().toLowerCase(), display_name: input.displayName.trim() },
   });
+  if (error) throw new Error(error.message || 'Could not request email code.');
+  if (!data?.ok) throw new Error(data?.error || 'Could not send verification code.');
+  return data;
+}
+
+export async function resendSignupEmailOtp(email: string) {
+  const { data, error } = await requireSupabase().functions.invoke('tu-email-signup', {
+    body: { action: 'resend', email: email.trim().toLowerCase() },
+  });
+  if (error) throw new Error(error.message || 'Could not resend email code.');
+  if (!data?.ok) throw new Error(data?.error || 'Could not resend verification code.');
+  return data;
+}
+
+export async function verifySignupEmailOtp(input: { email: string; token: string; password: string }) {
+  const { data, error } = await requireSupabase().functions.invoke('tu-email-signup', {
+    body: { action: 'verify', email: input.email.trim().toLowerCase(), token: input.token.replace(/\\D/g, ''), password: input.password },
+  });
+  if (error) throw new Error(error.message || 'Could not verify email code.');
+  if (!data?.ok) throw new Error(data?.error || 'Could not verify email code.');
+  return data;
 }
 
 /** Verify the six-digit email OTP sent during sign-up. Supabase's email
