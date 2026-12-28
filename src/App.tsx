@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, createTalentPost, deleteTalentComment, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, signOutFromSupabase, supabase, supabaseConfigured, toggleTalentFollow, toggleTalentPostLike, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, createTalentPost, deleteTalentComment, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, signOutFromSupabase, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -834,9 +834,20 @@ export function App() {
                   setToast(error instanceof Error ? error.message : 'Could not delete comment.');
                 }
               }}
-              onToggleCommentLike={(commentId) => {
+              onToggleCommentLike={async (commentId) => {
                 if (!requireAuthOrPrompt({ type: 'TOGGLE_COMMENT_LIKE', commentId })) return;
-                setStore((prev) => toggleCommentLikeData(prev, uid, commentId));
+                try {
+                  const liked = await toggleTalentCommentLike(commentId);
+                  setStore((prev) => {
+                    const current = prev.likedCommentIds[uid] ?? [];
+                    const nextIds = liked
+                      ? (current.includes(commentId) ? current : [...current, commentId])
+                      : current.filter((id) => id !== commentId);
+                    return { ...prev, likedCommentIds: { ...prev.likedCommentIds, [uid]: nextIds } };
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update comment reaction.');
+                }
               }}
               onTogglePinComment={(postId, commentId) => {
                 if (isGuest) return;
