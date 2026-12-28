@@ -561,6 +561,29 @@ export async function deleteTalentPost(postId: string): Promise<void> {
   if (!data) throw new Error('Post not found or you do not have permission to delete it.');
 }
 
+export async function blockTalentUser(targetUserId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to block users.');
+  if (targetUserId === userData.user.id) throw new Error('You cannot block your own account.');
+  const { error } = await client.from('tu_user_blocks').upsert(
+    { blocker_id: userData.user.id, blocked_id: targetUserId },
+    { onConflict: 'blocker_id,blocked_id', ignoreDuplicates: true },
+  );
+  if (error) throw new Error(`Could not block user: ${error.message}`);
+}
+
+export async function unblockTalentUser(targetUserId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to unblock users.');
+  const { error } = await client.from('tu_user_blocks')
+    .delete()
+    .eq('blocker_id', userData.user.id)
+    .eq('blocked_id', targetUserId);
+  if (error) throw new Error(`Could not unblock user: ${error.message}`);
+}
+
 export async function toggleTalentPinnedComment(postId: string, commentId: string): Promise<string | null> {
   const client = requireSupabase();
   const { data: userData, error: userError } = await client.auth.getUser();
@@ -726,6 +749,7 @@ export async function fetchTalentSocialState(): Promise<{
   followedUids: string[];
   savedPostIds: string[];
   likedCommentIds: string[];
+  blockedUids: string[];
   comments: Record<string, PostComment[]>;
 }> {
   const client = requireSupabase();
@@ -733,14 +757,15 @@ export async function fetchTalentSocialState(): Promise<{
   if (userError || !userData.user) throw new Error('Sign in to load social activity.');
   const userId = userData.user.id;
 
-  const [likes, follows, saved, commentLikes, comments] = await Promise.all([
+  const [likes, follows, saved, commentLikes, comments, blocks] = await Promise.all([
     client.from('tu_likes').select('post_id').eq('user_id', userId),
     client.from('tu_follows').select('followed_id').eq('follower_id', userId),
     client.from('tu_saved_posts').select('post_id').eq('user_id', userId),
     client.from('tu_comment_likes').select('comment_id').eq('user_id', userId),
     client.from('tu_comments').select('id, post_id, author_id, body, created_at').order('created_at', { ascending: true }).limit(2000),
+    client.from('tu_user_blocks').select('blocked_id').eq('blocker_id', userId),
   ]);
-  for (const result of [likes, follows, saved, commentLikes, comments]) {
+  for (const result of [likes, follows, saved, commentLikes, comments, blocks]) {
     if (result.error) throw new Error(`Could not load social activity: ${result.error.message}`);
   }
 
@@ -776,6 +801,7 @@ export async function fetchTalentSocialState(): Promise<{
     followedUids: (follows.data ?? []).map((row) => row.followed_id),
     savedPostIds: (saved.data ?? []).map((row) => row.post_id),
     likedCommentIds: (commentLikes.data ?? []).map((row) => row.comment_id),
+    blockedUids: (blocks.data ?? []).map((row) => row.blocked_id),
     comments: groupedComments,
   };
 }
