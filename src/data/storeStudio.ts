@@ -36,6 +36,8 @@ export function depositWithCardData(
     paymentReference?: string;
   },
 ): { next: TalentStoreData; error?: string } {
+  return { next: state, error: 'Financial actions are disabled until trusted server-side ledger and payment verification are enabled.' };
+
   const profile = state.profiles.find((p) => p.userId === uid);
   if (profile?.suspended) return { next: state, error: 'Suspended accounts cannot deposit funds' };
   const acct = state.privateAccounts[uid];
@@ -252,6 +254,8 @@ export function requestPayoutData(
   method: string,
   idempotencyKey?: string,
 ): { next: TalentStoreData; error?: string; feeUsd?: number; netUsd?: number } {
+  return { next: state, error: 'Financial actions are disabled until trusted server-side ledger and payment verification are enabled.' };
+
   const profile = state.profiles.find((p) => p.userId === uid);
   if (profile?.suspended) {
     return { next: state, error: 'Suspended accounts cannot request payouts' };
@@ -336,6 +340,8 @@ export function reversePayoutData(
   txId: string,
   reason: string,
 ): { next: TalentStoreData; error?: string } {
+  return { next: state, error: 'Financial actions are disabled until trusted server-side ledger and payment verification are enabled.' };
+
   const actorRole: UserRole =
     state.profiles.find((p) => p.userId === actorUid)?.role ?? 'USER';
   const actorProfile = state.profiles.find((p) => p.userId === actorUid);
@@ -412,6 +418,8 @@ export function adminAdjustBalanceData(
   reason: string,
   idempotencyKey?: string,
 ): { next: TalentStoreData; error?: string } {
+  return { next: state, error: 'Financial actions are disabled until trusted server-side ledger and payment verification are enabled.' };
+
   const actorProfile = state.profiles.find((p) => p.userId === actorUid);
   const actorRole: UserRole = actorProfile?.role ?? 'USER';
   if (actorProfile?.suspended || !hasRoleAtLeast(actorRole, 'GRSEI_ADMIN')) {
