@@ -691,13 +691,22 @@ export async function fetchTalentStories(): Promise<CreatorStory[]> {
   const client = requireSupabase();
   const { data, error } = await client
     .from('tu_stories')
-    .select('id, author_id, body, created_at, expires_at, tu_profiles(handle, display_name, avatar_path)')
+    .select('id, author_id, body, created_at, expires_at')
     .gt('expires_at', new Date().toISOString())
     .order('created_at', { ascending: false })
     .limit(100);
   if (error) throw new Error(`Could not load stories: ${error.message}`);
-  return (data ?? []).map((story) => {
-    const profile = Array.isArray(story.tu_profiles) ? story.tu_profiles[0] : story.tu_profiles;
+  const stories = data ?? [];
+  if (!stories.length) return [];
+  const authorIds = [...new Set(stories.map((story) => story.author_id))];
+  const { data: profiles, error: profilesError } = await client
+    .from('tu_profiles')
+    .select('user_id, handle, display_name, avatar_path')
+    .in('user_id', authorIds);
+  if (profilesError) throw new Error(`Could not load story authors: ${profilesError.message}`);
+  const profileById = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
+  return stories.map((story) => {
+    const profile = profileById.get(story.author_id);
     return {
       id: story.id,
       authorId: story.author_id,
