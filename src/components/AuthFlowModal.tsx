@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   sendPasswordRecovery,
   signInWithEmail,
@@ -22,7 +22,6 @@ interface AuthFlowModalProps {
   initialMode: 'signup' | 'login';
   onClose: () => void;
   onAuthenticated: (user: AuthenticatedTalentUser) => Promise<void>;
-  onNotice: (message: string) => void;
 }
 
 export function AuthFlowModal({
@@ -30,7 +29,6 @@ export function AuthFlowModal({
   initialMode,
   onClose,
   onAuthenticated,
-  onNotice,
 }: AuthFlowModalProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [displayName, setDisplayName] = useState('');
@@ -64,7 +62,7 @@ export function AuthFlowModal({
     onClose();
   };
 
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
     setError('');
