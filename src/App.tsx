@@ -83,7 +83,6 @@ import type {
   PendingActionPayload,
 } from './types/pendingAction';
 import {
-  ADMIN_EMAIL,
   GIFT_CATALOG,
   type AppLanguage,
   type DeletionRequestRecord,
