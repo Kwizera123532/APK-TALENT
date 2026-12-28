@@ -13,8 +13,21 @@ export const TALENT_UNBOUND_SUPABASE_URL =
 export const TALENT_UNBOUND_EMAIL_SENDER =
   'TALENT UNBOUND <noreply@grseirefugeesports.org>';
 
+/**
+ * Storage architecture:
+ * - Supabase (zrrswraouvjceoacrkhw) is used for Auth and Database ONLY.
+ * - Videos are NEVER stored in Supabase Storage.
+ * - Videos are uploaded directly to Cloudflare R2 using presigned PUT URLs
+ *   issued by the `r2-upload-url` Supabase Edge Function.
+ */
+export const TALENT_UNBOUND_VIDEO_STORAGE_PROVIDER = 'cloudflare-r2' as const;
+export const TALENT_UNBOUND_R2_UPLOAD_FUNCTION = 'r2-upload-url' as const;
+export const TALENT_UNBOUND_VIDEOS_TABLE = 'videos' as const;
+export const TALENT_UNBOUND_MAX_VIDEO_MB = 15;
+export const TALENT_UNBOUND_MAX_VIDEO_SECONDS = 60;
+
+/** @deprecated Videos are stored in Cloudflare R2, not Supabase Storage. Kept only for legacy cleanup references. */
 export const TALENT_UNBOUND_REQUIRED_STORAGE_BUCKETS = {
-  media: 'tu-media',
   stories: 'tu-stories',
   avatars: 'tu-avatars',
 } as const;

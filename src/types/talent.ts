@@ -215,6 +215,7 @@ export interface SocialPost {
   soundTitle?: string;
   mediaType: MediaType;
   mediaUrl: string | null;
+  thumbnailUrl?: string | null;
   localDrawableKey: string | null;
   category: string;
   visibility: 'public' | 'followers' | 'private';

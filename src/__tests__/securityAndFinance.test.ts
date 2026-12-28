@@ -448,7 +448,8 @@ describe('Input Validation, Uploads, URLs & Crypto', () => {
     expect(validateUploadFile({ name: 'shell.html', type: 'image/jpeg', size: 512 }).ok).toBe(false);
     expect(validateUploadFile({ name: 'empty.png', type: 'image/png', size: 0 }).ok).toBe(false);
     expect(validateUploadFile({ name: 'huge.png', type: 'image/png', size: 12 * 1024 * 1024 }).ok).toBe(false);
-    expect(validateUploadFile({ name: 'huge.mp4', type: 'video/mp4', size: 105 * 1024 * 1024 }).ok).toBe(false);
+    expect(validateUploadFile({ name: 'ok.mp4', type: 'video/mp4', size: 15 * 1024 * 1024 }).ok).toBe(true);
+    expect(validateUploadFile({ name: 'huge.mp4', type: 'video/mp4', size: 16 * 1024 * 1024 }).ok).toBe(false);
   });
 
   it('hashes and verifies PINs using PBKDF2-SHA-256 and supports Luhn validation', async () => {

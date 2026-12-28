@@ -109,12 +109,61 @@ export function isSafeAvatarSrc(raw: string | null | undefined): boolean {
 }
 
 export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
-export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
+export const MAX_VIDEO_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB (Cloudflare R2 limit)
+export const MAX_VIDEO_DURATION_SECONDS = 60; // 60 seconds maximum
+export const MAX_THUMBNAIL_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
 const ALLOWED_IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
 const ALLOWED_VIDEO_EXTS = ['.mp4', '.webm', '.mov'];
 const BLOCKED_EXTENSIONS = ['.svg', '.html', '.htm', '.js', '.mjs', '.php', '.exe', '.sh', '.bat', '.apk'];
+
+export function formatBytesCompact(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
+export function validateVideoDuration(
+  durationSeconds: number | null | undefined,
+): { ok: boolean; error?: string } {
+  if (
+    typeof durationSeconds !== 'number' ||
+    !Number.isFinite(durationSeconds) ||
+    durationSeconds <= 0
+  ) {
+    return {
+      ok: false,
+      error:
+        'Could not read video duration. Please select a valid MP4, MOV, or WebM video up to 60 seconds.',
+    };
+  }
+  if (durationSeconds > MAX_VIDEO_DURATION_SECONDS) {
+    const rounded = Math.ceil(durationSeconds);
+    return {
+      ok: false,
+      error: `Video is ${rounded}s long, which exceeds the 60-second maximum limit. Please trim it to 60 seconds or shorter.`,
+    };
+  }
+  return { ok: true };
+}
+
+export function isAllowedR2PublicVideoUrl(raw: string | null | undefined): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
+  if (!cleaned) return false;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:') return false;
+    // Never allow videos to be stored in or served from Supabase Storage
+    const lower = parsed.href.toLowerCase();
+    if (lower.includes('.supabase.co/storage/')) return false;
+    return Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
 
 export function validateUploadFile(file: {
   name?: string;
@@ -150,14 +199,17 @@ export function validateUploadFile(file: {
   if (!isImage && !isVideo) {
     return {
       ok: false,
-      error: 'Unsupported file format. Use JPG, PNG, WebP, GIF, MP4, or WebM.',
+      error: 'Unsupported file format. Use JPG, PNG, WebP, GIF, MP4, MOV, or WebM.',
     };
   }
   if (isImage && file.size > MAX_IMAGE_UPLOAD_BYTES) {
     return { ok: false, error: 'Image exceeds the 10 MB security limit.' };
   }
   if (isVideo && file.size > MAX_VIDEO_UPLOAD_BYTES) {
-    return { ok: false, error: 'Video exceeds the 100 MB security limit.' };
+    return {
+      ok: false,
+      error: `Video is ${formatBytesCompact(file.size)}, which exceeds the 15 MB maximum upload limit. Please compress or trim it to 15 MB or smaller.`,
+    };
   }
   return { ok: true };
 }

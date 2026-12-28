@@ -28,8 +28,17 @@ import {
 } from '../types/talent';
 import {
   calculateFinancialSplit,
+  formatBytesCompact,
   validateUploadFile,
 } from '../utils/securityPolicy';
+import {
+  MAX_VIDEO_DURATION_SECONDS,
+  MAX_VIDEO_UPLOAD_BYTES,
+  captureVideoThumbnailBlob,
+  probeVideoDurationSeconds,
+  uploadVideoToR2,
+  validateVideoForR2Upload,
+} from '../utils/r2Upload';
 
 interface CreateStudioSheetProps {
   strings: AppStrings;
@@ -37,6 +46,7 @@ interface CreateStudioSheetProps {
   availableSounds?: ArtistSound[];
   preselectedSoundId?: string | null;
   currentUserId?: string;
+  supabaseAccessToken?: string | null;
   onClose: () => void;
   onOpenLiveStudio: () => void;
   onSaveDraft: (draft: {
@@ -53,6 +63,7 @@ interface CreateStudioSheetProps {
     category: string;
     mediaType: MediaType;
     mediaUrl: string | null;
+    thumbnailUrl?: string | null;
     monetizedAd: boolean;
     visibility: AudienceVisibility;
     allowComments: boolean;
@@ -77,6 +88,7 @@ export function CreateStudioSheet({
   availableSounds = [],
   preselectedSoundId = null,
   currentUserId = '',
+  supabaseAccessToken = null,
   onClose,
   onOpenLiveStudio,
   onSaveDraft,
@@ -90,7 +102,11 @@ export function CreateStudioSheet({
   const [category, setCategory] = useState('Music');
   const [mediaType, setMediaType] = useState<MediaType>('VIDEO');
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
+  const [selectedDurationSec, setSelectedDurationSec] = useState<number | null>(null);
+  const [thumbnailBlob, setThumbnailBlob] = useState<Blob | null>(null);
+  const [validatingMedia, setValidatingMedia] = useState(false);
   const [visibility, setVisibility] = useState<AudienceVisibility>('public');
   const [selectedSoundId, setSelectedSoundId] = useState<string | null>(
     preselectedSoundId ?? null,
@@ -105,6 +121,7 @@ export function CreateStudioSheet({
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [publishingPct, setPublishingPct] = useState<number | null>(null);
+  const [publishingLabel, setPublishingLabel] = useState<string>('');
   const [publishError, setPublishError] = useState<string | null>(null);
 
   const mediaFileRef = useRef<HTMLInputElement>(null);
@@ -147,6 +164,22 @@ export function CreateStudioSheet({
     setCameraOpen(false);
   };
 
+  const clearSelectedMedia = () => {
+    setMediaUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) {
+        URL.revokeObjectURL(prev);
+      }
+      return null;
+    });
+    setSelectedFile(null);
+    setSelectedFileName(null);
+    setSelectedDurationSec(null);
+    setThumbnailBlob(null);
+    if (mediaFileRef.current) {
+      mediaFileRef.current.value = '';
+    }
+  };
+
   useEffect(() => {
     return () => {
       if (streamRef.current) {
@@ -158,6 +191,14 @@ export function CreateStudioSheet({
       }
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (mediaUrl && mediaUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(mediaUrl);
+      }
+    };
+  }, [mediaUrl]);
 
   const activeSounds = availableSounds.filter((s) => s.status === 'ACTIVE');
   const selectedSound = selectedSoundId
@@ -201,9 +242,13 @@ export function CreateStudioSheet({
     setVisibility(AUDIENCE_ORDER[(idx + 1) % AUDIENCE_ORDER.length]);
   };
 
-  const handlePublish = () => {
+  const handlePublish = async () => {
     setPublishError(null);
-    if (!caption.trim() && !mediaUrl) {
+    if (validatingMedia) {
+      setPublishError('Please wait while your video is being checked.');
+      return;
+    }
+    if (!caption.trim() && !mediaUrl && !selectedFile) {
       setPublishError('Select a video/photo or add a caption before publishing.');
       return;
     }
@@ -223,21 +268,55 @@ export function CreateStudioSheet({
       parsedMentions.length > 0
         ? `${baseCaption} ${parsedMentions.join(' ')}`
         : baseCaption;
+    const finalTags = parsedTags.length > 0 ? parsedTags : ['#TalentUnbound'];
 
-    setPublishingPct(20);
-    setTimeout(() => setPublishingPct(68), 160);
-    setTimeout(() => {
-      setPublishingPct(100);
+    // Video uploads MUST go directly to Cloudflare R2 via Supabase Edge Function presigned URL
+    if (selectedFile && mediaType === 'VIDEO') {
+      const check = validateVideoForR2Upload(selectedFile, selectedDurationSec);
+      if (!check.ok || selectedDurationSec === null) {
+        const msg =
+          check.error ??
+          `Videos must be MP4, MOV, or WebM, max ${MAX_VIDEO_DURATION_SECONDS} seconds and ${formatBytesCompact(MAX_VIDEO_UPLOAD_BYTES)}.`;
+        setPublishError(msg);
+        onToast(msg);
+        return;
+      }
+
+      setPublishingPct(2);
+      setPublishingLabel('Preparing Cloudflare R2 upload...');
+
+      const uploadRes = await uploadVideoToR2({
+        file: selectedFile,
+        durationSeconds: selectedDurationSec,
+        thumbnailBlob,
+        caption: fullCaption,
+        hashtags: finalTags,
+        accessToken: supabaseAccessToken ?? '',
+        onProgress: (evt) => {
+          setPublishingPct(evt.percent);
+          setPublishingLabel(evt.message);
+        },
+      });
+
+      if (!uploadRes.ok) {
+        setPublishingPct(null);
+        setPublishingLabel('');
+        setPublishError(uploadRes.error);
+        onToast(uploadRes.error);
+        return;
+      }
+
       onPublish({
         caption: fullCaption,
         category,
-        mediaType,
-        mediaUrl,
+        mediaType: 'VIDEO',
+        mediaUrl: uploadRes.videoUrl,
+        thumbnailUrl: uploadRes.thumbnailUrl,
         monetizedAd: monetized,
         visibility,
         allowComments,
         allowDownloads,
-        hashtags: parsedTags.length > 0 ? parsedTags : ['#TalentUnbound'],
+        hashtags: finalTags,
         soundId: selectedSound?.id ?? null,
         soundTitle: selectedSound
           ? `${selectedSound.title} - ${selectedSound.artistName}`
@@ -246,8 +325,110 @@ export function CreateStudioSheet({
       stopCamera();
       stopPreviewAudio();
       setPublishingPct(null);
+      setPublishingLabel('');
       onClose();
-    }, 360);
+      return;
+    }
+
+    // Photo or text-only post
+    setPublishingPct(100);
+    setPublishingLabel('Publishing...');
+    onPublish({
+      caption: fullCaption,
+      category,
+      mediaType,
+      mediaUrl,
+      thumbnailUrl: null,
+      monetizedAd: monetized,
+      visibility,
+      allowComments,
+      allowDownloads,
+      hashtags: finalTags,
+      soundId: selectedSound?.id ?? null,
+      soundTitle: selectedSound
+        ? `${selectedSound.title} - ${selectedSound.artistName}`
+        : null,
+    });
+    stopCamera();
+    stopPreviewAudio();
+    setPublishingPct(null);
+    setPublishingLabel('');
+    onClose();
+  };
+
+  const handleFileSelected = async (file: File) => {
+    setPublishError(null);
+    const isVideo = file.type.startsWith('video/');
+
+    if (isVideo) {
+      const sizeCheck = validateVideoForR2Upload(file);
+      if (!sizeCheck.ok) {
+        const msg = sizeCheck.error ?? 'Video exceeds the 15 MB limit or unsupported format.';
+        setPublishError(msg);
+        onToast(msg);
+        clearSelectedMedia();
+        return;
+      }
+
+      setValidatingMedia(true);
+      let durationSec: number;
+      try {
+        durationSec = await probeVideoDurationSeconds(file);
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Could not read video duration. Please pick a valid MP4, MOV, or WebM file.';
+        setValidatingMedia(false);
+        setPublishError(msg);
+        onToast(msg);
+        clearSelectedMedia();
+        return;
+      }
+
+      const fullCheck = validateVideoForR2Upload(file, durationSec);
+      if (!fullCheck.ok) {
+        const msg =
+          fullCheck.error ??
+          `Video exceeds the ${MAX_VIDEO_DURATION_SECONDS}-second maximum duration.`;
+        setValidatingMedia(false);
+        setPublishError(msg);
+        onToast(msg);
+        clearSelectedMedia();
+        return;
+      }
+
+      stopCamera();
+      setMediaType('VIDEO');
+      setSelectedFile(file);
+      setSelectedFileName(file.name);
+      setSelectedDurationSec(durationSec);
+      setMediaUrl(URL.createObjectURL(file));
+      setThumbnailBlob(null);
+      setValidatingMedia(false);
+
+      // Best-effort thumbnail capture for Cloudflare R2 thumbnail_url
+      captureVideoThumbnailBlob(file).then((blob) => {
+        if (blob) setThumbnailBlob(blob);
+      });
+      return;
+    }
+
+    const validation = validateUploadFile(file);
+    if (!validation.ok) {
+      const msg = validation.error ?? 'Invalid file type or size';
+      setPublishError(msg);
+      onToast(msg);
+      clearSelectedMedia();
+      return;
+    }
+    stopCamera();
+    setMediaType('PHOTO');
+    setSelectedFile(file);
+    setSelectedFileName(file.name);
+    setSelectedDurationSec(null);
+    setThumbnailBlob(null);
+    setMediaUrl(URL.createObjectURL(file));
   };
 
   return (
@@ -256,22 +437,12 @@ export function CreateStudioSheet({
       <input
         ref={mediaFileRef}
         type="file"
-        accept="image/*,video/*"
+        accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp,image/gif"
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (!file) return;
-          const validation = validateUploadFile(file);
-          if (!validation.ok) {
-            onToast(validation.error ?? 'Invalid file type or size');
-            e.target.value = '';
-            return;
-          }
-          stopCamera();
-          setMediaType(file.type.startsWith('video') ? 'VIDEO' : 'PHOTO');
-          setMediaUrl(URL.createObjectURL(file));
-          setSelectedFileName(file.name);
-          setPublishError(null);
+          void handleFileSelected(file);
         }}
       />
 
@@ -342,34 +513,37 @@ export function CreateStudioSheet({
             )}
             <button
               type="button"
-              onClick={() => {
-                setMediaUrl(null);
-                setSelectedFileName(null);
-              }}
-              className="absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/75 text-white hover:bg-[#e11d48] cursor-pointer"
+              onClick={clearSelectedMedia}
+              disabled={publishingPct !== null}
+              className="absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/75 text-white hover:bg-[#e11d48] disabled:opacity-50 cursor-pointer"
               aria-label="Remove selected media"
             >
               <X className="h-4 w-4" />
             </button>
             {selectedFileName && (
-              <span className="absolute bottom-2.5 left-2.5 max-w-[80%] truncate rounded-full bg-black/70 px-3 py-1 text-[10px] font-semibold text-white/90 backdrop-blur-sm">
+              <span className="absolute bottom-2.5 left-2.5 max-w-[85%] truncate rounded-full bg-black/75 px-3 py-1 text-[10px] font-semibold text-white/90 backdrop-blur-sm">
                 {selectedFileName}
+                {selectedFile ? ` • ${formatBytesCompact(selectedFile.size)}` : ''}
+                {selectedDurationSec !== null ? ` • ${Math.round(selectedDurationSec)}s` : ''}
               </span>
             )}
           </div>
         ) : (
           <button
             type="button"
+            disabled={validatingMedia}
             onClick={() => mediaFileRef.current?.click()}
-            className="flex h-44 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#a855f7]/40 bg-gradient-to-b from-[#130a20] to-[#0b0612] text-center transition hover:border-[#ec008c]/80 hover:bg-[#1a0d2b] cursor-pointer"
+            className="flex h-44 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#a855f7]/40 bg-gradient-to-b from-[#130a20] to-[#0b0612] px-4 text-center transition hover:border-[#ec008c]/80 hover:bg-[#1a0d2b] disabled:opacity-70 cursor-pointer"
           >
             <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-white">
               <Play className="h-6 w-6 fill-white ml-0.5" />
             </span>
             <p className="font-display text-base font-extrabold text-white">
-              Tap to Upload
+              {validatingMedia ? 'Checking video...' : 'Tap to Upload'}
             </p>
-            <p className="text-xs text-[#a89bb8]">or select from gallery</p>
+            <p className="text-xs text-[#a89bb8]">
+              MP4, MOV, or WebM • Max 60s • Max 15 MB
+            </p>
           </button>
         )}
 
@@ -776,15 +950,15 @@ export function CreateStudioSheet({
         )}
 
         {publishingPct !== null && (
-          <div className="space-y-1">
-            <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+          <div className="space-y-1.5 rounded-xl border border-[#a855f7]/30 bg-[#12091e] p-3">
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="h-full rounded-full tu-gradient-bg transition-all duration-200"
+                className="h-full rounded-full tu-gradient-bg transition-all duration-150"
                 style={{ width: `${publishingPct}%` }}
               />
             </div>
-            <p className="text-[10px] text-center text-[#d8b4fe]">
-              Publishing... {publishingPct}%
+            <p className="text-[11px] font-semibold text-center text-[#d8b4fe] tabular-nums">
+              {publishingLabel || 'Uploading...'} ({publishingPct}%)
             </p>
           </div>
         )}
@@ -794,11 +968,15 @@ export function CreateStudioSheet({
       <footer className="shrink-0 border-t border-white/5 bg-black/95 px-4 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
         <button
           type="button"
-          disabled={publishingPct !== null}
-          onClick={handlePublish}
+          disabled={publishingPct !== null || validatingMedia}
+          onClick={() => void handlePublish()}
           className="h-13 w-full rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] font-display text-base font-extrabold text-white tu-glow-pink transition hover:brightness-110 active:scale-[0.98] disabled:opacity-60 cursor-pointer"
         >
-          {publishingPct !== null ? 'Publishing...' : 'Publish'}
+          {validatingMedia
+            ? 'Checking video...'
+            : publishingPct !== null
+              ? `Uploading ${publishingPct}%`
+              : 'Publish'}
         </button>
       </footer>
     </div>

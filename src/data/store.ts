@@ -776,6 +776,7 @@ export function createPostData(
     caption: string;
     mediaType: MediaType;
     mediaUrl: string | null;
+    thumbnailUrl?: string | null;
     category: string;
     monetizedAd: boolean;
     visibility?: AudienceVisibility;
@@ -790,6 +791,10 @@ export function createPostData(
   if (!uid || !state.privateAccounts[uid] || author?.suspended) return state;
   const safeMediaUrl =
     params.mediaUrl && isSafeHttpUrl(params.mediaUrl) ? params.mediaUrl : null;
+  const safeThumbnailUrl =
+    params.thumbnailUrl && isSafeHttpUrl(params.thumbnailUrl)
+      ? params.thumbnailUrl
+      : null;
   const now = Date.now();
   const customTags = (params.hashtags ?? [])
     .map((t) => t.trim())
@@ -817,6 +822,7 @@ export function createPostData(
     soundTitle: resolvedSoundTitle,
     mediaType: params.mediaType,
     mediaUrl: safeMediaUrl,
+    thumbnailUrl: safeThumbnailUrl,
     localDrawableKey: safeMediaUrl ? null : 'img_hero_creator',
     category: params.category || 'Talent',
     visibility: params.visibility ?? 'public',

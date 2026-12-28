@@ -44,3 +44,5 @@ verify_jwt = true
 [functions.support-ticket]
 verify_jwt = true
 
+[functions.r2-upload-url]
+verify_jwt = true
