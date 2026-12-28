@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, createTalentPost, deleteTalentComment, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, signOutFromSupabase, supabase, supabaseConfigured, toggleTalentFollow, toggleTalentPostLike, unsaveTalentPost, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, createTalentPost, deleteTalentComment, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, signOutFromSupabase, supabase, supabaseConfigured, toggleTalentFollow, toggleTalentPostLike, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
