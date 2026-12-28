@@ -1,5 +1,14 @@
-import { Building2, Coins, Clock, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import {
+  Building2,
+  CheckCircle2,
+  Clock,
+  Coins,
+  CreditCard,
+  Loader2,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import {
   BANK_PAYOUT_SLA_LABEL,
   computeBankWithdrawalBreakdown,
@@ -8,7 +17,19 @@ import {
   type CoinWallet,
   type PlatformConfiguration,
 } from '../utils/monetizationUtils';
-import { GLOBAL_COUNTRY_PROFILES, formatCurrency, formatLocalDateTime, getCountryProfile } from '../utils/i18nFormat';
+import {
+  GLOBAL_COUNTRY_PROFILES,
+  formatCurrency,
+  formatLocalDateTime,
+  getCountryProfile,
+} from '../utils/i18nFormat';
+import {
+  DEFAULT_COIN_PACKS,
+  createPayPalCoinOrder,
+  fetchCoinPacks,
+  type BackendIntegrationStatus,
+  type CoinPack,
+} from '../utils/paypalClient';
 
 interface CoinBankWalletPanelProps {
   myUserId: string;
@@ -16,6 +37,7 @@ interface CoinBankWalletPanelProps {
   coinLedger: CoinLedgerEntry[];
   bankWithdrawals: BankPayoutRequest[];
   platformConfig: PlatformConfiguration;
+  liveStatus?: BackendIntegrationStatus | null;
   onRequestBankWithdrawal: (params: {
     grossAmountUsd: number;
     providerFeeUsd?: number;
@@ -36,6 +58,7 @@ export function CoinBankWalletPanel({
   coinLedger,
   bankWithdrawals,
   platformConfig,
+  liveStatus = null,
   onRequestBankWithdrawal,
   onToast,
 }: CoinBankWalletPanelProps) {
@@ -46,38 +69,235 @@ export function CoinBankWalletPanel({
   const [accountNumber, setAccountNumber] = useState('');
   const [swiftBic, setSwiftBic] = useState('');
 
+  const [packs, setPacks] = useState<CoinPack[]>([...DEFAULT_COIN_PACKS]);
+  const [selectedPackId, setSelectedPackId] = useState<string>('pack_500');
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [showStatusDetails, setShowStatusDetails] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchCoinPacks().then((loaded) => {
+      if (active && loaded.length > 0) setPacks(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const paymentsLive = Boolean(
+    platformConfig.livePaymentsEnabled || liveStatus?.livePaymentsEnabled,
+  );
+  const payoutsLive = Boolean(
+    platformConfig.livePayoutsEnabled || liveStatus?.livePayoutsEnabled,
+  );
+
   const countryInfo = getCountryProfile(bankCountry);
   const numericAmount = Math.max(0, Number(grossAmount) || 0);
   const breakdown = computeBankWithdrawalBreakdown(numericAmount, 0);
 
   const myCoinLedger = coinLedger.filter((e) => e.userId === myUserId);
   const myBankWithdrawals = bankWithdrawals.filter((w) => w.userId === myUserId);
+  const selectedPack = packs.find((p) => p.id === selectedPackId) ?? packs[0];
+
+  const handleBuyCoins = async () => {
+    if (!selectedPack || checkoutBusy) return;
+    setCheckoutError(null);
+    setCheckoutBusy(true);
+    const res = await createPayPalCoinOrder(selectedPack.id);
+    setCheckoutBusy(false);
+
+    if (!res.ok) {
+      setCheckoutError(res.error);
+      onToast(res.error);
+      return;
+    }
+
+    if (res.approvalUrl) {
+      onToast(`Redirecting to PayPal (${res.env}) checkout...`);
+      window.location.assign(res.approvalUrl);
+    } else {
+      setCheckoutError('Order created, but PayPal did not return a checkout approval link.');
+    }
+  };
 
   return (
     <div className="space-y-4">
-      {/* Coin Wallet Balance */}
-      <div className="rounded-2xl tu-card-purple p-4 space-y-2">
+      {/* Live Integration Activation Checklist */}
+      {liveStatus && (
+        <div className="rounded-2xl border border-[#a855f7]/25 bg-[#12091e] p-3.5 space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowStatusDetails((v) => !v)}
+            className="flex w-full items-center justify-between text-left cursor-pointer"
+          >
+            <span className="text-xs font-bold text-white">
+              Live Activation Status
+            </span>
+            <span className="text-[10px] font-semibold text-[#d8b4fe]">
+              {paymentsLive && payoutsLive ? 'All Active' : 'Setup Needed'}
+            </span>
+          </button>
+
+          {showStatusDetails && (
+            <div className="space-y-1.5 border-t border-white/10 pt-2 text-[11px]">
+              {[
+                {
+                  label: 'PayPal & Card Payments',
+                  ok: liveStatus.livePaymentsEnabled,
+                  hint: liveStatus.livePaymentsEnabled
+                    ? `Active (${liveStatus.paypalEnv})`
+                    : `Needs: ${liveStatus.missingForPayments.join(', ')}`,
+                },
+                {
+                  label: 'Creator Bank Payouts',
+                  ok: liveStatus.livePayoutsEnabled,
+                  hint: liveStatus.livePayoutsEnabled
+                    ? 'Active'
+                    : `Needs: ${liveStatus.missingForPayouts.join(', ')}`,
+                },
+                {
+                  label: 'Cloudflare R2 Video Storage',
+                  ok: liveStatus.r2Configured,
+                  hint: liveStatus.r2Configured
+                    ? 'Configured'
+                    : 'Set R2_* secrets in Supabase Edge Functions',
+                },
+                {
+                  label: 'Supabase Auth & Database',
+                  ok: liveStatus.supabaseConfigured,
+                  hint: liveStatus.supabaseConfigured
+                    ? `Connected (${liveStatus.supabaseProject})`
+                    : 'Set VITE_SUPABASE_ANON_KEY',
+                },
+                {
+                  label: 'LIVE Streaming (LiveKit)',
+                  ok: liveStatus.liveStreamingEnabled,
+                  hint: liveStatus.liveStreamingEnabled
+                    ? 'Configured'
+                    : 'Set LIVEKIT_URL, API_KEY, API_SECRET',
+                },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="flex items-start justify-between gap-2 rounded-lg bg-black/30 px-2.5 py-1.5"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {item.ok ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#10d981]" />
+                    ) : (
+                      <XCircle className="h-3.5 w-3.5 shrink-0 text-[#ffb800]" />
+                    )}
+                    <span className="truncate font-semibold text-white">
+                      {item.label}
+                    </span>
+                  </div>
+                  <span className="shrink-0 max-w-[52%] text-right text-[10px] text-[#a89bb8]">
+                    {item.hint}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Coin Wallet Balance + Real Coin Packs */}
+      <div className="rounded-2xl tu-card-purple p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Coins className="h-4.5 w-4.5 text-[#fde047]" />
-            <h3 className="font-display text-sm font-bold text-white">TU Coins (Double-Entry Ledger)</h3>
+            <h3 className="font-display text-sm font-bold text-white">
+              TU Coins (Double-Entry Ledger)
+            </h3>
           </div>
           <span className="font-display text-lg font-extrabold text-[#fde047] tabular-nums">
             {(coinWallet?.coinsBalance ?? 0).toLocaleString()} coins
           </span>
         </div>
+
         <p className="text-[11px] text-[#a89bb8]">
-          {platformConfig.livePaymentsEnabled
-            ? 'Coin purchases are active via verified payment webhooks.'
-            : 'Coin purchases are paused until a real payment provider and webhook secret are configured. No test coins are fabricated.'}
+          {paymentsLive
+            ? 'Select a coin pack to complete verified PayPal / Card checkout.'
+            : 'Coin purchases are paused until PayPal credentials, webhook secret, and TU_LIVE_PAYMENTS_ENABLED=true are configured. No test coins are fabricated.'}
         </p>
+
+        {/* Canonical Server-Side Coin Packs */}
+        <div className="grid grid-cols-2 gap-2">
+          {packs.map((pack) => {
+            const selected = pack.id === selectedPackId;
+            return (
+              <button
+                key={pack.id}
+                type="button"
+                onClick={() => {
+                  setSelectedPackId(pack.id);
+                  setCheckoutError(null);
+                }}
+                className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
+                  selected
+                    ? 'border-[#ec008c] bg-[#ec008c]/15'
+                    : 'border-white/10 bg-black/35 hover:border-[#a855f7]/50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-display text-sm font-extrabold text-[#fde047] tabular-nums">
+                    {(pack.coins + pack.bonusCoins).toLocaleString()}
+                  </span>
+                  <span className="text-xs font-bold text-white tabular-nums">
+                    ${pack.priceUsd.toFixed(2)}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[10px] text-[#c4b5d8] truncate">
+                  {pack.label}
+                  {pack.bonusCoins > 0 ? ` (+${pack.bonusCoins} bonus)` : ''}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        {checkoutError && (
+          <p className="rounded-xl border border-[#f43f5e]/35 bg-[#f43f5e]/15 px-3 py-2 text-[11px] text-[#fecdd3]">
+            {checkoutError}
+          </p>
+        )}
+
+        <button
+          type="button"
+          disabled={checkoutBusy}
+          onClick={() => void handleBuyCoins()}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#ec008c] to-[#9333ea] text-xs font-extrabold text-white tu-glow-pink disabled:opacity-60 cursor-pointer"
+        >
+          {checkoutBusy ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <CreditCard className="h-4 w-4" />
+          )}
+          <span>
+            {checkoutBusy
+              ? 'Creating checkout...'
+              : selectedPack
+                ? `Buy ${(selectedPack.coins + selectedPack.bonusCoins).toLocaleString()} Coins • $${selectedPack.priceUsd.toFixed(2)}`
+                : 'Buy TU Coins'}
+          </span>
+        </button>
+
         {myCoinLedger.length > 0 && (
           <div className="max-h-36 space-y-1 overflow-y-auto no-scrollbar pt-1">
             {myCoinLedger.slice(0, 10).map((entry) => (
-              <div key={entry.id} className="flex items-center justify-between rounded-lg bg-black/35 px-2.5 py-1.5 text-[10px]">
+              <div
+                key={entry.id}
+                className="flex items-center justify-between rounded-lg bg-black/35 px-2.5 py-1.5 text-[10px]"
+              >
                 <span className="truncate text-white/90">{entry.reason}</span>
-                <span className={`font-bold tabular-nums ${entry.coinsDelta > 0 ? 'text-[#10d981]' : 'text-[#fda4af]'}`}>
-                  {entry.coinsDelta > 0 ? '+' : ''}{entry.coinsDelta}
+                <span
+                  className={`font-bold tabular-nums ${
+                    entry.coinsDelta > 0 ? 'text-[#10d981]' : 'text-[#fda4af]'
+                  }`}
+                >
+                  {entry.coinsDelta > 0 ? '+' : ''}
+                  {entry.coinsDelta}
                 </span>
               </div>
             ))}
@@ -90,17 +310,25 @@ export function CoinBankWalletPanel({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Building2 className="h-4.5 w-4.5 text-[#ff79c6]" />
-            <h3 className="font-display text-sm font-bold text-white">International Bank Withdrawal</h3>
+            <h3 className="font-display text-sm font-bold text-white">
+              International Bank Withdrawal
+            </h3>
           </div>
           <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold text-[#d8b4fe]">
             <Clock className="h-3 w-3" /> {BANK_PAYOUT_SLA_LABEL}
           </span>
         </div>
 
-        <p className="text-[10px] text-[#fde68a] rounded-xl border border-[#ffb800]/25 bg-[#ffb800]/10 px-3 py-2">
-          {platformConfig.livePayoutsEnabled
-            ? 'Live international bank transfers are enabled.'
-            : 'Awaiting payout-provider configuration. Requests are blocked from moving real money until credentials are verified.'}
+        <p
+          className={`text-[10px] rounded-xl border px-3 py-2 ${
+            payoutsLive
+              ? 'border-[#10d981]/30 bg-[#10d981]/10 text-[#a7f3d0]'
+              : 'border-[#ffb800]/25 bg-[#ffb800]/10 text-[#fde68a]'
+          }`}
+        >
+          {payoutsLive
+            ? 'Live international bank transfers are enabled. Requests are reviewed before settlement.'
+            : 'Awaiting payout-provider configuration. Requests stay paused until PayPal credentials and live payouts are enabled on the server.'}
         </p>
 
         <div className="grid grid-cols-2 gap-2">
@@ -159,11 +387,15 @@ export function CoinBankWalletPanel({
         <div className="rounded-xl border border-white/10 bg-black/40 p-3 text-[11px] space-y-1">
           <div className="flex justify-between text-white/90">
             <span>Gross Withdrawal</span>
-            <span className="font-semibold tabular-nums">{formatCurrency(breakdown.grossAmountUsd)}</span>
+            <span className="font-semibold tabular-nums">
+              {formatCurrency(breakdown.grossAmountUsd)}
+            </span>
           </div>
           <div className="flex justify-between text-[#fda4af]">
             <span>TALENT UNBOUND Fee (15%)</span>
-            <span className="tabular-nums">-{formatCurrency(breakdown.platformFeeUsd)}</span>
+            <span className="tabular-nums">
+              -{formatCurrency(breakdown.platformFeeUsd)}
+            </span>
           </div>
           <div className="flex justify-between text-[#a89bb8]">
             <span>External Bank / Provider Fee</span>
@@ -171,7 +403,9 @@ export function CoinBankWalletPanel({
           </div>
           <div className="flex justify-between border-t border-white/10 pt-1.5 font-bold text-[#10d981]">
             <span>Estimated Net Before Provider Fee</span>
-            <span className="tabular-nums">{formatCurrency(breakdown.netPayoutUsd)}</span>
+            <span className="tabular-nums">
+              {formatCurrency(breakdown.netPayoutUsd)}
+            </span>
           </div>
         </div>
 
@@ -205,15 +439,25 @@ export function CoinBankWalletPanel({
 
         {myBankWithdrawals.length > 0 && (
           <div className="space-y-1.5 border-t border-white/10 pt-2">
-            <p className="text-[10px] font-bold uppercase text-[#a89bb8]">Bank Payout History</p>
+            <p className="text-[10px] font-bold uppercase text-[#a89bb8]">
+              Bank Payout History
+            </p>
             {myBankWithdrawals.map((w) => (
-              <div key={w.id} className="rounded-xl bg-black/35 px-3 py-2 text-[11px] space-y-0.5">
+              <div
+                key={w.id}
+                className="rounded-xl bg-black/35 px-3 py-2 text-[11px] space-y-0.5"
+              >
                 <div className="flex justify-between">
-                  <span className="font-bold text-white">{w.bankName} (••••{w.accountLast4})</span>
+                  <span className="font-bold text-white">
+                    {w.bankName} (••••{w.accountLast4})
+                  </span>
                   <span className="font-bold text-[#ff79c6]">{w.status}</span>
                 </div>
                 <p className="text-[10px] text-[#a89bb8]">
-                  Gross {formatCurrency(w.grossAmountUsd)} • 15% Fee -{formatCurrency(w.platformFeeUsd)} • Net {formatCurrency(w.netPayoutUsd)} • {formatLocalDateTime(w.createdAt)}
+                  Gross {formatCurrency(w.grossAmountUsd)} • 15% Fee -
+                  {formatCurrency(w.platformFeeUsd)} • Net{' '}
+                  {formatCurrency(w.netPayoutUsd)} •{' '}
+                  {formatLocalDateTime(w.createdAt)}
                 </p>
               </div>
             ))}

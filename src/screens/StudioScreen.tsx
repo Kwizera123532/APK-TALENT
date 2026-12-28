@@ -31,7 +31,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AdminModerationPanel } from '../components/AdminModerationPanel';
 import { CoinBankWalletPanel } from '../components/CoinBankWalletPanel';
 import { CreatorAvatar } from '../components/MediaHelpers';
@@ -40,6 +40,10 @@ import { WorkWithArtistsView } from '../components/WorkWithArtistsView';
 import type { PostDraft } from '../data/store';
 import type { AppStrings } from '../i18n/appStrings';
 import { getFeatureGates } from '../lib/supabaseConfig';
+import {
+  fetchBackendIntegrationStatus,
+  type BackendIntegrationStatus,
+} from '../utils/paypalClient';
 import {
   OFFICIAL_APP_ICON,
   type AdCampaign,
@@ -345,8 +349,25 @@ export function StudioScreen({
   onToast,
 }: StudioScreenProps) {
   const featureGates = getFeatureGates();
+  const [liveStatus, setLiveStatus] = useState<BackendIntegrationStatus | null>(null);
+  const paymentsLive = Boolean(
+    featureGates.livePaymentsEnabled || liveStatus?.livePaymentsEnabled,
+  );
+  const payoutsLive = Boolean(
+    featureGates.livePayoutsEnabled || liveStatus?.livePayoutsEnabled,
+  );
   const ledgerSummary = computeWalletLedgerSummary(transactions);
   const [view, setView] = useState<StudioTab>(initialTab);
+
+  useEffect(() => {
+    let active = true;
+    fetchBackendIntegrationStatus().then((status) => {
+      if (active && status) setLiveStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [walletTab, setWalletTab] = useState<'transactions' | 'withdrawals'>('transactions');
   const [range, setRange] = useState<AnalyticsWindow>('30D');
   const [showDeposit, setShowDeposit] = useState(false);
@@ -455,7 +476,7 @@ export function StudioScreen({
                 </button>
               </div>
               <p className="rounded-xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3 py-2 text-[11px] text-[#fde68a]">
-                {featureGates.livePaymentsEnabled
+                {paymentsLive
                   ? 'Live payment processing is active. Card details are tokenized by the payment provider.'
                   : 'Live money movement is disabled. Preview mode validates card format locally without charging real funds.'}
               </p>
@@ -618,7 +639,7 @@ export function StudioScreen({
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              {!featureGates.livePayoutsEnabled && (
+              {!payoutsLive && (
                 <p className="rounded-xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3 py-2 text-[11px] text-[#fde68a]">
                   Live payouts are currently disabled until a verified payment provider is configured. Requests are recorded as pending preview entries only.
                 </p>
@@ -973,9 +994,9 @@ export function StudioScreen({
             </div>
           </div>
 
-          {!featureGates.livePaymentsEnabled && (
+          {!paymentsLive && (
             <div className="rounded-2xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3.5 py-2.5 text-[11px] text-[#fde68a]">
-              Live money movement is disabled in this build. Real deposits, paid gifts, and payouts stay paused until payment provider credentials and webhooks are verified.
+              Live money movement is paused until payment provider credentials and webhooks are activated on the server.
             </div>
           )}
 
@@ -1096,6 +1117,7 @@ export function StudioScreen({
             coinLedger={coinLedger}
             bankWithdrawals={bankWithdrawals}
             platformConfig={platformConfig}
+            liveStatus={liveStatus}
             onRequestBankWithdrawal={(params) =>
               onRequestBankWithdrawal
                 ? onRequestBankWithdrawal(params)

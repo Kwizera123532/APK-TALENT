@@ -46,3 +46,9 @@ verify_jwt = true
 
 [functions.r2-upload-url]
 verify_jwt = true
+
+[functions.paypal-create-order]
+verify_jwt = true
+
+[functions.paypal-capture-order]
+verify_jwt = true
