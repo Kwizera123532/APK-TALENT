@@ -11,7 +11,7 @@ as $$
 begin
   insert into public.tu_notifications (recipient_id, actor_id, kind, entity_id, payload)
   select p.author_id, new.user_id, 'LIKE', new.post_id,
-         jsonb_build_object('entity_type', 'POST')
+         jsonb_build_object('entity_type', 'POST', 'title', 'New like', 'body', 'Someone liked your post.')
   from public.tu_posts p
   where p.id = new.post_id
     and p.author_id <> new.user_id;
@@ -28,7 +28,7 @@ as $$
 begin
   insert into public.tu_notifications (recipient_id, actor_id, kind, entity_id, payload)
   select p.author_id, new.author_id, 'COMMENT', new.post_id,
-         jsonb_build_object('entity_type', 'POST', 'comment_id', new.id)
+         jsonb_build_object('entity_type', 'POST', 'comment_id', new.id, 'title', 'New comment', 'body', 'Someone commented on your post.')
   from public.tu_posts p
   where p.id = new.post_id
     and p.author_id <> new.author_id;
@@ -45,7 +45,7 @@ as $$
 begin
   insert into public.tu_notifications (recipient_id, actor_id, kind, entity_id, payload)
   values (new.followed_id, new.follower_id, 'FOLLOW', new.followed_id,
-          jsonb_build_object('entity_type', 'PROFILE'));
+          jsonb_build_object('entity_type', 'PROFILE', 'title', 'New follower', 'body', 'Someone started following you.'));
   return new;
 end;
 $$;
@@ -59,7 +59,7 @@ as $$
 begin
   insert into public.tu_notifications (recipient_id, actor_id, kind, entity_id, payload)
   select c.author_id, new.user_id, 'LIKE', new.comment_id,
-         jsonb_build_object('entity_type', 'COMMENT')
+         jsonb_build_object('entity_type', 'COMMENT', 'title', 'New comment like', 'body', 'Someone liked your comment.')
   from public.tu_comments c
   where c.id = new.comment_id
     and c.author_id <> new.user_id;
@@ -80,7 +80,7 @@ begin
 
   insert into public.tu_notifications (recipient_id, actor_id, kind, entity_id, payload)
   select m.user_id, new.sender_id, 'MESSAGE', new.conversation_id,
-         jsonb_build_object('entity_type', 'CONVERSATION')
+         jsonb_build_object('entity_type', 'CONVERSATION', 'title', 'New message', 'body', 'You received a new message.')
   from public.tu_conversation_members m
   where m.conversation_id = new.conversation_id
     and m.user_id <> new.sender_id;
