@@ -2,7 +2,7 @@ import { corsHeaders, json, paypalRequest, requireUser, supabaseAdmin } from "..
 
 type Plan = { planId: string; name: string; amountCents: number; interval: string };
 function parsePlans(): Record<string, Plan> {
-  const raw = Deno.env.get("TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON");
+  const raw = Deno.env.get("TU_TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON");
   if (!raw) throw new Error("Subscription plans are not configured");
   const plans = JSON.parse(raw);
   if (!plans || typeof plans !== "object" || Array.isArray(plans)) throw new Error("Invalid subscription plan catalog");
@@ -18,7 +18,7 @@ Deno.serve(async (req) => {
     const code = typeof body.planCode === "string" ? body.planCode : "";
     const plan = parsePlans()[code];
     if (!plan || !/^P-[A-Z0-9]+$/i.test(plan.planId)) return json({ error: "Unknown subscription plan" }, 400);
-    const appUrl = Deno.env.get("APP_URL");
+    const appUrl = Deno.env.get("TU_APP_URL");
     if (!appUrl) throw new Error("APP_URL must be configured for subscription return URLs");
     const baseUrl = appUrl.endsWith("/") ? appUrl.slice(0, -1) : appUrl;
 
