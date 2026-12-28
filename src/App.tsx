@@ -168,7 +168,12 @@ export function App() {
 
     const { data: authListener } = client.auth.onAuthStateChange((event, providerSession) => {
       if (!active) return;
-      if (event === 'PASSWORD_RECOVERY') {
+      if (event === 'TOKEN_REFRESHED' && providerSession) {
+        const expiresAt = (providerSession.expires_at ?? Math.floor(Date.now() / 1000) + 3600) * 1000;
+        setStore((prev) => prev.session?.uid === providerSession.user.id
+          ? { ...prev, session: { ...prev.session, expiresAt } }
+          : prev);
+      } else if (event === 'PASSWORD_RECOVERY') {
         setAuthInitialMode('new-password');
         setAuthFlowOpen(true);
       } else if (event === 'SIGNED_OUT') {
