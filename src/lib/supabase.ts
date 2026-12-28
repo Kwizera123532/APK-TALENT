@@ -854,6 +854,12 @@ export async function fetchTalentStories(): Promise<CreatorStory[]> {
     .in('user_id', authorIds);
   if (profilesError) throw new Error(`Could not load story authors: ${profilesError.message}`);
   const profileById = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
+  let avatarUrls: Record<string, string> = {};
+  try {
+    avatarUrls = await getSignedTalentAvatarUrls(authorIds);
+  } catch {
+    // Story text remains available when a private avatar cannot be signed.
+  }
   return stories.map((story) => {
     const profile = profileById.get(story.author_id);
     return {
@@ -861,7 +867,7 @@ export async function fetchTalentStories(): Promise<CreatorStory[]> {
       authorId: story.author_id,
       authorName: profile?.display_name ?? 'Creator',
       authorHandle: profile?.handle ?? '@creator',
-      authorAvatar: null,
+      authorAvatar: avatarUrls[story.author_id] ?? null,
       text: story.body,
       createdAt: Date.parse(story.created_at) || Date.now(),
       expiresAt: Date.parse(story.expires_at) || Date.now(),
