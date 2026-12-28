@@ -50,7 +50,7 @@ export function AuthFlowModal({ open, initialMode, onClose, onAuthenticated }: A
       email: (session.user.email ?? email).trim().toLowerCase(),
       displayName: name || (session.user.email ?? email).split('@')[0],
       photoUrl: null,
-      sessionToken: session.access_token,
+      sessionToken: '',
       issuedAt: Date.now(),
       expiresAt: (session.expires_at ?? now + (session.expires_in ?? 3600)) * 1000,
     });
