@@ -264,7 +264,7 @@ export function bootstrapSession(
           handle: cleanHandle || '@creator',
           bio: 'Music & Acoustic · Talent Unbound',
           websiteUrl: null,
-          avatarUrl: session.photoUrl || OFFICIAL_APP_ICON,
+          avatarUrl: session.photoUrl || null,
           category: 'Music',
           visibility: 'public' as const,
           role: initialRole,
@@ -324,9 +324,6 @@ export function bootstrapSession(
     session: enrichedSession,
     profiles,
     privateAccounts,
-    notifications,
-    conversations,
-    chatMessages,
     onboardingDoneByUid,
   };
 }
