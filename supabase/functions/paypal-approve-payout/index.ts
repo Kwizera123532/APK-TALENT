@@ -5,7 +5,7 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   try {
     const { user } = await requireUser(req);
-    const ownerEmail = Deno.env.get("TALENT_UNBOUND_OWNER_EMAIL")?.trim().toLowerCase();
+    const ownerEmail = Deno.env.get("TU_TALENT_UNBOUND_OWNER_EMAIL")?.trim().toLowerCase();
     if (!ownerEmail || user.email?.toLowerCase() !== ownerEmail) {
       return json({ error: "Owner approval required" }, 403);
     }
