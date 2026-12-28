@@ -491,6 +491,15 @@ export function subscribeToTalentNotifications(
     .subscribe();
 }
 
+export async function getSignedTalentStoryMediaUrls(storyIds: string[]): Promise<Record<string, string>> {
+  const ids = [...new Set(storyIds.filter((id) => typeof id === 'string' && id.length <= 64))].slice(0, 100);
+  if (!ids.length) return {};
+  const { data, error } = await requireSupabase().functions.invoke('tu-media-url', { body: { story_ids: ids } });
+  if (error) throw new Error(`Could not authorize story media: ${error.message}`);
+  if (!data || typeof data.media_urls !== 'object' || data.media_urls === null) throw new Error('Media service returned invalid story media URLs.');
+  return data.media_urls as Record<string, string>;
+}
+
 export async function createTalentStory(input: {
   body?: string;
   mediaPath?: string | null;
@@ -840,7 +849,7 @@ export async function fetchTalentStories(): Promise<CreatorStory[]> {
   const client = requireSupabase();
   const { data, error } = await client
     .from('tu_stories')
-    .select('id, author_id, body, created_at, expires_at')
+    .select('id, author_id, body, media_path, media_type, created_at, expires_at')
     .gt('expires_at', new Date().toISOString())
     .order('created_at', { ascending: false })
     .limit(100);
@@ -855,10 +864,16 @@ export async function fetchTalentStories(): Promise<CreatorStory[]> {
   if (profilesError) throw new Error(`Could not load story authors: ${profilesError.message}`);
   const profileById = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
   let avatarUrls: Record<string, string> = {};
+  let storyMediaUrls: Record<string, string> = {};
   try {
     avatarUrls = await getSignedTalentAvatarUrls(authorIds);
   } catch {
-    // Story text remains available when a private avatar cannot be signed.
+    // Story content remains available when private avatar signing is unavailable.
+  }
+  try {
+    storyMediaUrls = await getSignedTalentStoryMediaUrls(stories.map((story) => story.id));
+  } catch {
+    // Text and author information remain available if media signing is temporarily unavailable.
   }
   return stories.map((story) => {
     const profile = profileById.get(story.author_id);
@@ -869,6 +884,8 @@ export async function fetchTalentStories(): Promise<CreatorStory[]> {
       authorHandle: profile?.handle ?? '@creator',
       authorAvatar: avatarUrls[story.author_id] ?? null,
       text: story.body,
+      mediaType: story.media_type ?? 'TEXT',
+      mediaUrl: storyMediaUrls[story.id] ?? null,
       createdAt: Date.parse(story.created_at) || Date.now(),
       expiresAt: Date.parse(story.expires_at) || Date.now(),
     };
