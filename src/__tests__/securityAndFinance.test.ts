@@ -42,6 +42,7 @@ import {
 } from '../utils/securityPolicy';
 import { rankForYouPosts } from '../utils/recommendationEngine';
 import { hashPin, validateCardLuhn, verifyPin } from '../utils/securityUtils';
+import { isEligibleAge } from '../utils/authValidators';
 
 function makeTestStore() {
   let state = createInitialSeed();
@@ -328,6 +329,21 @@ describe('Financial Integrity & 15% Platform Fee', () => {
         processedPaymentReferences: result.next.processedPaymentReferences,
       })).toBe(snapshot);
     }
+  });
+});
+
+describe('Onboarding date-of-birth validation', () => {
+  it('rejects missing, malformed, impossible, under-13, and future dates', () => {
+    expect(isEligibleAge('')).toBe(false);
+    expect(isEligibleAge('not-a-date')).toBe(false);
+    expect(isEligibleAge('31/02/2000')).toBe(false);
+    expect(isEligibleAge('29/02/2001')).toBe(false);
+    expect(isEligibleAge('29/12/2014')).toBe(false);
+    expect(isEligibleAge('29/12/2027')).toBe(false);
+  });
+
+  it('accepts a valid date for a user aged at least 13', () => {
+    expect(isEligibleAge('28/12/2013')).toBe(true);
   });
 });
 
