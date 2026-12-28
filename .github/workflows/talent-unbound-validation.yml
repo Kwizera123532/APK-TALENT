@@ -23,6 +23,8 @@ jobs:
           bun-version: latest
       - name: Install dependencies
         run: bun install
+      - name: Report build tool versions
+        run: bun --version
       - name: TypeScript check
         run: bun run lint
       - name: Unit tests
