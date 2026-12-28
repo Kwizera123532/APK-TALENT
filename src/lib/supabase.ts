@@ -546,6 +546,21 @@ export async function toggleTalentFollow(targetUserId: string): Promise<boolean>
   return true;
 }
 
+export async function deleteTalentPost(postId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to delete posts.');
+  const { data, error } = await client
+    .from('tu_posts')
+    .delete()
+    .eq('id', postId)
+    .eq('author_id', userData.user.id)
+    .select('id')
+    .maybeSingle();
+  if (error) throw new Error(`Could not delete post: ${error.message}`);
+  if (!data) throw new Error('Post not found or you do not have permission to delete it.');
+}
+
 export async function deleteTalentComment(postId: string, commentId: string): Promise<void> {
   const client = requireSupabase();
   const { data: userData, error: userError } = await client.auth.getUser();
