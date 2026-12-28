@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
+import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
+import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, subscribeToTalentNotifications, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -32,7 +34,6 @@ import {
   recordWatchHistoryData,
   saveDraftData,
   saveStore,
-  sendDirectMessageData,
   sendLiveMessageData,
   sendVirtualGiftData,
   sharePostData,
@@ -81,11 +82,11 @@ import type {
   PendingActionPayload,
 } from './types/pendingAction';
 import {
-  ADMIN_EMAIL,
   GIFT_CATALOG,
-  OFFICIAL_APP_ICON,
   type AppLanguage,
+  type ChatMessage,
   type DeletionRequestRecord,
+  type PublicProfile,
   type SocialPost,
 } from './types/talent';
 import {
@@ -122,12 +123,258 @@ export function App() {
   const [pinInput, setPinInput] = useState('');
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
+  const [authFlowOpen, setAuthFlowOpen] = useState(false);
+  const [authInitialMode, setAuthInitialMode] = useState<'signup' | 'login' | 'recovery' | 'new-password'>('login');
   const [showSplash, setShowSplash] = useState(true);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     saveStore(store);
   }, [store]);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!supabaseConfigured || !client) return;
+    let active = true;
+
+    getCurrentSupabaseSession()
+      .then(async ({ data, error }) => {
+        if (!active || error || !data.session) return;
+        const user = data.session.user;
+        const displayName = String(user.user_metadata?.display_name ?? user.email?.split('@')[0] ?? 'Creator');
+        const { error: profileError } = await client.from('tu_profiles').upsert(
+          { user_id: user.id, display_name: displayName },
+          { onConflict: 'user_id' },
+        );
+        if (!active) return;
+        if (profileError) {
+          setToast('Signed-in account found, but Talent Unbound profile storage is not ready. Apply its dedicated database migration.');
+          return;
+        }
+        const trustedRole = await getTrustedRoleForUser(user.id);
+        if (!active) return;
+        let cloudPosts: Awaited<ReturnType<typeof fetchTalentFeed>> = [];
+        try {
+          cloudPosts = await fetchTalentFeed(30);
+        } catch {
+          if (active) setToast('Signed in. Cloud feed is waiting for the Talent Unbound database migrations.');
+        }
+        if (!active) return;
+        const hydratedPosts: SocialPost[] = await Promise.all(cloudPosts.map(async (post) => {
+          let mediaUrl: string | null = null;
+          if (post.media_path) {
+            try {
+              mediaUrl = await getSignedTalentPostMediaUrl(post.id);
+            } catch {
+              // Keep the post metadata visible; private media remains inaccessible
+              // until the signed-URL Edge Function is deployed.
+            }
+          }
+          const createdAt = Date.parse(post.created_at) || Date.now();
+          return {
+            id: post.id,
+            authorId: post.author_id,
+            authorName: post.author?.display_name || 'Creator',
+            authorHandle: post.author?.handle || '@creator',
+            authorAvatar: null,
+            caption: post.caption,
+            hashtags: post.hashtags ?? [],
+            mediaType: post.media_type === 'IMAGE' ? 'PHOTO' : post.media_type,
+            mediaUrl,
+            localDrawableKey: null,
+            category: post.category || 'Talent',
+            visibility: post.visibility,
+            allowComments: post.allow_comments,
+            allowDownloads: post.allow_downloads,
+            likesCount: 0,
+            commentsCount: 0,
+            viewsCount: 0,
+            sharesCount: 0,
+            boosted: false,
+            sponsored: false,
+            monetizedAd: post.monetized_ad,
+            createdAt,
+            updatedAt: createdAt,
+          };
+        }));
+        let cloudConversations: { conversations: TalentStoreData['conversations']; chatMessages: TalentStoreData['chatMessages'] } = {
+          conversations: [],
+          chatMessages: {},
+        };
+        try {
+          cloudConversations = await fetchTalentConversations();
+        } catch {
+          // Keep sign-in available even if messaging migrations are not deployed yet.
+        }
+        let cloudSocial = {
+          likedPostIds: [] as string[],
+          followedUids: [] as string[],
+          savedPostIds: [] as string[],
+          likedCommentIds: [] as string[],
+          comments: {} as TalentStoreData['comments'],
+        };
+        let cloudStories: TalentStoreData['stories'] = [];
+        let cloudNotifications: TalentStoreData['notifications'][string] = [];
+        try {
+          cloudSocial = await fetchTalentSocialState();
+        } catch {
+          // Keep feed and authentication available if social tables are not deployed.
+        }
+        try {
+          cloudStories = await fetchTalentStories();
+        } catch {
+          // Stories remain empty until the stories migration is deployed.
+        }
+        try {
+          cloudNotifications = await fetchTalentNotifications();
+        } catch {
+          // Notifications remain empty until the notification migration is deployed.
+        }
+        if (!active) return;
+        const now = Date.now();
+        setStore((prev) => {
+          const nextState = bootstrapSession(prev, {
+            uid: user.id,
+            email: (user.email ?? '').toLowerCase(),
+            displayName,
+            photoUrl: null,
+            sessionToken: '',
+            issuedAt: now,
+            expiresAt: (data.session.expires_at ?? Math.floor(now / 1000) + 3600) * 1000,
+          }, false);
+          const authors = new Map<string, NonNullable<(typeof cloudPosts)[number]['author']>>();
+          for (const post of cloudPosts) {
+            if (post.author) authors.set(post.author_id, post.author);
+          }
+          const cloudProfiles: PublicProfile[] = [...authors.entries()].map(([authorId, author]) => {
+            const existing = nextState.profiles.find((profile) => profile.userId === authorId);
+            return {
+              id: existing?.id ?? authorId,
+              userId: authorId,
+              displayName: author.display_name || 'Creator',
+              handle: author.handle || '@creator',
+              bio: author.bio || null,
+              websiteUrl: existing?.websiteUrl ?? null,
+              avatarUrl: existing?.avatarUrl ?? null,
+              category: existing?.category ?? 'Talent',
+              visibility: existing?.visibility ?? 'public',
+              role: authorId === user.id ? trustedRole : existing?.role ?? 'CREATOR',
+              suspended: existing?.suspended ?? false,
+              isAdultVerified: existing?.isAdultVerified ?? false,
+              followersCount: existing?.followersCount ?? 0,
+              followingCount: existing?.followingCount ?? 0,
+              totalLikes: existing?.totalLikes ?? 0,
+              totalViews: existing?.totalViews ?? 0,
+              verified: existing?.verified ?? false,
+              monetized: existing?.monetized ?? false,
+              createdAt: existing?.createdAt ?? now,
+              updatedAt: now,
+            };
+          });
+          const cloudIds = new Set(cloudProfiles.map((profile) => profile.userId));
+          return {
+            ...nextState,
+            profiles: [
+              ...nextState.profiles.filter((profile) => !cloudIds.has(profile.userId)),
+              ...cloudProfiles,
+            ],
+            posts: hydratedPosts,
+            conversations: cloudConversations.conversations,
+            chatMessages: cloudConversations.chatMessages,
+            stories: cloudStories,
+            likedPostIds: { ...nextState.likedPostIds, [user.id]: cloudSocial.likedPostIds },
+            followedUids: { ...nextState.followedUids, [user.id]: cloudSocial.followedUids },
+            favoritesByUid: { ...nextState.favoritesByUid, [user.id]: cloudSocial.savedPostIds },
+            likedCommentIds: { ...nextState.likedCommentIds, [user.id]: cloudSocial.likedCommentIds },
+            comments: cloudSocial.comments,
+            notifications: { ...nextState.notifications, [user.id]: cloudNotifications },
+          };
+        });
+      })
+      .catch(() => {
+        if (active) setToast('Could not restore your secure sign-in session.');
+      });
+
+    const { data: authListener } = client.auth.onAuthStateChange((event, providerSession) => {
+      if (!active) return;
+      if (event === 'TOKEN_REFRESHED' && providerSession) {
+        const expiresAt = (providerSession.expires_at ?? Math.floor(Date.now() / 1000) + 3600) * 1000;
+        setStore((prev) => prev.session?.uid === providerSession.user.id
+          ? { ...prev, session: { ...prev.session, expiresAt } }
+          : prev);
+      } else if (event === 'PASSWORD_RECOVERY') {
+        setAuthInitialMode('new-password');
+        setAuthFlowOpen(true);
+      } else if (event === 'SIGNED_OUT') {
+        setStore((prev) => ({ ...prev, session: null }));
+      }
+    });
+
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    const recipientId = store.session?.uid;
+    if (!recipientId || !supabaseConfigured) return;
+    const channel = subscribeToTalentNotifications(recipientId, () => {
+      void fetchTalentNotifications()
+        .then((notifications) => {
+          setStore((prev) => ({
+            ...prev,
+            notifications: {
+              ...prev.notifications,
+              [recipientId]: notifications,
+            },
+          }));
+        })
+        .catch(() => {
+          // A transient notification refresh must not interrupt the active session.
+        });
+    });
+    return () => {
+      void channel.unsubscribe();
+    };
+  }, [store.session?.uid]);
+
+  useEffect(() => {
+    if (!activeConvId || !store.session || !supabaseConfigured) return;
+    const channel = subscribeToTalentMessages(activeConvId, (message) => {
+      setStore((prev) => {
+        const existing = prev.chatMessages[activeConvId] ?? [];
+        if (existing.some((item) => item.id === message.id)) return prev;
+        const conversation = prev.conversations.find((item) => item.id === activeConvId);
+        const senderName = prev.profiles.find((profile) => profile.userId === message.sender_id)?.displayName ?? 'Creator';
+        const mapped: ChatMessage = {
+          id: message.id,
+          conversationId: message.conversation_id,
+          memberUids: conversation?.memberUids ?? [store.session?.uid ?? ''],
+          senderId: message.sender_id,
+          senderName,
+          text: message.body,
+          sharedPostId: null,
+          sharedPostTitle: null,
+          encrypted: false,
+          createdAt: Date.parse(message.created_at) || Date.now(),
+        };
+        return {
+          ...prev,
+          chatMessages: {
+            ...prev.chatMessages,
+            [activeConvId]: [...existing, mapped],
+          },
+          conversations: prev.conversations.map((item) => item.id === activeConvId
+            ? { ...item, lastMessage: mapped.text.slice(0, 490), lastSenderId: mapped.senderId, updatedAt: mapped.createdAt }
+            : item),
+        };
+      });
+    });
+    return () => {
+      if (supabase) void supabase.removeChannel(channel);
+    };
+  }, [activeConvId, store.session?.uid]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', store.darkTheme);
@@ -347,42 +594,50 @@ export function App() {
   };
 
   const handleAuth = (forceOnboarding: boolean) => {
-    const defaultSession = {
-      uid: 'local_creator_01',
-      email: 'creator@talentunbound.app',
-      displayName: 'MUSIC',
-      photoUrl: OFFICIAL_APP_ICON,
-    };
-    const actionToResume = pendingAction;
+    setAuthInitialMode(forceOnboarding ? 'signup' : 'login');
+    setAuthFlowOpen(true);
     setAuthPromptOpen(false);
-    setStore((prev) => {
-      const next = bootstrapSession(prev, defaultSession, forceOnboarding);
-      const acct = next.privateAccounts[defaultSession.uid];
-      const needs2FA =
-        !forceOnboarding && Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
-      if (needs2FA) {
-        setTwoFactorUnlocked(false);
-        return next;
-      }
-      setTwoFactorUnlocked(true);
-      const isDoneOnboarding = next.onboardingDoneByUid[defaultSession.uid] ?? false;
-      if (isDoneOnboarding && actionToResume) {
-        return executePendingAction(actionToResume, next, defaultSession.uid);
-      }
-      return next;
-    });
   };
 
-  const handleSignOut = () => {
-    setStore((prev) => ({ ...prev, session: null }));
+  const handleAuthenticated = async (user: AuthenticatedTalentUser) => {
+    const { error } = await requireSupabase().from('tu_profiles').upsert(
+      { user_id: user.uid, display_name: user.displayName },
+      { onConflict: 'user_id' },
+    );
+    if (error) throw new Error(`Account authenticated, but profile setup failed: ${error.message}`);
+    const trustedRole = await getTrustedRoleForUser(user.uid);
+    setStore((prev) => {
+      const next = bootstrapSession(prev, user, authInitialMode === 'signup');
+      return {
+        ...next,
+        profiles: next.profiles.map((profile) =>
+          profile.userId === user.uid ? { ...profile, role: trustedRole } : profile,
+        ),
+      };
+    });
     setPendingAction(null);
     setAuthPromptOpen(false);
-    setViewedProfileUid(null);
-    setShowCreateSheet(false);
-    setShowLiveStudio(false);
-    setActiveConvId(null);
     setActiveTab('home');
-    setToast('Signed out — continue watching as guest');
+    setToast('You are signed in with your Talent Unbound account.');
+  };
+
+  const handleSignOut = async () => {
+    try {
+      const { error } = await signOutFromSupabase();
+      if (error) throw error;
+      setStore((prev) => ({ ...prev, session: null }));
+      setPendingAction(null);
+      setAuthPromptOpen(false);
+      setAuthFlowOpen(false);
+      setViewedProfileUid(null);
+      setShowCreateSheet(false);
+      setShowLiveStudio(false);
+      setActiveConvId(null);
+      setActiveTab('home');
+      setToast('Signed out securely.');
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not sign out. Please retry.');
+    }
   };
 
   const isGuest = !session;
@@ -418,11 +673,9 @@ export function App() {
     ? store.adCampaigns.filter((c) => c.userId === uid)
     : [];
   const myRole = myProfile?.role ?? 'USER';
-  const isAdminUser = Boolean(
-    session &&
-      (session.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() ||
-        canAccessAdminConsole(myRole)),
-  );
+  // Never grant admin UI access from a client-controlled email comparison.
+  // Privileged roles must come from a trusted server-side role lookup.
+  const isAdminUser = Boolean(session && canAccessAdminConsole(myRole));
   const visibleReports = isAdminUser
     ? store.reports
     : uid
@@ -494,7 +747,7 @@ export function App() {
         initialEmail={session.email}
         initialPhotoUrl={myProfile?.avatarUrl ?? session.photoUrl}
         onCheckHandle={(handle) => isHandleAvailable(store, uid, handle)}
-        onComplete={(data) => {
+        onComplete={async (data) => {
           const actionToResume = pendingAction;
           setStore((prev) => {
             const { next, error } = updateProfileData(prev, uid, {
@@ -536,7 +789,19 @@ export function App() {
             }
             return completed;
           });
-          setToast('Akaunti yako imekamilika! Karibu Talent Unbound.');
+          let cloudProfileSynced = true;
+          try {
+            await updateTalentCloudProfile({
+              displayName: data.displayName,
+              handle: data.handle,
+              bio: data.bio,
+            });
+          } catch {
+            cloudProfileSynced = false;
+          }
+          setToast(cloudProfileSynced
+            ? 'Akaunti yako imekamilika! Karibu Talent Unbound.'
+            : 'Profile saved locally; cloud sync is waiting for the database deployment.');
         }}
         onSkip={() => {
           const actionToResume = pendingAction;
@@ -628,30 +893,76 @@ export function App() {
               unreadMessagesCount={unreadMessagesCount}
               unreadNotifsCount={unreadNotifsCount}
               commentsByPost={store.comments}
-              onLikePost={(postId) => {
+              onLikePost={async (postId) => {
                 if (!requireAuthOrPrompt({ type: 'LIKE_POST', postId })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(likePostData(prev, uid, postId), uid, postId),
-                );
+                try {
+                  const liked = await toggleTalentPostLike(postId);
+                  setStore((prev) => {
+                    const current = prev.likedPostIds[uid] ?? [];
+                    const nextIds = liked
+                      ? (current.includes(postId) ? current : [...current, postId])
+                      : current.filter((id) => id !== postId);
+                    return recordWatchHistoryData({
+                      ...prev,
+                      likedPostIds: { ...prev.likedPostIds, [uid]: nextIds },
+                      posts: prev.posts.map((post) => post.id === postId
+                        ? { ...post, likesCount: Math.max(0, post.likesCount + (liked ? 1 : -1)) }
+                        : post),
+                    }, uid, postId);
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update like.');
+                }
               }}
               onSharePost={handleSharePost}
-              onAddComment={(postId, text) => {
+              onAddComment={async (postId, text) => {
                 if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId),
-                );
+                try {
+                  const saved = await addTalentComment(postId, text);
+                  setStore((prev) => {
+                    const next = addCommentData(prev, uid, postId, text);
+                    const list = next.comments[postId] ?? [];
+                    const lastIndex = list.length - 1;
+                    if (lastIndex < 0) return next;
+                    const createdAt = Date.parse(saved.created_at) || Date.now();
+                    const comments = [...list];
+                    comments[lastIndex] = { ...comments[lastIndex], id: saved.id, createdAt };
+                    return recordWatchHistoryData({
+                      ...next,
+                      comments: { ...next.comments, [postId]: comments },
+                    }, uid, postId);
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not publish comment.');
+                }
               }}
-              onDeleteComment={(postId, commentId) => {
+              onDeleteComment={async (postId, commentId) => {
                 if (isGuest) return;
-                setStore((prev) => {
-                  const res = deleteCommentData(prev, uid, postId, commentId);
-                  setToast(res.ok ? 'Comment deleted' : res.error ?? 'Denied');
-                  return res.next;
-                });
+                try {
+                  await deleteTalentComment(postId, commentId);
+                  setStore((prev) => {
+                    const res = deleteCommentData(prev, uid, postId, commentId);
+                    setToast(res.ok ? 'Comment deleted' : res.error ?? 'Denied');
+                    return res.next;
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not delete comment.');
+                }
               }}
-              onToggleCommentLike={(commentId) => {
+              onToggleCommentLike={async (commentId) => {
                 if (!requireAuthOrPrompt({ type: 'TOGGLE_COMMENT_LIKE', commentId })) return;
-                setStore((prev) => toggleCommentLikeData(prev, uid, commentId));
+                try {
+                  const liked = await toggleTalentCommentLike(commentId);
+                  setStore((prev) => {
+                    const current = prev.likedCommentIds[uid] ?? [];
+                    const nextIds = liked
+                      ? (current.includes(commentId) ? current : [...current, commentId])
+                      : current.filter((id) => id !== commentId);
+                    return { ...prev, likedCommentIds: { ...prev.likedCommentIds, [uid]: nextIds } };
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update comment reaction.');
+                }
               }}
               onTogglePinComment={(postId, commentId) => {
                 if (isGuest) return;
@@ -671,25 +982,41 @@ export function App() {
                   return res.next;
                 });
               }}
-              onSaveOffline={(post) => {
+              onSaveOffline={async (post) => {
                 if (!requireAuthOrPrompt({ type: 'SAVE_POST', postId: post.id })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(
-                    toggleFavoritePostData(
-                      toggleSaveOfflineData(prev, post, true),
+                try {
+                  await saveTalentPost(post.id);
+                  setStore((prev) =>
+                    recordWatchHistoryData(
+                      toggleFavoritePostData(
+                        toggleSaveOfflineData(prev, post, true),
+                        uid,
+                        post.id,
+                      ),
                       uid,
                       post.id,
                     ),
-                    uid,
-                    post.id,
-                  ),
-                );
-                setToast('Saved offline & added to Favorites');
+                  );
+                  setToast('Saved offline & added to Favorites');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not save post.');
+                }
               }}
-              onFollowCreator={(targetUid) => {
+              onFollowCreator={async (targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
-                setStore((prev) => followCreatorData(prev, uid, targetUid));
-                setToast('Follow updated!');
+                try {
+                  const following = await toggleTalentFollow(targetUid);
+                  setStore((prev) => {
+                    const current = prev.followedUids[uid] ?? [];
+                    const nextIds = following
+                      ? (current.includes(targetUid) ? current : [...current, targetUid])
+                      : current.filter((id) => id !== targetUid);
+                    return { ...prev, followedUids: { ...prev.followedUids, [uid]: nextIds } };
+                  });
+                  setToast(following ? 'Creator followed!' : 'Creator unfollowed.');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update follow.');
+                }
               }}
               onBlockUser={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId: targetUid, reason: 'Block user' })) return;
@@ -700,12 +1027,15 @@ export function App() {
                     : 'User blocked',
                 );
               }}
-              onReportPost={(postId, reason) => {
+              onReportPost={async (postId, reason) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId, reason })) return;
-                setStore((prev) =>
-                  submitReportData(prev, uid, 'POST', postId, reason),
-                );
-                setToast('Report submitted to moderation');
+                try {
+                  await submitTalentReport('POST', postId, reason);
+                  setStore((prev) => submitReportData(prev, uid, 'POST', postId, reason));
+                  setToast('Report submitted to moderation');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not submit report.');
+                }
               }}
               onOpenLiveRoom={(streamId) => {
                 setActiveLiveId(streamId);
@@ -847,46 +1177,109 @@ export function App() {
                   };
                 })
               }
-              onMarkNotificationRead={(notifId) =>
-                setStore((prev) => markNotificationReadData(prev, uid, notifId))
-              }
-              onMarkAllNotificationsRead={() =>
-                setStore((prev) => markAllNotificationsReadData(prev, uid))
-              }
-              onAddStory={(text) =>
-                setStore((prev) => addStoryData(prev, uid, text))
-              }
+              onMarkNotificationRead={async (notifId) => {
+                try {
+                  await markTalentNotificationRead(notifId);
+                  setStore((prev) => markNotificationReadData(prev, uid, notifId));
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update notification.');
+                }
+              }}
+              onMarkAllNotificationsRead={async () => {
+                try {
+                  await markAllTalentNotificationsRead();
+                  setStore((prev) => markAllNotificationsReadData(prev, uid));
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update notifications.');
+                }
+              }}
+              onAddStory={async (text) => {
+                try {
+                  await createTalentStory({ body: text, mediaType: 'TEXT' });
+                  setStore((prev) => addStoryData(prev, uid, text));
+                  setToast('Story published.');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not publish story.');
+                }
+              }}
               onSelectConversation={(convId) => {
                 setActiveConvId(convId);
                 if (convId) {
                   setStore((prev) => markConversationReadData(prev, convId));
                 }
               }}
-              onStartChatWith={(creator) => {
-                setStore((prev) => {
-                  const { next, convId } = getOrCreateConversationData(
-                    prev,
-                    uid,
-                    creator,
-                  );
-                  setActiveConvId(convId);
-                  return next;
-                });
+              onStartChatWith={async (creator) => {
+                const existing = store.conversations.find((conversation) =>
+                  conversation.memberUids.length === 2
+                  && conversation.memberUids.includes(uid)
+                  && conversation.memberUids.includes(creator.userId),
+                );
+                if (existing) {
+                  setActiveConvId(existing.id);
+                  return;
+                }
+                try {
+                  const cloudConversationId = await createTalentConversation([creator.userId]);
+                  setStore((prev) => {
+                    const { next, convId: localId } = getOrCreateConversationData(prev, uid, creator);
+                    const localConversation = next.conversations.find((conversation) => conversation.id === localId);
+                    if (!localConversation) return next;
+                    return {
+                      ...next,
+                      conversations: [
+                        { ...localConversation, id: cloudConversationId },
+                        ...next.conversations.filter((conversation) => conversation.id !== localId),
+                      ],
+                    };
+                  });
+                  setActiveConvId(cloudConversationId);
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not start conversation.');
+                }
               }}
-              onSendMessage={(conv, text) =>
-                setStore((prev) =>
-                  sendDirectMessageData(prev, uid, conv, text),
-                )
-              }
+              onSendMessage={async (conv, text) => {
+                try {
+                  const saved = await sendTalentMessage(conv.id, text);
+                  setStore((prev) => {
+                    const existing = prev.chatMessages[conv.id] ?? [];
+                    if (existing.some((message) => message.id === saved.id)) return prev;
+                    const mapped: ChatMessage = {
+                      id: saved.id,
+                      conversationId: saved.conversation_id,
+                      memberUids: conv.memberUids,
+                      senderId: saved.sender_id,
+                      senderName: prev.profiles.find((profile) => profile.userId === saved.sender_id)?.displayName ?? 'Creator',
+                      text: saved.body,
+                      sharedPostId: null,
+                      sharedPostTitle: null,
+                      encrypted: false,
+                      createdAt: Date.parse(saved.created_at) || Date.now(),
+                    };
+                    return {
+                      ...prev,
+                      chatMessages: { ...prev.chatMessages, [conv.id]: [...existing, mapped] },
+                      conversations: prev.conversations.map((item) => item.id === conv.id
+                        ? { ...item, lastMessage: mapped.text.slice(0, 490), lastSenderId: mapped.senderId, updatedAt: mapped.createdAt }
+                        : item),
+                    };
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not send message.');
+                }
+              }}
               onBlockUser={(targetUid) => {
                 setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
                 setToast('User blocked');
               }}
-              onReportUser={(targetUid, reason) =>
-                setStore((prev) =>
-                  submitReportData(prev, uid, 'USER', targetUid, reason),
-                )
-              }
+              onReportUser={async (targetUid, reason) => {
+                try {
+                  await submitTalentReport('USER', targetUid, reason);
+                  setStore((prev) => submitReportData(prev, uid, 'USER', targetUid, reason));
+                  setToast('Report submitted to moderation');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not submit report.');
+                }
+              }}
               onToast={setToast}
               onBack={() => setActiveTab('home')}
             />
@@ -1095,12 +1488,21 @@ export function App() {
               onToggleDarkTheme={(dark) =>
                 setStore((prev) => ({ ...prev, darkTheme: dark }))
               }
-              onUpdateProfile={(data) => {
+              onUpdateProfile={async (data) => {
                 setStore((prev) => {
                   const { next, error } = updateProfileData(prev, uid, data);
                   setToast(error ?? 'Profile updated');
                   return next;
                 });
+                try {
+                  await updateTalentCloudProfile({
+                    displayName: data.displayName,
+                    handle: data.handle,
+                    bio: data.bio,
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Cloud profile sync failed.');
+                }
               }}
               onEnable2FA={async (pin, phone) => {
                 const hash = await hashPin(pin);
@@ -1356,10 +1758,34 @@ export function App() {
             onDeleteDraft={(draftId) =>
               setStore((prev) => deleteDraftData(prev, uid, draftId))
             }
-            onPublish={(post) => {
-              setStore((prev) => createPostData(prev, uid, post));
+            onPublish={async (post) => {
+              if (!supabaseConfigured) {
+                throw new Error('Secure cloud publishing is not configured yet.');
+              }
+              const mediaPath = post.mediaFile ? await uploadTalentMedia(post.mediaFile) : null;
+              const created = await createTalentPost({
+                caption: post.caption,
+                mediaPath,
+                mediaType: post.mediaType === 'PHOTO' ? 'IMAGE' : post.mediaType,
+                visibility: post.visibility,
+                category: post.category,
+                hashtags: post.hashtags,
+                monetizedAd: post.monetizedAd,
+                allowComments: post.allowComments,
+                allowDownloads: post.allowDownloads,
+              });
+              let mediaUrl: string | null = null;
+              if (mediaPath) {
+                try {
+                  mediaUrl = await getSignedTalentPostMediaUrl(created.id);
+                } catch {
+                  setToast('Post saved securely. Media preview will appear after the media service is deployed.');
+                }
+              }
+              const { mediaFile: _mediaFile, ...localPost } = post;
+              setStore((prev) => createPostData(prev, uid, { ...localPost, mediaUrl }));
               setActiveTab('home');
-              setToast('Published to Talent Unbound!');
+              if (!mediaPath || mediaUrl) setToast('Published to Talent Unbound!');
             }}
             onToast={setToast}
           />
@@ -1376,12 +1802,24 @@ export function App() {
       {/* PNG Logo Startup Splash Screen */}
       {showSplash && <StartupSplash onFinish={() => setShowSplash(false)} />}
 
+      <AuthFlowModal
+        key={`${authInitialMode}-${authFlowOpen}`}
+        open={authFlowOpen}
+        initialMode={authInitialMode}
+        onClose={() => setAuthFlowOpen(false)}
+        onAuthenticated={handleAuthenticated}
+      />
       {/* Guest Action Auth Prompt Modal */}
       <AuthPromptModal
         open={authPromptOpen}
         pendingAction={pendingAction}
         onCreateAccount={() => handleAuth(true)}
         onLogIn={() => handleAuth(false)}
+        onForgotPassword={() => {
+          setAuthInitialMode('recovery');
+          setAuthFlowOpen(true);
+          setAuthPromptOpen(false);
+        }}
         onDismiss={() => {
           setAuthPromptOpen(false);
           setPendingAction(null);
