@@ -93,7 +93,7 @@ export function AuthPromptModal({
               <div className="space-y-3 rounded-2xl border border-[#10d981]/35 bg-[#10d981]/10 p-4 text-center">
                 <CheckCircle2 className="mx-auto h-8 w-8 text-[#10d981]" />
                 <p className="text-xs leading-relaxed text-[#d8c8eb]">
-                  Reset request saved for <strong className="text-white">{resetEmail}</strong>. In live production, a secure one-time link is emailed via your auth provider.
+                  Password recovery is not connected yet. We will not claim a reset email was sent until a real authentication provider confirms it.
                 </p>
                 <button
                   type="button"
@@ -120,8 +120,8 @@ export function AuthPromptModal({
                 />
                 <button
                   type="button"
-                  disabled={!resetEmail.trim().includes('@')}
-                  onClick={() => setResetSent(true)}
+                  disabled
+                  onClick={() => setResetSent(false)}
                   className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink disabled:opacity-40 cursor-pointer"
                 >
                   Send Reset Link
