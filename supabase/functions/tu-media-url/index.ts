@@ -84,14 +84,14 @@ Deno.serve(async (request: Request) => {
   });
   const { data: signed, error: signedError } = await adminClient.storage
     .from('talent-unbound-media')
-    .createSignedUrl(mediaPath, 60);
+    .createSignedUrl(mediaPath, 3600);
 
   if (signedError || !signed?.signedUrl) {
     return Response.json({ error: 'Could not create media URL' }, { status: 502, headers });
   }
 
   return Response.json(
-    { signed_url: signed.signedUrl, expires_in: 60 },
+    { signed_url: signed.signedUrl, expires_in: 3600 },
     { status: 200, headers: { ...headers, 'Cache-Control': 'no-store' } },
   );
 });
