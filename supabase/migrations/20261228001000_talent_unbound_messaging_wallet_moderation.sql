@@ -70,7 +70,7 @@ alter table public.tu_reports enable row level security;
 drop policy if exists "tu_conversations_member_read" on public.tu_conversations;
 create policy "tu_conversations_member_read" on public.tu_conversations for select to authenticated using (exists (select 1 from public.tu_conversation_members m where m.conversation_id=id and m.user_id=auth.uid()));
 drop policy if exists "tu_conversation_members_self_or_peer_read" on public.tu_conversation_members;
-create policy "tu_conversation_members_self_or_peer_read" on public.tu_conversation_members for select to authenticated using (exists (select 1 from public.tu_conversation_members m where m.conversation_id=conversation_id and m.user_id=auth.uid()));
+create policy "tu_conversation_members_self_or_peer_read" on public.tu_conversation_members for select to authenticated using (exists (select 1 from public.tu_conversation_members m where m.conversation_id=tu_conversation_members.conversation_id and m.user_id=auth.uid()));
 drop policy if exists "tu_messages_member_read" on public.tu_messages;
 create policy "tu_messages_member_read" on public.tu_messages for select to authenticated using (exists (select 1 from public.tu_conversation_members m where m.conversation_id=tu_messages.conversation_id and m.user_id=auth.uid()));
 drop policy if exists "tu_messages_sender_member_insert" on public.tu_messages;
