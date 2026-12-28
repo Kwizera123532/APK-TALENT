@@ -142,7 +142,7 @@ CREATE POLICY "tu_payout_methods_admin_update"
   USING (public.tu_has_min_role(auth.uid(), 'GRSEI_ADMIN'))
   WITH CHECK (public.tu_has_min_role(auth.uid(), 'GRSEI_ADMIN'));
 
-GRANT SELECT, INSERT ON public.tu_creator_payout_methods TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.tu_creator_payout_methods TO authenticated;
 
 -- Enforce payout arithmetic in the database, not only in the UI.
 DO $$
