@@ -869,6 +869,13 @@ export async function fetchTalentSocialState(): Promise<{
 
 export async function fetchTalentStories(): Promise<CreatorStory[]> {
   const client = requireSupabase();
+  // Opportunistically prune expired stories on authenticated feed refresh.
+  // Cleanup is server-side and fail-soft so a maintenance outage does not hide active stories.
+  try {
+    await client.functions.invoke('tu-cleanup-expired-stories', { body: {} });
+  } catch {
+    // Expired stories are still filtered below; media cleanup can retry next refresh.
+  }
   const { data, error } = await client
     .from('tu_stories')
     .select('id, author_id, body, media_path, media_type, created_at, expires_at')
