@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { UserRole } from '../types/talent';
+import type { ChatMessage, Conversation, UserRole } from '../types/talent';
 import { validateUploadFile } from '../utils/securityPolicy';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
@@ -521,4 +521,88 @@ export async function toggleTalentCommentLike(commentId: string): Promise<boolea
   });
   if (error) throw new Error(`Could not like comment: ${error.message}`);
   return true;
+}
+
+
+export async function fetchTalentConversations(): Promise<{
+  conversations: Conversation[];
+  chatMessages: Record<string, ChatMessage[]>;
+}> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to load conversations.');
+  const currentUserId = userData.user.id;
+
+  const { data: rows, error } = await client
+    .from('tu_conversations')
+    .select('id, created_by, created_at, updated_at, tu_conversation_members(user_id)')
+    .order('updated_at', { ascending: false })
+    .limit(100);
+  if (error) throw new Error(`Could not load conversations: ${error.message}`);
+  if (!rows?.length) return { conversations: [], chatMessages: {} };
+
+  const conversationIds = rows.map((row) => row.id);
+  const memberIds = [...new Set(rows.flatMap((row) =>
+    (row.tu_conversation_members ?? []).map((member: { user_id: string }) => member.user_id),
+  ))];
+  const { data: profiles, error: profilesError } = await client
+    .from('tu_profiles')
+    .select('user_id, display_name')
+    .in('user_id', memberIds);
+  if (profilesError) throw new Error(`Could not load conversation members: ${profilesError.message}`);
+  const names = new Map((profiles ?? []).map((profile) => [profile.user_id, profile.display_name || 'Creator']));
+
+  const { data: messages, error: messagesError } = await client
+    .from('tu_messages')
+    .select('id, conversation_id, sender_id, body, created_at, edited_at')
+    .in('conversation_id', conversationIds)
+    .order('created_at', { ascending: true })
+    .limit(5000);
+  if (messagesError) throw new Error(`Could not load conversation messages: ${messagesError.message}`);
+
+  const chatMessages: Record<string, ChatMessage[]> = {};
+  for (const message of messages ?? []) {
+    const rowMembers = rows.find((row) => row.id === message.conversation_id)?.tu_conversation_members ?? [];
+    const memberUids = rowMembers.map((member: { user_id: string }) => member.user_id);
+    const list = chatMessages[message.conversation_id] ?? [];
+    list.push({
+      id: message.id,
+      conversationId: message.conversation_id,
+      memberUids,
+      senderId: message.sender_id,
+      senderName: names.get(message.sender_id) ?? 'Creator',
+      text: message.body,
+      sharedPostId: null,
+      sharedPostTitle: null,
+      encrypted: false,
+      createdAt: Date.parse(message.created_at) || Date.now(),
+    });
+    chatMessages[message.conversation_id] = list;
+  }
+
+  const conversations: Conversation[] = rows.map((row) => {
+    const memberUids = (row.tu_conversation_members ?? []).map(
+      (member: { user_id: string }) => member.user_id,
+    );
+    const otherIds = memberUids.filter((memberId: string) => memberId !== currentUserId);
+    const otherId = otherIds[0] ?? currentUserId;
+    const lastMessage = chatMessages[row.id]?.at(-1);
+    const createdAt = Date.parse(row.created_at) || Date.now();
+    return {
+      id: row.id,
+      memberUids,
+      participantAId: currentUserId,
+      participantAName: names.get(currentUserId) ?? 'Creator',
+      participantBId: otherId,
+      participantBName: names.get(otherId) ?? 'Creator',
+      lastMessage: lastMessage?.text.slice(0, 490) ?? 'Conversation started',
+      lastSenderId: lastMessage?.senderId ?? row.created_by,
+      unreadCount: 0,
+      encrypted: false,
+      createdAt,
+      updatedAt: Date.parse(row.updated_at) || createdAt,
+    };
+  });
+
+  return { conversations, chatMessages };
 }
