@@ -10,6 +10,29 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT ?? 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
+const aiRequestWindows = new Map<string, { count: number; resetAt: number }>();
+const AI_REQUEST_LIMIT = 10;
+const AI_REQUEST_WINDOW_MS = 60_000;
+
+function allowAiRequest(req: Request): { allowed: boolean; retryAfterSeconds: number } {
+  const now = Date.now();
+  const forwarded = req.headers['x-forwarded-for'];
+  const clientIp = (typeof forwarded === 'string' ? forwarded.split(',')[0]?.trim() : '') || req.socket.remoteAddress || 'unknown';
+  for (const [key, value] of aiRequestWindows) {
+    if (value.resetAt <= now) aiRequestWindows.delete(key);
+  }
+  const current = aiRequestWindows.get(clientIp);
+  if (!current || current.resetAt <= now) {
+    aiRequestWindows.set(clientIp, { count: 1, resetAt: now + AI_REQUEST_WINDOW_MS });
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  if (current.count >= AI_REQUEST_LIMIT) {
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((current.resetAt - now) / 1000)) };
+  }
+  current.count += 1;
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
 const CHAT_WITH_TU_SYSTEM_INSTRUCTION = `You are CHAT WITH TU, the official AI Support Assistant for TALENT UNBOUND (an independent global short-form video and creator economy platform operated by GRSEI Digital Team).
 
 Follow these rules strictly:
@@ -47,6 +70,13 @@ async function startServer() {
 
   // CHAT WITH TU — server-side Gemini Interactions API (never exposes API key to client)
   app.post('/api/support/chat', async (req: Request, res: Response) => {
+    const rateLimit = allowAiRequest(req);
+    if (!rateLimit.allowed) {
+      res.setHeader('Retry-After', String(rateLimit.retryAfterSeconds));
+      res.status(429).json({ error: 'AI_SUPPORT_RATE_LIMITED', message: 'Too many support requests. Please wait a minute and try again.' });
+      return;
+    }
+
     const apiKey = (process.env.GEMINI_API_KEY ?? '').trim();
     if (!apiKey) {
       res.status(503).json({
@@ -116,10 +146,11 @@ async function startServer() {
         model: 'gemini-helium',
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Upstream AI request failed.';
+      // Keep provider details in server logs only; never expose internal errors or credentials to clients.
+      console.error('CHAT WITH TU upstream request failed:', err);
       res.status(502).json({
         error: 'AI_UPSTREAM_ERROR',
-        message: `CHAT WITH TU is temporarily unavailable: ${msg}`,
+        message: 'CHAT WITH TU is temporarily unavailable. Please try again or use CHAT TO HUMAN.',
       });
     }
   });
