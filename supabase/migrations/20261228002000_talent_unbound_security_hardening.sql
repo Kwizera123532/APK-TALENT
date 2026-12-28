@@ -68,7 +68,7 @@ begin
 
   insert into public.tu_conversation_members (conversation_id, user_id)
   select v_conversation_id, member_id
-  from unnest(v_members) as member_id;
+  from unnest(v_members) as members(member_id);
 
   return v_conversation_id;
 end;
