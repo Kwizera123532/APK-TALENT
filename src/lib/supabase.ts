@@ -108,6 +108,11 @@ export type TalentCloudPost = {
   caption: string;
   media_path: string | null;
   media_type: 'VIDEO' | 'IMAGE' | 'TEXT';
+  category: string;
+  hashtags: string[];
+  monetized_ad: boolean;
+  allow_comments: boolean;
+  allow_downloads: boolean;
   visibility: 'public' | 'followers' | 'private';
   created_at: string;
   author: {
@@ -145,6 +150,11 @@ export async function createTalentPost(input: {
   mediaPath: string | null;
   mediaType: 'VIDEO' | 'IMAGE' | 'TEXT';
   visibility?: 'public' | 'followers' | 'private';
+  category?: string;
+  hashtags?: string[];
+  monetizedAd?: boolean;
+  allowComments?: boolean;
+  allowDownloads?: boolean;
 }) {
   const client = requireSupabase();
   const { data: userData, error: userError } = await client.auth.getUser();
@@ -169,8 +179,13 @@ export async function createTalentPost(input: {
       media_path: mediaPath,
       media_type: input.mediaType,
       visibility: input.visibility ?? 'public',
+      category: input.category?.trim().slice(0, 60) || 'Talent',
+      hashtags: (input.hashtags ?? []).map((tag) => tag.trim().replace(/^#/, '').slice(0, 40)).filter(Boolean).slice(0, 30),
+      monetized_ad: Boolean(input.monetizedAd),
+      allow_comments: input.allowComments ?? true,
+      allow_downloads: input.allowDownloads ?? false,
     })
-    .select('id, author_id, caption, media_path, media_type, visibility, created_at')
+    .select('id, author_id, caption, media_path, media_type, visibility, category, hashtags, monetized_ad, allow_comments, allow_downloads, created_at')
     .single();
   if (error) throw new Error(`Could not publish post: ${error.message}`);
   return data;
