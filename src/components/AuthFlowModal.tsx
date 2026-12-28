@@ -85,7 +85,7 @@ export function AuthFlowModal({ open, initialMode, onClose, onAuthenticated }: A
       } else if (mode === 'signup') {
         if (displayName.trim().length < 2) throw new Error('Enter your display name (at least 2 characters).');
         if (password.length < 8) throw new Error('Use a password with at least 8 characters.');
-        await requestSignupEmailOtp({ email, password, displayName });
+        await requestSignupEmailOtp({ email, displayName });
         setEmailCode('');
         setMode('verify-email');
         setNotice('We sent a 6-digit verification code to your email. Enter it below to activate your account.');
