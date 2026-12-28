@@ -589,6 +589,28 @@ export async function deleteTalentPost(postId: string): Promise<void> {
   const client = requireSupabase();
   const { data: userData, error: userError } = await client.auth.getUser();
   if (userError || !userData.user) throw new Error('Sign in to delete posts.');
+
+  // Read the media path under the caller's RLS scope before deleting anything.
+  const { data: post, error: readError } = await client
+    .from('tu_posts')
+    .select('id, media_path, author_id')
+    .eq('id', postId)
+    .eq('author_id', userData.user.id)
+    .maybeSingle();
+  if (readError) throw new Error(`Could not read post before deletion: ${readError.message}`);
+  if (!post) throw new Error('Post not found or you do not have permission to delete it.');
+
+  const mediaPath = typeof post.media_path === 'string' ? post.media_path : null;
+  if (mediaPath) {
+    if (!mediaPath.startsWith(`${userData.user.id}/`) || mediaPath.includes('..')) {
+      throw new Error('Post media path failed ownership validation; deletion was stopped.');
+    }
+    const { error: mediaError } = await client.storage
+      .from('talent-unbound-media')
+      .remove([mediaPath]);
+    if (mediaError) throw new Error(`Could not remove post media; post was not deleted: ${mediaError.message}`);
+  }
+
   const { data, error } = await client
     .from('tu_posts')
     .delete()
