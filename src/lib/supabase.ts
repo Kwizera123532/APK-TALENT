@@ -159,6 +159,36 @@ export async function uploadTalentMedia(file: File): Promise<string> {
   return path;
 }
 
+
+export async function uploadTalentAvatar(file: File): Promise<string> {
+  const client = requireSupabase();
+  const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+  if (!allowedTypes.has(file.type)) throw new Error('Choose a JPG, PNG, WebP, or GIF profile photo.');
+  if (file.size <= 0 || file.size > 5 * 1024 * 1024) throw new Error('Profile photos must be smaller than 5 MB.');
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in before uploading a profile photo.');
+  const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[file.type];
+  const path = `${userData.user.id}/avatars/${crypto.randomUUID()}.${extension}`;
+  const { error } = await client.storage.from('talent-unbound-media').upload(path, file, {
+    cacheControl: '3600', contentType: file.type, upsert: false,
+  });
+  if (error) throw new Error(`Profile photo upload failed: ${error.message}`);
+  return path;
+}
+
+export async function getSignedTalentAvatarUrls(userIds: string[]): Promise<Record<string, string>> {
+  const ids = [...new Set(userIds.filter((id) => typeof id === 'string' && id.length <= 64))].slice(0, 100);
+  if (!ids.length) return {};
+  const { data, error } = await requireSupabase().functions.invoke('tu-media-url', {
+    body: { profile_ids: ids },
+  });
+  if (error) throw new Error(`Could not authorize profile photos: ${error.message}`);
+  if (!data || typeof data.avatar_urls !== 'object' || data.avatar_urls === null) {
+    throw new Error('Media service returned invalid profile photo URLs.');
+  }
+  return data.avatar_urls as Record<string, string>;
+}
+
 export async function createTalentPost(input: {
   caption: string;
   mediaPath: string | null;
