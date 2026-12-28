@@ -1,156 +1,19 @@
-name: Deploy Talent Unbound Sandbox Backend
+name: BLOCKED - Legacy Talent Unbound Sandbox Deployment
 
 on:
   workflow_dispatch:
-    inputs:
-      release_branch:
-        description: "Branch to deploy"
-        required: true
-        default: "feat/talent-unbound-paypal-backend"
-        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: talent-unbound-supabase-sandbox
-  cancel-in-progress: false
-
 jobs:
-  deploy-sandbox:
+  blocked:
     runs-on: ubuntu-latest
-    env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-      PAYPAL_CLIENT_ID: ${{ secrets.PAYPAL_CLIENT_ID }}
-      PAYPAL_CLIENT_SECRET: ${{ secrets.PAYPAL_CLIENT_SECRET }}
-      TALENT_UNBOUND_COIN_PACKS_JSON: ${{ secrets.TALENT_UNBOUND_COIN_PACKS_JSON }}
-      TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON: ${{ secrets.TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON }}
-      APP_URL: ${{ secrets.APP_URL }}
-      APP_ALLOWED_ORIGIN: ${{ secrets.APP_ALLOWED_ORIGIN }}
-      TALENT_UNBOUND_OWNER_EMAIL: ${{ secrets.TALENT_UNBOUND_OWNER_EMAIL }}
     steps:
-      - name: Checkout deployment branch
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.release_branch }}
-
-      - name: Validate Sandbox deployment secrets
+      - name: Stop unsafe legacy deployment
         shell: bash
         run: |
-          set -euo pipefail
-          for name in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD PAYPAL_CLIENT_ID PAYPAL_CLIENT_SECRET TALENT_UNBOUND_COIN_PACKS_JSON TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON APP_URL APP_ALLOWED_ORIGIN TALENT_UNBOUND_OWNER_EMAIL; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Missing GitHub Actions secret: $name"
-              exit 1
-            fi
-          done
-
-      - name: Install Supabase CLI
-        uses: supabase/setup-cli@v1
-        with:
-          version: 2.67.1
-
-      - name: Link existing Supabase project
-        run: supabase link --project-ref sppegdlvstfbhovhparh
-
-      - name: Apply isolated Talent Unbound migrations
-        run: supabase db push --yes
-
-      - name: Configure server-only PayPal and app secrets
-        shell: bash
-        run: |
-          set -euo pipefail
-          supabase secrets set --project-ref sppegdlvstfbhovhparh --yes \
-            TU_PAYPAL_ENV=sandbox \
-            TU_PAYPAL_CLIENT_ID="$PAYPAL_CLIENT_ID" \
-            TU_PAYPAL_CLIENT_SECRET="$PAYPAL_CLIENT_SECRET" \
-            TU_TALENT_UNBOUND_COIN_PACKS_JSON="$TALENT_UNBOUND_COIN_PACKS_JSON" \
-            TU_TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON="$TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON" \
-            TU_APP_URL="$APP_URL" \
-            TU_APP_ALLOWED_ORIGIN="$APP_ALLOWED_ORIGIN" \
-            TU_TALENT_UNBOUND_OWNER_EMAIL="$TALENT_UNBOUND_OWNER_EMAIL" \
-            TU_LIVE_PAYOUTS_ENABLED=false
-
-      - name: Deploy authenticated Edge Functions
-        shell: bash
-        run: |
-          set -euo pipefail
-          for fn in paypal-create-order paypal-capture-order paypal-coin-catalog paypal-subscription-catalog paypal-create-subscription paypal-request-payout paypal-approve-payout paypal-admin-payouts paypal-reject-payout paypal-settle-mobile-payout; do
-            supabase functions deploy "$fn" --project-ref sppegdlvstfbhovhparh
-          done
-
-      - name: Deploy public PayPal webhook listener
-        run: supabase functions deploy paypal-webhook --no-verify-jwt --project-ref sppegdlvstfbhovhparh
-
-      - name: Create or reuse PayPal Sandbox webhook
-        id: webhook
-        shell: bash
-        run: |
-          set -euo pipefail
-          PAYPAL_BASE="https://api-m.sandbox.paypal.com"
-          WEBHOOK_URL="https://sppegdlvstfbhovhparh.supabase.co/functions/v1/paypal-webhook"
-          request_paypal() {
-            local method="$1"
-            local url="$2"
-            local payload="${3:-}"
-            local response_file status
-            response_file="$(mktemp)"
-            if [ -n "$payload" ]; then
-              status="$(curl --silent --show-error -o "$response_file" -w '%{http_code}' -X "$method" \
-                -H "Authorization: Bearer $ACCESS_TOKEN" \
-                -H "Content-Type: application/json" \
-                -d "$payload" "$url")"
-            else
-              status="$(curl --silent --show-error -o "$response_file" -w '%{http_code}' -X "$method" \
-                -H "Authorization: Bearer $ACCESS_TOKEN" "$url")"
-            fi
-            if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
-              echo "::error::PayPal API request failed (HTTP $status). Safe response details:"
-              jq -c '{name, message, details: [.details[]? | {issue, description}], debug_id}' "$response_file" 2>/dev/null || head -c 2000 "$response_file"
-              rm -f "$response_file"
-              return 1
-            fi
-            cat "$response_file"
-            rm -f "$response_file"
-          }
-          TOKEN_RESPONSE="$(curl --fail --silent --show-error -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" -d "grant_type=client_credentials" "$PAYPAL_BASE/v1/oauth2/token")"
-          ACCESS_TOKEN="$(echo "$TOKEN_RESPONSE" | jq -r '.access_token')"
-          test -n "$ACCESS_TOKEN" && test "$ACCESS_TOKEN" != "null"
-          # Ask PayPal which event names this Sandbox REST app supports.
-          REQUESTED_EVENTS='["PAYMENT.CAPTURE.COMPLETED","PAYMENT.CAPTURE.REFUNDED","PAYMENT.CAPTURE.DENIED","PAYMENT.SALE.COMPLETED","BILLING.SUBSCRIPTION.ACTIVATED","BILLING.SUBSCRIPTION.CANCELLED","BILLING.SUBSCRIPTION.SUSPENDED","BILLING.SUBSCRIPTION.EXPIRED","BILLING.SUBSCRIPTION.PAYMENT.FAILED","PAYMENT.PAYOUTSBATCH.SUCCESS","PAYMENT.PAYOUTSBATCH.DENIED"]'
-          AVAILABLE_EVENTS="$(request_paypal GET "$PAYPAL_BASE/v1/notifications/webhooks-event-types")"
-          EVENTS="$(jq -cn --argjson wanted "$REQUESTED_EVENTS" --argjson available "$AVAILABLE_EVENTS" '$wanted | map(select(. as $name | any($available.event_types[]?; .name == $name)))')"
-          MISSING_EVENTS="$(jq -cn --argjson wanted "$REQUESTED_EVENTS" --argjson selected "$EVENTS" '$wanted - $selected')"
-          if [ "$EVENTS" = "[]" ]; then
-            echo "::error::PayPal Sandbox returned no supported event types for this app."
-            exit 1
-          fi
-          if [ "$MISSING_EVENTS" != "[]" ]; then
-            echo "::warning::Some requested PayPal event types are not supported by this Sandbox app and were excluded: $MISSING_EVENTS"
-          fi
-          WEBHOOKS="$(request_paypal GET "$PAYPAL_BASE/v1/notifications/webhooks")"
-          WEBHOOK_ID="$(echo "$WEBHOOKS" | jq -r --arg url "$WEBHOOK_URL" '.webhooks[]? | select(.url == $url) | .id' | head -n 1)"
-          if [ -z "$WEBHOOK_ID" ]; then
-            PAYLOAD="$(jq -n --arg url "$WEBHOOK_URL" --argjson events "$EVENTS" '{url:$url,event_types:($events | map({name:.}))}')"
-            CREATED="$(request_paypal POST "$PAYPAL_BASE/v1/notifications/webhooks" "$PAYLOAD")"
-            WEBHOOK_ID="$(echo "$CREATED" | jq -r '.id')"
-          else
-            PATCH_PAYLOAD="$(jq -n --argjson events "$EVENTS" '[{op:"replace",path:"/event_types",value:($events | map({name:.}))}]')"
-            request_paypal PATCH "$PAYPAL_BASE/v1/notifications/webhooks/$WEBHOOK_ID" "$PATCH_PAYLOAD" >/dev/null
-          fi
-          test -n "$WEBHOOK_ID" && test "$WEBHOOK_ID" != "null"
-          echo "::add-mask::$WEBHOOK_ID"
-          echo "webhook_id=$WEBHOOK_ID" >> "$GITHUB_OUTPUT"
-
-      - name: Store PayPal webhook ID in Supabase
-        shell: bash
-        env:
-          TU_PAYPAL_WEBHOOK_ID: ${{ steps.webhook.outputs.webhook_id }}
-        run: supabase secrets set --project-ref sppegdlvstfbhovhparh --yes TU_PAYPAL_WEBHOOK_ID="$TU_PAYPAL_WEBHOOK_ID"
-
-      - name: Deployment summary
-        run: |
-          echo "Talent Unbound Sandbox migrations and Edge Functions deployed."
-          echo "PayPal Sandbox webhook created or reused and its ID stored in Supabase."
-          echo "No Live PayPal credentials or GRSEI resources were changed."
+          echo "::error::This legacy workflow is intentionally blocked."
+          echo "::error::It targeted the GRSEI Supabase project and must never be used for Talent Unbound."
+          echo "::error::Use a reviewed deployment workflow targeting only zrrswraouvjceoacrkhw after database migrations, RLS, and provider configuration have been validated."
+          exit 1
