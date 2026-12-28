@@ -36,7 +36,8 @@ interface CreateStudioSheetProps {
     allowComments: boolean;
     allowDownloads: boolean;
     hashtags: string[];
-  }) => void;
+    mediaFile: File | null;
+  }) => Promise<void> | void;
   onToast: (msg: string) => void;
 }
 
@@ -55,6 +56,7 @@ export function CreateStudioSheet({
   const [category, setCategory] = useState('Music');
   const [mediaType, setMediaType] = useState<MediaType>('VIDEO');
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [visibility, setVisibility] = useState<AudienceVisibility>('public');
   const [monetized, setMonetized] = useState(true);
   const [allowComments, setAllowComments] = useState(true);
@@ -113,21 +115,19 @@ export function CreateStudioSheet({
     }
   };
 
-  const handlePublish = () => {
+  const handlePublish = async () => {
     setPublishError(null);
-    if (!caption.trim() && !mediaUrl) {
+    if (!caption.trim() && !mediaFile) {
       setPublishError('Add a caption or select a photo/video before publishing.');
       return;
     }
     const parsedTags = hashtagsRaw
-      .split(/[\s,]+/)
+      .split(/[\\s,]+/)
       .map((t) => t.trim())
       .filter((t) => t.length > 0);
     setPublishingPct(20);
-    setTimeout(() => setPublishingPct(68), 160);
-    setTimeout(() => {
-      setPublishingPct(100);
-      onPublish({
+    try {
+      await onPublish({
         caption: caption.trim() || 'New performance on Talent Unbound!',
         category,
         mediaType,
@@ -137,11 +137,16 @@ export function CreateStudioSheet({
         allowComments,
         allowDownloads,
         hashtags: parsedTags,
+        mediaFile,
       });
+      setPublishingPct(100);
       stopCamera();
       setPublishingPct(null);
       onClose();
-    }, 360);
+    } catch (error) {
+      setPublishingPct(null);
+      setPublishError(error instanceof Error ? error.message : 'Could not publish this post. Please retry.');
+    }
   };
 
   return (
@@ -246,6 +251,7 @@ export function CreateStudioSheet({
               e.target.value = '';
               return;
             }
+            setMediaFile(file);
             setMediaType(file.type.startsWith('video') ? 'VIDEO' : 'PHOTO');
             setMediaUrl(URL.createObjectURL(file));
             setPublishError(null);
