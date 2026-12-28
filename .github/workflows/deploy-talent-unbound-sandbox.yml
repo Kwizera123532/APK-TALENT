@@ -91,13 +91,16 @@ jobs:
           WEBHOOK_URL="https://sppegdlvstfbhovhparh.supabase.co/functions/v1/paypal-webhook"
           ACCESS_TOKEN="$(curl --fail --silent --show-error -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" -d "grant_type=client_credentials" "$PAYPAL_BASE/v1/oauth2/token" | jq -r '.access_token')"
           test -n "$ACCESS_TOKEN" && test "$ACCESS_TOKEN" != "null"
+          EVENTS='["PAYMENT.CAPTURE.COMPLETED","PAYMENT.CAPTURE.REFUNDED","PAYMENT.CAPTURE.DENIED","BILLING.SUBSCRIPTION.ACTIVATED","BILLING.SUBSCRIPTION.CANCELLED","BILLING.SUBSCRIPTION.SUSPENDED","BILLING.SUBSCRIPTION.EXPIRED","BILLING.SUBSCRIPTION.PAYMENT.FAILED","PAYMENT.PAYOUTSBATCH.SUCCESS","PAYMENT.PAYOUTSBATCH.DENIED"]'
           WEBHOOKS="$(curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS_TOKEN" "$PAYPAL_BASE/v1/notifications/webhooks")"
           WEBHOOK_ID="$(echo "$WEBHOOKS" | jq -r --arg url "$WEBHOOK_URL" '.webhooks[]? | select(.url == $url) | .id' | head -n 1)"
           if [ -z "$WEBHOOK_ID" ]; then
-            EVENTS='["PAYMENT.CAPTURE.COMPLETED","PAYMENT.CAPTURE.REFUNDED","PAYMENT.CAPTURE.DENIED","BILLING.SUBSCRIPTION.ACTIVATED","BILLING.SUBSCRIPTION.CANCELLED","BILLING.SUBSCRIPTION.SUSPENDED","BILLING.SUBSCRIPTION.EXPIRED","BILLING.SUBSCRIPTION.PAYMENT.FAILED","PAYMENT.PAYOUTSBATCH.SUCCESS","PAYMENT.PAYOUTSBATCH.DENIED"]'
             PAYLOAD="$(jq -n --arg url "$WEBHOOK_URL" --argjson events "$EVENTS" '{url:$url,event_types:($events | map({name:.}))}')"
             CREATED="$(curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS_TOKEN" -H "Content-Type: application/json" -d "$PAYLOAD" "$PAYPAL_BASE/v1/notifications/webhooks")"
             WEBHOOK_ID="$(echo "$CREATED" | jq -r '.id')"
+          else
+            PATCH_PAYLOAD="$(jq -n --argjson events "$EVENTS" '[{op:"replace",path:"/event_types",value:($events | map({name:.}))}]')"
+            curl --fail --silent --show-error -X PATCH -H "Authorization: Bearer $ACCESS_TOKEN" -H "Content-Type: application/json" -d "$PATCH_PAYLOAD" "$PAYPAL_BASE/v1/notifications/webhooks/$WEBHOOK_ID" >/dev/null
           fi
           test -n "$WEBHOOK_ID" && test "$WEBHOOK_ID" != "null"
           echo "::add-mask::$WEBHOOK_ID"
