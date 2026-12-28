@@ -15,7 +15,8 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "@capacitor/core": "^7.4.3",
-    "@capacitor/android": "^7.4.3"
+    "@capacitor/android": "^7.4.3",
+    "capacitor-plugin-cdv-purchase": "13.20.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.7",
