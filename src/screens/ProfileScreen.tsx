@@ -588,8 +588,11 @@ export function ProfileScreen({
         setDelError('Please type DELETE to complete final confirmation.');
         return;
       }
-      const receipt = onDeleteAccount();
-      onToast(`Account deleted (${receipt.referenceId}). Session revoked.`);
+      try {
+        onDeleteAccount();
+      } catch (error) {
+        setDelError(error instanceof Error ? error.message : 'Secure account deletion is unavailable. No account data has been deleted.');
+      }
     };
 
     return (
