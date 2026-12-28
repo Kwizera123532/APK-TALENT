@@ -35,7 +35,7 @@ jobs:
 
       - name: Commit updated lockfile
         env:
-          RELEASE_BRANCH: ${{ inputs.release_branch }}
+          RELEASE_BRANCH: ${{ github.event_name == 'push' && github.ref_name || inputs.release_branch }}
         run: |
           if git diff --quiet -- bun.lock; then
             echo "bun.lock is already up to date."
