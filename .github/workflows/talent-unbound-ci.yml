@@ -29,7 +29,12 @@ jobs:
           bun-version: latest
 
       - name: Install dependencies
-        run: bun install --no-save
+        run: bun install --frozen-lockfile
+
+      - name: Validate Capacitor Android toolchain
+        run: |
+          test -f capacitor.config.ts
+          bun run cap --version
 
       - name: Setup Deno
         uses: denoland/setup-deno@v2
