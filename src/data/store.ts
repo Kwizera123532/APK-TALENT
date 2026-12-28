@@ -236,9 +236,10 @@ export function bootstrapSession(
   forceOnboarding: boolean,
 ): TalentStoreData {
   const now = Date.now();
-  const isAdmin = session.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+  // Client-side email matching must never grant privileged roles.
+  // Admin access is resolved from trusted server-side role records only.
   const hasProfile = state.profiles.some((p) => p.userId === session.uid);
-  const initialRole: UserRole = isAdmin ? 'SUPER_ADMIN' : 'CREATOR';
+  const initialRole: UserRole = 'CREATOR';
 
   const cleanHandle =
     '@' +
@@ -274,7 +275,7 @@ export function bootstrapSession(
           followingCount: 0,
           totalLikes: 0,
           totalViews: 0,
-          verified: isAdmin,
+          verified: false,
           monetized: false,
           createdAt: now,
           updatedAt: now,
