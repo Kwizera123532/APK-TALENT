@@ -3,7 +3,7 @@ import {
   sendPasswordRecovery,
   signInWithEmail,
   signOutFromSupabase,
-  signUpWithEmail,
+  requestSignupEmailOtp,
   updatePassword,
   verifySignupEmailOtp,
   resendSignupEmailOtp,
