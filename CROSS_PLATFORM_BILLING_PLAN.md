@@ -44,7 +44,7 @@ The current branch uses Capacitor Core and Android but does not yet declare a Go
 ## Delivery sequence
 
 ### Android milestone (now)
-- Select a maintained Capacitor Google Play Billing integration compatible with Capacitor 7 and verify its API and maintenance status.
+- Preferred native bridge for evaluation/implementation: `capacitor-plugin-cdv-purchase` (the dedicated Capacitor package from cordova-plugin-purchase). Its published setup states Capacitor 6+ support and its project release notes state CI coverage for Capacitor 6, 7, and 8. It exposes native Google Play Billing and StoreKit adapters behind one API. Pin a reviewed version and verify the exact installed version/API before wiring purchases; do not substitute a Cordova-only package.
 - Add Android product IDs for coin packs and subscription plans; configure matching products in Play Console when available.
 - Fetch localized formatted prices from Google Play at runtime.
 - Add authenticated server verification, idempotency constraints, wallet ledger crediting, purchase acknowledgement/consumption, and Real-time Developer Notifications handling.
