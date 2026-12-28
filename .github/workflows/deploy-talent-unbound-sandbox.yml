@@ -90,18 +90,43 @@ jobs:
           set -euo pipefail
           PAYPAL_BASE="https://api-m.sandbox.paypal.com"
           WEBHOOK_URL="https://sppegdlvstfbhovhparh.supabase.co/functions/v1/paypal-webhook"
-          ACCESS_TOKEN="$(curl --fail --silent --show-error -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" -d "grant_type=client_credentials" "$PAYPAL_BASE/v1/oauth2/token" | jq -r '.access_token')"
+          request_paypal() {
+            local method="$1"
+            local url="$2"
+            local payload="${3:-}"
+            local response_file status
+            response_file="$(mktemp)"
+            if [ -n "$payload" ]; then
+              status="$(curl --silent --show-error -o "$response_file" -w '%{http_code}' -X "$method" \
+                -H "Authorization: Bearer $ACCESS_TOKEN" \
+                -H "Content-Type: application/json" \
+                -d "$payload" "$url")"
+            else
+              status="$(curl --silent --show-error -o "$response_file" -w '%{http_code}' -X "$method" \
+                -H "Authorization: Bearer $ACCESS_TOKEN" "$url")"
+            fi
+            if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
+              echo "::error::PayPal API request failed (HTTP $status). Safe response details:"
+              jq -c '{name, message, details: [.details[]? | {issue, description}], debug_id}' "$response_file" 2>/dev/null || head -c 2000 "$response_file"
+              rm -f "$response_file"
+              return 1
+            fi
+            cat "$response_file"
+            rm -f "$response_file"
+          }
+          TOKEN_RESPONSE="$(curl --fail --silent --show-error -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" -d "grant_type=client_credentials" "$PAYPAL_BASE/v1/oauth2/token")"
+          ACCESS_TOKEN="$(echo "$TOKEN_RESPONSE" | jq -r '.access_token')"
           test -n "$ACCESS_TOKEN" && test "$ACCESS_TOKEN" != "null"
           EVENTS='["PAYMENT.CAPTURE.COMPLETED","PAYMENT.CAPTURE.REFUNDED","PAYMENT.CAPTURE.DENIED","BILLING.SUBSCRIPTION.ACTIVATED","BILLING.SUBSCRIPTION.CANCELLED","BILLING.SUBSCRIPTION.SUSPENDED","BILLING.SUBSCRIPTION.EXPIRED","BILLING.SUBSCRIPTION.PAYMENT.FAILED","PAYMENT.PAYOUTSBATCH.SUCCESS","PAYMENT.PAYOUTSBATCH.DENIED"]'
-          WEBHOOKS="$(curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS_TOKEN" "$PAYPAL_BASE/v1/notifications/webhooks")"
+          WEBHOOKS="$(request_paypal GET "$PAYPAL_BASE/v1/notifications/webhooks")"
           WEBHOOK_ID="$(echo "$WEBHOOKS" | jq -r --arg url "$WEBHOOK_URL" '.webhooks[]? | select(.url == $url) | .id' | head -n 1)"
           if [ -z "$WEBHOOK_ID" ]; then
             PAYLOAD="$(jq -n --arg url "$WEBHOOK_URL" --argjson events "$EVENTS" '{url:$url,event_types:($events | map({name:.}))}')"
-            CREATED="$(curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS_TOKEN" -H "Content-Type: application/json" -d "$PAYLOAD" "$PAYPAL_BASE/v1/notifications/webhooks")"
+            CREATED="$(request_paypal POST "$PAYPAL_BASE/v1/notifications/webhooks" "$PAYLOAD")"
             WEBHOOK_ID="$(echo "$CREATED" | jq -r '.id')"
           else
             PATCH_PAYLOAD="$(jq -n --argjson events "$EVENTS" '[{op:"replace",path:"/event_types",value:($events | map({name:.}))}]')"
-            curl --fail --silent --show-error -X PATCH -H "Authorization: Bearer $ACCESS_TOKEN" -H "Content-Type: application/json" -d "$PATCH_PAYLOAD" "$PAYPAL_BASE/v1/notifications/webhooks/$WEBHOOK_ID" >/dev/null
+            request_paypal PATCH "$PAYPAL_BASE/v1/notifications/webhooks/$WEBHOOK_ID" "$PATCH_PAYLOAD" >/dev/null
           fi
           test -n "$WEBHOOK_ID" && test "$WEBHOOK_ID" != "null"
           echo "::add-mask::$WEBHOOK_ID"
