@@ -448,3 +448,47 @@ export async function unsaveTalentPost(postId: string): Promise<void> {
     .eq('post_id', postId);
   if (error) throw new Error(`Could not remove saved post: ${error.message}`);
 }
+
+
+export async function toggleTalentFollow(targetUserId: string): Promise<boolean> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to follow creators.');
+  const userId = userData.user.id;
+  if (targetUserId === userId) throw new Error('You cannot follow your own account.');
+  const { data: existing, error: readError } = await client
+    .from('tu_follows')
+    .select('followed_id')
+    .eq('follower_id', userId)
+    .eq('followed_id', targetUserId)
+    .maybeSingle();
+  if (readError) throw new Error(`Could not read follow status: ${readError.message}`);
+  if (existing) {
+    const { error } = await client
+      .from('tu_follows')
+      .delete()
+      .eq('follower_id', userId)
+      .eq('followed_id', targetUserId);
+    if (error) throw new Error(`Could not unfollow creator: ${error.message}`);
+    return false;
+  }
+  const { error } = await client.from('tu_follows').insert({
+    follower_id: userId,
+    followed_id: targetUserId,
+  });
+  if (error) throw new Error(`Could not follow creator: ${error.message}`);
+  return true;
+}
+
+export async function deleteTalentComment(postId: string, commentId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to delete comments.');
+  const { error } = await client
+    .from('tu_comments')
+    .delete()
+    .eq('id', commentId)
+    .eq('post_id', postId)
+    .eq('author_id', userData.user.id);
+  if (error) throw new Error(`Could not delete comment: ${error.message}`);
+}
