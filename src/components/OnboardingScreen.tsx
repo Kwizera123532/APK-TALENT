@@ -33,7 +33,6 @@ interface OnboardingProps {
     location: string | null;
     interests: string[];
   }) => void;
-  onSkip: () => void;
 }
 
 const AVAILABLE_INTERESTS = [
@@ -54,7 +53,6 @@ export function OnboardingScreen({
   initialPhotoUrl,
   onCheckHandle,
   onComplete,
-  onSkip,
 }: OnboardingProps) {
   const isSw = language === 'sw';
   const [step, setStep] = useState<0 | 1>(0);
@@ -137,7 +135,7 @@ export function OnboardingScreen({
         );
         return;
       }
-      if (birthDate.trim() && !isEligibleAge(birthDate)) {
+      if (!birthDate.trim() || !isEligibleAge(birthDate)) {
         setValidationError(
           isSw
             ? 'Weka tarehe sahihi (DD/MM/YYYY). Lazima uwe na umri wa miaka 13+.'
@@ -194,13 +192,7 @@ export function OnboardingScreen({
               ? `Kamilisha Akaunti (${step + 1}/2)`
               : `Set Up Your Account (${step + 1}/2)`}
           </span>
-          <button
-            type="button"
-            onClick={onSkip}
-            className="px-3 py-1.5 text-sm font-semibold text-tu-coral hover:underline cursor-pointer"
-          >
-            {isSw ? 'Ruka' : 'Skip'}
-          </button>
+          <div className="w-10" />
         </div>
 
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-tu-elevated">
@@ -318,6 +310,11 @@ export function OnboardingScreen({
                     : 'Date of Birth (DD/MM/YYYY)'}
                 </label>
                 <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="bday"
+                  required
+                  aria-required="true"
                   placeholder="15/08/2000"
                   value={birthDate}
                   onChange={(e) => {
