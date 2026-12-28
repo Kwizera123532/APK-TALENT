@@ -68,9 +68,10 @@ export function AuthFlowModal({ open, initialMode, onClose, onAuthenticated }: A
     try {
       if (mode === 'verify-email') {
         if (!/^\d{6}$/.test(emailCode)) throw new Error('Enter the 6-digit code sent to your email.');
-        const { data, error: verifyError } = await verifySignupEmailOtp(email, emailCode);
-        if (verifyError) throw verifyError;
-        if (!data.session) throw new Error('Email verified, but no session was returned. Please log in.');
+        await verifySignupEmailOtp({ email, token: emailCode, password });
+        const { data, error: loginError } = await signInWithEmail(email, password);
+        if (loginError) throw loginError;
+        if (!data.session) throw new Error('Email verified. Please log in to continue.');
         await finish(data.session);
       } else if (mode === 'new-password') {
         if (password.length < 8) throw new Error('Use a password with at least 8 characters.');
@@ -84,14 +85,10 @@ export function AuthFlowModal({ open, initialMode, onClose, onAuthenticated }: A
       } else if (mode === 'signup') {
         if (displayName.trim().length < 2) throw new Error('Enter your display name (at least 2 characters).');
         if (password.length < 8) throw new Error('Use a password with at least 8 characters.');
-        const { data, error: authError } = await signUpWithEmail({ email, password, displayName });
-        if (authError) throw authError;
-        if (data.session) await finish(data.session);
-        else {
-          setEmailCode('');
-          setMode('verify-email');
-          setNotice('We sent a 6-digit verification code to your email. Enter it below to activate your account.');
-        }
+        await requestSignupEmailOtp({ email, password, displayName });
+        setEmailCode('');
+        setMode('verify-email');
+        setNotice('We sent a 6-digit verification code to your email. Enter it below to activate your account.');
       } else if (mode === 'login') {
         const { data, error: authError } = await signInWithEmail(email, password);
         if (authError) throw authError;
