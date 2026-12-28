@@ -3,6 +3,43 @@
 -- Additive migration extending migrations 001–003. Strict RLS enforced on every table.
 -- Never hardcode credentials, service_role keys, or fake financial rows.
 
+-- Role helper used by the RLS policies below.
+-- It only answers for the caller's own auth.uid(); service-role Edge Functions bypass RLS.
+CREATE OR REPLACE FUNCTION public.tu_has_min_role(p_user_id uuid, p_min_role text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $
+  SELECT COALESCE((
+    SELECT
+      CASE r.role
+        WHEN 'SUPER_ADMIN' THEN 100
+        WHEN 'GRSEI_ADMIN' THEN 80
+        WHEN 'MODERATOR' THEN 60
+        WHEN 'CREATOR' THEN 20
+        WHEN 'USER' THEN 10
+        ELSE 0
+      END
+      >=
+      CASE p_min_role
+        WHEN 'SUPER_ADMIN' THEN 100
+        WHEN 'GRSEI_ADMIN' THEN 80
+        WHEN 'MODERATOR' THEN 60
+        WHEN 'CREATOR' THEN 20
+        WHEN 'USER' THEN 10
+        ELSE 1000
+      END
+    FROM public.tu_user_roles r
+    WHERE r.user_id = p_user_id
+      AND p_user_id = auth.uid()
+  ), false);
+$;
+
+REVOKE ALL ON FUNCTION public.tu_has_min_role(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.tu_has_min_role(uuid, text) TO authenticated;
+
 -- 1. Private 18+ Age & Identity Verification (DOB is strictly private, never publicly readable)
 CREATE TABLE IF NOT EXISTS public.tu_age_identity_verifications (
   user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
