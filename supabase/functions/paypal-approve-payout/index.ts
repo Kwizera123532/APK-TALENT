@@ -20,6 +20,10 @@ Deno.serve(async (req) => {
     if (payout.status !== "PENDING_OWNER_APPROVAL") return json({ error: "Payout request is no longer pending approval" }, 409);
 
     if (payout.payout_method === "PAYPAL") {
+      // Fail closed in Live until the complete Sandbox reconciliation cycle is approved.
+      if (Deno.env.get("TU_PAYPAL_ENV") === "live" && Deno.env.get("TU_LIVE_PAYOUTS_ENABLED") !== "true") {
+        return json({ error: "Live creator payouts are temporarily disabled." }, 503);
+      }
       const batch = await paypalRequest("/v1/payments/payouts", {
         method: "POST",
         headers: { "PayPal-Request-Id": payout.id },
