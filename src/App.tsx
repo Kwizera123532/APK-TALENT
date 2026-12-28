@@ -346,31 +346,13 @@ export function App() {
     return record;
   };
 
-  const handleAuth = (forceOnboarding: boolean) => {
-    const defaultSession = {
-      uid: 'local_creator_01',
-      email: 'creator@talentunbound.app',
-      displayName: 'MUSIC',
-      photoUrl: OFFICIAL_APP_ICON,
-    };
-    const actionToResume = pendingAction;
+  const handleAuth = (_forceOnboarding: boolean) => {
+    // Do not create a local/demo identity. Authentication is intentionally
+    // blocked until a real provider-backed sign-up/sign-in flow is configured.
     setAuthPromptOpen(false);
-    setStore((prev) => {
-      const next = bootstrapSession(prev, defaultSession, forceOnboarding);
-      const acct = next.privateAccounts[defaultSession.uid];
-      const needs2FA =
-        !forceOnboarding && Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
-      if (needs2FA) {
-        setTwoFactorUnlocked(false);
-        return next;
-      }
-      setTwoFactorUnlocked(true);
-      const isDoneOnboarding = next.onboardingDoneByUid[defaultSession.uid] ?? false;
-      if (isDoneOnboarding && actionToResume) {
-        return executePendingAction(actionToResume, next, defaultSession.uid);
-      }
-      return next;
-    });
+    setToast(
+      'Account sign-up and login are temporarily unavailable while secure real-account authentication is being connected. No demo account was created.',
+    );
   };
 
   const handleSignOut = () => {
