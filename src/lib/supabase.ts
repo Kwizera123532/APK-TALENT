@@ -259,3 +259,192 @@ export async function updateTalentCloudProfile(input: {
   if (error) throw new Error(`Could not update creator profile: ${error.message}`);
   return data;
 }
+
+
+export async function toggleTalentPostLike(postId: string): Promise<boolean> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to like posts.');
+  const userId = userData.user.id;
+  const { data: existing, error: readError } = await client
+    .from('tu_likes')
+    .select('post_id')
+    .eq('post_id', postId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (readError) throw new Error(`Could not read post reaction: ${readError.message}`);
+  if (existing) {
+    const { error } = await client.from('tu_likes').delete().eq('post_id', postId).eq('user_id', userId);
+    if (error) throw new Error(`Could not remove post reaction: ${error.message}`);
+    return false;
+  }
+  const { error } = await client.from('tu_likes').insert({ post_id: postId, user_id: userId });
+  if (error) throw new Error(`Could not like post: ${error.message}`);
+  return true;
+}
+
+export async function addTalentComment(postId: string, body: string) {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to comment.');
+  const cleanBody = body.trim().slice(0, 2000);
+  if (!cleanBody) throw new Error('Comment cannot be empty.');
+  const { data, error } = await client
+    .from('tu_comments')
+    .insert({ post_id: postId, author_id: userData.user.id, body: cleanBody })
+    .select('id, post_id, author_id, body, created_at')
+    .single();
+  if (error) throw new Error(`Could not publish comment: ${error.message}`);
+  return data;
+}
+
+export async function followTalentCreator(targetUserId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to follow creators.');
+  if (targetUserId === userData.user.id) throw new Error('You cannot follow your own account.');
+  const { error } = await client.from('tu_follows').insert({
+    follower_id: userData.user.id,
+    followed_id: targetUserId,
+  });
+  if (error && error.code !== '23505') throw new Error(`Could not follow creator: ${error.message}`);
+}
+
+export async function unfollowTalentCreator(targetUserId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to manage follows.');
+  const { error } = await client
+    .from('tu_follows')
+    .delete()
+    .eq('follower_id', userData.user.id)
+    .eq('followed_id', targetUserId);
+  if (error) throw new Error(`Could not unfollow creator: ${error.message}`);
+}
+
+export async function createTalentConversation(memberIds: string[]): Promise<string> {
+  const client = requireSupabase();
+  const uniqueIds = [...new Set(memberIds.map((id) => id.trim()).filter(Boolean))];
+  if (!uniqueIds.length || uniqueIds.length > 19) {
+    throw new Error('Choose between 1 and 19 other conversation members.');
+  }
+  const { data, error } = await client.rpc('tu_create_conversation', {
+    p_member_ids: uniqueIds,
+  });
+  if (error || typeof data !== 'string') {
+    throw new Error(`Could not create conversation: ${error?.message ?? 'Invalid server response'}`);
+  }
+  return data;
+}
+
+export type TalentCloudMessage = {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  body: string;
+  created_at: string;
+  edited_at: string | null;
+};
+
+export async function fetchTalentMessages(conversationId: string): Promise<TalentCloudMessage[]> {
+  const { data, error } = await requireSupabase()
+    .from('tu_messages')
+    .select('id, conversation_id, sender_id, body, created_at, edited_at')
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: true })
+    .limit(500);
+  if (error) throw new Error(`Could not load messages: ${error.message}`);
+  return (data ?? []) as TalentCloudMessage[];
+}
+
+export async function sendTalentMessage(conversationId: string, body: string): Promise<TalentCloudMessage> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to send messages.');
+  const cleanBody = body.trim().slice(0, 10000);
+  if (!cleanBody) throw new Error('Message cannot be empty.');
+  const { data, error } = await client
+    .from('tu_messages')
+    .insert({
+      conversation_id: conversationId,
+      sender_id: userData.user.id,
+      body: cleanBody,
+    })
+    .select('id, conversation_id, sender_id, body, created_at, edited_at')
+    .single();
+  if (error) throw new Error(`Could not send message: ${error.message}`);
+  return data as TalentCloudMessage;
+}
+
+export function subscribeToTalentMessages(
+  conversationId: string,
+  onMessage: (message: TalentCloudMessage) => void,
+) {
+  return requireSupabase()
+    .channel(`tu-messages-${conversationId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'tu_messages',
+        filter: `conversation_id=eq.${conversationId}`,
+      },
+      (payload) => onMessage(payload.new as TalentCloudMessage),
+    )
+    .subscribe();
+}
+
+export async function createTalentStory(input: {
+  body?: string;
+  mediaPath?: string | null;
+  mediaType?: 'TEXT' | 'IMAGE' | 'VIDEO';
+  visibility?: 'public' | 'followers' | 'private';
+}) {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to publish a story.');
+  const mediaPath = input.mediaPath?.trim() || null;
+  if (mediaPath && (!mediaPath.startsWith(`${userData.user.id}/`) || mediaPath.includes('..'))) {
+    throw new Error('Story media must belong to the signed-in account.');
+  }
+  const mediaType = input.mediaType ?? 'TEXT';
+  if (mediaType === 'TEXT' && mediaPath) throw new Error('Text stories cannot include a media path.');
+  if (mediaType !== 'TEXT' && !mediaPath) throw new Error('Photo and video stories require uploaded media.');
+  const { data, error } = await client
+    .from('tu_stories')
+    .insert({
+      author_id: userData.user.id,
+      body: input.body?.trim().slice(0, 2200) ?? '',
+      media_path: mediaPath,
+      media_type: mediaType,
+      visibility: input.visibility ?? 'public',
+    })
+    .select('id, author_id, body, media_path, media_type, visibility, created_at, expires_at')
+    .single();
+  if (error) throw new Error(`Could not publish story: ${error.message}`);
+  return data;
+}
+
+export async function saveTalentPost(postId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to save posts.');
+  const { error } = await client.from('tu_saved_posts').insert({
+    user_id: userData.user.id,
+    post_id: postId,
+  });
+  if (error && error.code !== '23505') throw new Error(`Could not save post: ${error.message}`);
+}
+
+export async function unsaveTalentPost(postId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to manage saved posts.');
+  const { error } = await client
+    .from('tu_saved_posts')
+    .delete()
+    .eq('user_id', userData.user.id)
+    .eq('post_id', postId);
+  if (error) throw new Error(`Could not remove saved post: ${error.message}`);
+}
