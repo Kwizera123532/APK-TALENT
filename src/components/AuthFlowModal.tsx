@@ -21,7 +21,7 @@ export interface AuthenticatedTalentUser {
 
 interface AuthFlowModalProps {
   open: boolean;
-  initialMode: 'signup' | 'login' | 'new-password';
+  initialMode: 'signup' | 'login' | 'recovery' | 'new-password';
   onClose: () => void;
   onAuthenticated: (user: AuthenticatedTalentUser) => Promise<void>;
 }
