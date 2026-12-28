@@ -6,7 +6,8 @@ const corsHeaders = (origin: string | null, allowedOrigin: string) => {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Vary': 'Origin',
   };
-  if (origin && (origin === allowedOrigin || origin === 'http://localhost:5173')) {
+  const trustedOrigins = new Set([allowedOrigin, 'http://localhost:5173', 'https://localhost', 'capacitor://localhost', 'ionic://localhost']);
+  if (origin && trustedOrigins.has(origin)) {
     headers['Access-Control-Allow-Origin'] = origin;
   }
   return headers;
@@ -23,7 +24,8 @@ Deno.serve(async (request: Request) => {
   if (request.method !== 'POST') {
     return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
   }
-  if (origin && origin !== allowedOrigin && origin !== 'http://localhost:5173') {
+  const trustedOrigins = new Set([allowedOrigin, 'http://localhost:5173', 'https://localhost', 'capacitor://localhost', 'ionic://localhost']);
+  if (origin && !trustedOrigins.has(origin)) {
     return Response.json({ error: 'Origin not allowed' }, { status: 403, headers });
   }
 
