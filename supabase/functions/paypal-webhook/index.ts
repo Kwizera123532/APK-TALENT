@@ -4,7 +4,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   try {
-    const webhookId = Deno.env.get("PAYPAL_WEBHOOK_ID");
+    const webhookId = Deno.env.get("TU_PAYPAL_WEBHOOK_ID");
     if (!webhookId) throw new Error("PayPal webhook ID is not configured");
     const event = await req.json();
     if (typeof event.id !== "string" || typeof event.event_type !== "string") {
