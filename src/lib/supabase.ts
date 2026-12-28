@@ -57,7 +57,7 @@ export async function resendSignupEmailOtp(email: string) {
 
 export async function verifySignupEmailOtp(input: { email: string; token: string; password: string }) {
   const { data, error } = await requireSupabase().functions.invoke('tu-email-signup', {
-    body: { action: 'verify', email: input.email.trim().toLowerCase(), token: input.token.replace(/\\D/g, ''), password: input.password },
+    body: { action: 'verify', email: input.email.trim().toLowerCase(), token: input.token.replace(/\D/g, ''), password: input.password },
   });
   if (error) throw new Error(error.message || 'Could not verify email code.');
   if (!data?.ok) throw new Error(data?.error || 'Could not verify email code.');
