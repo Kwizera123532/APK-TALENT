@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { ChatMessage, Conversation, CreatorStory, PostComment, UserRole } from '../types/talent';
+import type { AppNotification, ChatMessage, Conversation, CreatorStory, PostComment, UserRole } from '../types/talent';
 import { validateUploadFile } from '../utils/securityPolicy';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
@@ -718,4 +718,73 @@ export async function fetchTalentStories(): Promise<CreatorStory[]> {
       expiresAt: Date.parse(story.expires_at) || Date.now(),
     };
   });
+}
+
+
+export async function fetchTalentNotifications(): Promise<AppNotification[]> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to load notifications.');
+  const { data, error } = await client
+    .from('tu_notifications')
+    .select('id, recipient_id, actor_id, kind, entity_id, payload, read_at, created_at')
+    .eq('recipient_id', userData.user.id)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) throw new Error(`Could not load notifications: ${error.message}`);
+
+  const actorIds = [...new Set((data ?? []).map((row) => row.actor_id).filter(Boolean))];
+  let names = new Map<string, string>();
+  if (actorIds.length) {
+    const { data: profiles, error: profileError } = await client
+      .from('tu_profiles')
+      .select('user_id, display_name')
+      .in('user_id', actorIds);
+    if (profileError) throw new Error(`Could not load notification actors: ${profileError.message}`);
+    names = new Map((profiles ?? []).map((profile) => [profile.user_id, profile.display_name || 'Creator']));
+  }
+
+  return (data ?? []).map((row) => {
+    const kind = String(row.kind).toUpperCase();
+    const type: AppNotification['type'] = kind === 'LIKE' || kind === 'COMMENT' || kind === 'FOLLOW' || kind === 'MESSAGE'
+      ? kind
+      : 'SYSTEM';
+    const payload = row.payload && typeof row.payload === 'object' ? row.payload as Record<string, unknown> : {};
+    return {
+      id: row.id,
+      recipientId: row.recipient_id,
+      senderId: row.actor_id ?? '',
+      senderName: names.get(row.actor_id) ?? 'Talent Unbound',
+      type,
+      title: typeof payload.title === 'string' ? payload.title : type,
+      body: typeof payload.body === 'string' ? payload.body : '',
+      targetId: row.entity_id ?? null,
+      read: Boolean(row.read_at),
+      createdAt: Date.parse(row.created_at) || Date.now(),
+    };
+  });
+}
+
+export async function markTalentNotificationRead(notificationId: string): Promise<void> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to update notifications.');
+  const { error } = await client
+    .from('tu_notifications')
+    .update({ read_at: new Date().toISOString() })
+    .eq('id', notificationId)
+    .eq('recipient_id', userData.user.id);
+  if (error) throw new Error(`Could not update notification: ${error.message}`);
+}
+
+export async function markAllTalentNotificationsRead(): Promise<void> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to update notifications.');
+  const { error } = await client
+    .from('tu_notifications')
+    .update({ read_at: new Date().toISOString() })
+    .eq('recipient_id', userData.user.id)
+    .is('read_at', null);
+  if (error) throw new Error(`Could not update notifications: ${error.message}`);
 }
