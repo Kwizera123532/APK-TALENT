@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { AppNotification, ChatMessage, Conversation, CreatorStory, PostComment, UserRole } from '../types/talent';
 import { validateUploadFile } from '../utils/securityPolicy';
+import { isEligibleAge } from '../utils/authValidators';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -233,6 +234,7 @@ export async function updateTalentCloudProfile(input: {
   handle?: string | null;
   bio?: string;
   avatarPath?: string | null;
+  birthDate?: string | null;
 }) {
   const client = requireSupabase();
   const { data: userData, error: userError } = await client.auth.getUser();
@@ -247,6 +249,20 @@ export async function updateTalentCloudProfile(input: {
       throw new Error('Avatar media must belong to the signed-in account.');
     }
     patch.avatar_path = input.avatarPath;
+  }
+  if (input.birthDate !== undefined) {
+    if (!input.birthDate || !isEligibleAge(input.birthDate, 13)) {
+      throw new Error('A valid date of birth for users aged 13 or older is required.');
+    }
+    const dateParts = input.birthDate.includes('/')
+      ? input.birthDate.split('/').reverse()
+      : input.birthDate.split('-');
+    if (dateParts.length !== 3) throw new Error('Date of birth must use DD/MM/YYYY.');
+    const birthDateIso = `${dateParts[0]}-${dateParts[1].padStart(2, '0')}-${dateParts[2].padStart(2, '0')}`;
+    const { error: birthDateError } = await client
+      .from('tu_private_profiles')
+      .upsert({ user_id: userData.user.id, birth_date: birthDateIso }, { onConflict: 'user_id' });
+    if (birthDateError) throw new Error(`Could not securely save date of birth: ${birthDateError.message}`);
   }
   if (!Object.keys(patch).length) return null;
 
