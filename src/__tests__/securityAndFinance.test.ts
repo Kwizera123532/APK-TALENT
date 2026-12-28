@@ -128,7 +128,7 @@ describe('Real-time features fail closed without trusted providers', () => {
     const state = makeTestStore();
     const result = startLiveStreamData(state, 'user_alice', 'Test live', 'Music');
     expect(result.streamId).toBe('');
-    expect(result.next.liveStreams).toEqual(state.liveStreams);
+    expect(result.next).toBe(state);
   });
 });
 
