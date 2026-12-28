@@ -561,6 +561,18 @@ export async function deleteTalentPost(postId: string): Promise<void> {
   if (!data) throw new Error('Post not found or you do not have permission to delete it.');
 }
 
+export async function toggleTalentPinnedComment(postId: string, commentId: string): Promise<string | null> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to pin comments.');
+  const { data, error } = await client.rpc('tu_toggle_pinned_comment', {
+    p_post_id: postId,
+    p_comment_id: commentId,
+  });
+  if (error) throw new Error(`Could not update pinned comment: ${error.message}`);
+  return typeof data === 'string' ? data : null;
+}
+
 export async function deleteTalentComment(postId: string, commentId: string): Promise<void> {
   const client = requireSupabase();
   const { data: userData, error: userError } = await client.auth.getUser();
