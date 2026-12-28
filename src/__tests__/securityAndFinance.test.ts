@@ -64,7 +64,7 @@ function makeTestStore() {
     },
     false,
   );
-  // Bootstrap a Super Admin
+  // Bootstrap a Super Admin via explicit verified bootstrap role (never email-only)
   state = bootstrapSession(
     state,
     {
@@ -74,6 +74,8 @@ function makeTestStore() {
       photoUrl: OFFICIAL_APP_ICON,
     },
     false,
+    undefined,
+    { verifiedBootstrapRole: 'SUPER_ADMIN' },
   );
   // Seed explicit test-only funds for Alice & Admin plus a test post and live stream (production starts at 0)
   const now = Date.now();

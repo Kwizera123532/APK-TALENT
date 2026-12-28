@@ -76,7 +76,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for fn in delete-account admin-action live-token partner-program chat-with-tu support-ticket r2-upload-url paypal-create-order paypal-capture-order paypal-coin-catalog paypal-subscription-catalog paypal-create-subscription paypal-request-payout paypal-approve-payout paypal-admin-payouts paypal-reject-payout paypal-settle-mobile-payout; do
+          for fn in delete-account admin-action bootstrap-super-admin live-token partner-program chat-with-tu support-ticket r2-upload-url paypal-create-order paypal-capture-order paypal-coin-catalog paypal-subscription-catalog paypal-create-subscription paypal-request-payout paypal-approve-payout paypal-admin-payouts paypal-reject-payout paypal-settle-mobile-payout; do
             supabase functions deploy "$fn" --project-ref zrrswraouvjceoacrkhw
           done
 

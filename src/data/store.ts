@@ -1,5 +1,4 @@
 import {
-  ADMIN_EMAIL,
   DEFAULT_PRIVACY_SETTINGS,
   GIFT_CATALOG,
   OFFICIAL_APP_ICON,
@@ -342,11 +341,13 @@ export function bootstrapSession(
   session: AuthSession,
   forceOnboarding: boolean,
   preferredHandle?: string,
+  options?: { verifiedBootstrapRole?: UserRole },
 ): TalentStoreData {
   const now = Date.now();
-  const isAdmin = session.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
   const hasProfile = state.profiles.some((p) => p.userId === session.uid);
-  const initialRole: UserRole = isAdmin ? 'SUPER_ADMIN' : 'CREATOR';
+  // SECURITY: Never auto-grant SUPER_ADMIN based solely on email address.
+  // Elevated roles MUST come from the verified server-side bootstrap / tu_user_roles table.
+  const initialRole: UserRole = options?.verifiedBootstrapRole ?? 'CREATOR';
 
   const normalizedPreferred = preferredHandle ? normalizeHandle(preferredHandle) : '';
   const fallbackHandle =
@@ -389,7 +390,7 @@ export function bootstrapSession(
           followingCount: 0,
           totalLikes: 0,
           totalViews: 0,
-          verified: isAdmin,
+          verified: initialRole === 'SUPER_ADMIN',
           monetized: false,
           createdAt: now,
           updatedAt: now,

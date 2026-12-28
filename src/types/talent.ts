@@ -7,10 +7,33 @@ export const PLATFORM_FEE_RATE = 0.15; // Approved 15% platform fee
 
 export type UserRole =
   | 'SUPER_ADMIN'
+  | 'ADMIN'
   | 'GRSEI_ADMIN'
+  | 'FINANCE_ADMIN'
+  | 'CONTENT_MANAGER'
   | 'MODERATOR'
+  | 'SUPPORT_AGENT'
   | 'CREATOR'
   | 'USER';
+
+export type AccountStatus = 'ACTIVE' | 'RESTRICTED' | 'SUSPENDED' | 'BANNED';
+
+export const OFFICIAL_MODERATION_REASONS: ReadonlyArray<{
+  code: string;
+  label: string;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM';
+}> = [
+  { code: 'SEXUAL_EXPLOITATION', label: 'Sexual exploitation or prohibited sexual content', severity: 'CRITICAL' },
+  { code: 'VIOLENCE_DANGEROUS', label: 'Violence and dangerous activities', severity: 'HIGH' },
+  { code: 'HARASSMENT_BULLYING', label: 'Harassment and bullying', severity: 'HIGH' },
+  { code: 'HATE_SPEECH', label: 'Hate speech', severity: 'HIGH' },
+  { code: 'SCAMS_FRAUD', label: 'Scams and fraud', severity: 'HIGH' },
+  { code: 'SPAM', label: 'Spam', severity: 'MEDIUM' },
+  { code: 'COPYRIGHT_VIOLATION', label: 'Copyright violations', severity: 'MEDIUM' },
+  { code: 'ILLEGAL_CONTENT', label: 'Illegal content', severity: 'CRITICAL' },
+  { code: 'MISINFORMATION', label: 'Misinformation under platform policy', severity: 'MEDIUM' },
+  { code: 'OTHER_POLICY_VIOLATION', label: 'Other policy violations', severity: 'MEDIUM' },
+];
 
 export type AudienceVisibility = 'public' | 'followers' | 'private';
 export type ListVisibility = 'everyone' | 'followers' | 'only_me';

@@ -2,19 +2,85 @@ import type { UserRole } from '../types/talent';
 
 export const ROLE_HIERARCHY: Record<UserRole, number> = {
   SUPER_ADMIN: 100,
+  ADMIN: 80,
   GRSEI_ADMIN: 80,
+  FINANCE_ADMIN: 70,
+  CONTENT_MANAGER: 65,
   MODERATOR: 60,
+  SUPPORT_AGENT: 40,
   CREATOR: 20,
   USER: 10,
 };
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   SUPER_ADMIN: 'Super Admin',
+  ADMIN: 'Admin',
   GRSEI_ADMIN: 'Platform Admin',
+  FINANCE_ADMIN: 'Finance Admin',
+  CONTENT_MANAGER: 'Content Manager',
   MODERATOR: 'Moderator',
+  SUPPORT_AGENT: 'Support Agent',
   CREATOR: 'Creator',
   USER: 'Regular User',
 };
+
+export type AdminPermission =
+  | 'view_overview'
+  | 'manage_users'
+  | 'moderate_content'
+  | 'moderate_comments'
+  | 'manage_reports'
+  | 'manage_live'
+  | 'manage_monetization'
+  | 'manage_verifications'
+  | 'view_finance'
+  | 'manage_payouts'
+  | 'manage_support'
+  | 'manage_staff'
+  | 'manage_settings'
+  | 'view_audit_logs'
+  | 'log_dm_justification';
+
+export const ROLE_PERMISSION_MATRIX: Record<UserRole, ReadonlyArray<AdminPermission>> = {
+  SUPER_ADMIN: [
+    'view_overview', 'manage_users', 'moderate_content', 'moderate_comments',
+    'manage_reports', 'manage_live', 'manage_monetization', 'manage_verifications',
+    'view_finance', 'manage_payouts', 'manage_support', 'manage_staff',
+    'manage_settings', 'view_audit_logs', 'log_dm_justification',
+  ],
+  ADMIN: [
+    'view_overview', 'manage_users', 'moderate_content', 'moderate_comments',
+    'manage_reports', 'manage_live', 'manage_monetization', 'manage_verifications',
+    'view_finance', 'manage_support', 'view_audit_logs', 'log_dm_justification',
+  ],
+  GRSEI_ADMIN: [
+    'view_overview', 'manage_users', 'moderate_content', 'moderate_comments',
+    'manage_reports', 'manage_live', 'manage_monetization', 'manage_verifications',
+    'view_finance', 'manage_support', 'view_audit_logs', 'log_dm_justification',
+  ],
+  FINANCE_ADMIN: [
+    'view_overview', 'view_finance', 'manage_payouts', 'manage_monetization', 'view_audit_logs',
+  ],
+  CONTENT_MANAGER: [
+    'view_overview', 'moderate_content', 'moderate_comments', 'manage_reports', 'manage_live',
+  ],
+  MODERATOR: [
+    'view_overview', 'moderate_content', 'moderate_comments', 'manage_reports', 'manage_live',
+  ],
+  SUPPORT_AGENT: ['view_overview', 'manage_support', 'manage_reports'],
+  CREATOR: [],
+  USER: [],
+};
+
+export function hasPermission(role: UserRole | undefined, permission: AdminPermission): boolean {
+  const actual = role ?? 'USER';
+  return ROLE_PERMISSION_MATRIX[actual]?.includes(permission) ?? false;
+}
+
+export function canGrantRole(actorRole: UserRole | undefined, targetRole: UserRole): boolean {
+  if ((actorRole ?? 'USER') !== 'SUPER_ADMIN') return false;
+  return targetRole in ROLE_HIERARCHY;
+}
 
 export function hasRoleAtLeast(role: UserRole | undefined, min: UserRole): boolean {
   const actual = role ?? 'USER';
@@ -28,7 +94,7 @@ export function canDeletePost(
 ): boolean {
   if (!actorUid) return false;
   if (actorUid === postAuthorId) return true;
-  return hasRoleAtLeast(actorRole, 'MODERATOR');
+  return hasPermission(actorRole, 'moderate_content');
 }
 
 export function canDeleteComment(
@@ -40,11 +106,11 @@ export function canDeleteComment(
   if (!actorUid) return false;
   if (actorUid === commentAuthorId) return true;
   if (postAuthorId && actorUid === postAuthorId) return true;
-  return hasRoleAtLeast(actorRole, 'MODERATOR');
+  return hasPermission(actorRole, 'moderate_comments');
 }
 
 export function canModerate(actorRole: UserRole | undefined): boolean {
-  return hasRoleAtLeast(actorRole, 'MODERATOR');
+  return hasPermission(actorRole, 'moderate_content');
 }
 
 export function canSuspendUser(
@@ -53,7 +119,7 @@ export function canSuspendUser(
 ): boolean {
   const a = ROLE_HIERARCHY[actorRole ?? 'USER'];
   const t = ROLE_HIERARCHY[targetRole ?? 'USER'];
-  return a >= ROLE_HIERARCHY.GRSEI_ADMIN && a > t;
+  return hasPermission(actorRole, 'manage_users') && a > t;
 }
 
 export function canManageRoles(actorRole: UserRole | undefined): boolean {
@@ -61,11 +127,11 @@ export function canManageRoles(actorRole: UserRole | undefined): boolean {
 }
 
 export function canAccessAdminConsole(actorRole: UserRole | undefined): boolean {
-  return hasRoleAtLeast(actorRole, 'MODERATOR');
+  return hasPermission(actorRole, 'view_overview');
 }
 
 export function canViewAuditLogs(actorRole: UserRole | undefined): boolean {
-  return hasRoleAtLeast(actorRole, 'GRSEI_ADMIN');
+  return hasPermission(actorRole, 'view_audit_logs');
 }
 
 export function anonymizeActorId(uid: string): string {

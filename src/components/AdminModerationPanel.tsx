@@ -29,16 +29,18 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type {
-  AuditLogEntry,
-  CreatorStory,
-  LiveStream,
-  ModerationReport,
-  PublicProfile,
-  SocialPost,
-  StoryCleanupLog,
-  UserRole,
-  WalletTransaction,
+import {
+  ADMIN_EMAIL,
+  OFFICIAL_MODERATION_REASONS,
+  type AuditLogEntry,
+  type CreatorStory,
+  type LiveStream,
+  type ModerationReport,
+  type PublicProfile,
+  type SocialPost,
+  type StoryCleanupLog,
+  type UserRole,
+  type WalletTransaction,
 } from '../types/talent';
 import {
   AUTHORIZED_SUPPORT_TEAM,
@@ -84,10 +86,13 @@ export type AdminSection =
   | 'deposits'
   | 'live_sessions'
   | 'gifts_rewards'
+  | 'content_moderation'
+  | 'comments'
   | 'reports'
   | 'appeals'
   | 'ai_support'
   | 'human_inbox'
+  | 'support_team'
   | 'notifications'
   | 'platform_config'
   | 'security'
@@ -253,6 +258,7 @@ export function AdminModerationPanel({
       return (
         p.displayName.toLowerCase().includes(q) ||
         p.handle.toLowerCase().includes(q) ||
+        p.userId.toLowerCase().includes(q) ||
         (p.role ?? 'USER').toLowerCase().includes(q)
       );
     });
@@ -280,13 +286,16 @@ export function AdminModerationPanel({
     { id: 'deposits', label: 'Deposits', icon: CreditCard, adminOnly: true },
     { id: 'live_sessions', label: 'LIVE Sessions', icon: Radio },
     { id: 'gifts_rewards', label: 'Gifts & Rewards', icon: Gift, adminOnly: true },
+    { id: 'content_moderation', label: 'Content Moderation', icon: EyeOff },
+    { id: 'comments', label: 'Comments & Safety', icon: MessageSquare },
     { id: 'reports', label: `Reports${stats.pendingReports ? ` (${stats.pendingReports})` : ''}`, icon: Flag },
     { id: 'appeals', label: `Appeals${stats.openAppeals ? ` (${stats.openAppeals})` : ''}`, icon: ShieldAlert },
     { id: 'ai_support', label: 'AI Support', icon: MessageSquare, adminOnly: true },
-    { id: 'human_inbox', label: `Human Inbox${stats.openTickets ? ` (${stats.openTickets})` : ''}`, icon: Headphones },
+    { id: 'human_inbox', label: `Support Tickets${stats.openTickets ? ` (${stats.openTickets})` : ''}`, icon: Headphones },
+    { id: 'support_team', label: 'Support Team', icon: Users, adminOnly: true },
     { id: 'notifications', label: 'Notifications', icon: Bell, adminOnly: true },
-    { id: 'platform_config', label: 'Config', icon: Settings, adminOnly: true },
-    { id: 'security', label: 'Security', icon: ShieldAlert, adminOnly: true },
+    { id: 'platform_config', label: 'Platform Settings', icon: Settings, adminOnly: true },
+    { id: 'security', label: 'Security Center', icon: ShieldAlert, adminOnly: true },
     { id: 'reconciliation', label: 'Reconciliation', icon: FileSpreadsheet, adminOnly: true },
     { id: 'countries', label: 'Countries', icon: Globe, adminOnly: true },
     { id: 'audit_logs', label: 'Audit Logs', icon: ShieldCheck, adminOnly: true },
@@ -413,7 +422,11 @@ export function AdminModerationPanel({
                         >
                           <option value="USER">User</option>
                           <option value="CREATOR">Creator</option>
+                          <option value="SUPPORT_AGENT">Support Agent</option>
                           <option value="MODERATOR">Moderator</option>
+                          <option value="CONTENT_MANAGER">Content Manager</option>
+                          <option value="FINANCE_ADMIN">Finance Admin</option>
+                          <option value="ADMIN">Admin</option>
                           <option value="GRSEI_ADMIN">Platform Admin</option>
                           <option value="SUPER_ADMIN">Super Admin</option>
                         </select>
@@ -756,6 +769,104 @@ export function AdminModerationPanel({
         </div>
       )}
 
+      {/* CONTENT MODERATION CENTER (10 Official Policy Reasons) */}
+      {section === 'content_moderation' && (
+        <div className="space-y-3 text-xs">
+          <div className="rounded-xl border border-[#a855f7]/25 bg-[#170e26] p-3 space-y-2">
+            <p className="text-[11px] font-bold text-white">Policy Reason (Required for Removal)</p>
+            <select
+              value={moderationReason}
+              onChange={(e) => setModerationReason(e.target.value)}
+              className="w-full rounded-lg border border-white/10 bg-black/45 px-2.5 py-2 text-[11px] text-white outline-none"
+            >
+              {OFFICIAL_MODERATION_REASONS.map((r) => (
+                <option key={r.code} value={r.label}>
+                  [{r.severity}] {r.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-[10px] text-[#a89bb8]">
+              Videos are soft-removed first with audit history. Permanent deletion also removes the Cloudflare R2 object server-side.
+            </p>
+          </div>
+          {allPosts.length === 0 ? (
+            <p className="rounded-xl bg-[#170e26] p-4 text-center text-[#a89bb8]">No uploaded videos or posts to moderate yet.</p>
+          ) : (
+            <div className="max-h-64 space-y-1.5 overflow-y-auto no-scrollbar">
+              {allPosts.map((post) => (
+                <div key={post.id} className="rounded-xl border border-white/8 bg-[#170e26] px-3 py-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-white">{post.caption || '(No caption)'}</p>
+                    <p className="text-[10px] text-[#a89bb8]">
+                      {post.authorHandle} • {post.mediaType} • {post.removedByModeration ? 'REMOVED' : 'PUBLIC'}
+                    </p>
+                  </div>
+                  {onModerateContent && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onModerateContent(
+                          'POST',
+                          post.id,
+                          post.removedByModeration ? 'RESTORE' : 'REMOVE',
+                          moderationReason,
+                        )
+                      }
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold cursor-pointer ${
+                        post.removedByModeration
+                          ? 'bg-[#10d981]/20 text-[#6ee7b7]'
+                          : 'bg-[#f43f5e]/20 text-[#fda4af]'
+                      }`}
+                    >
+                      {post.removedByModeration ? <RotateCcw className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                      <span>{post.removedByModeration ? 'Restore' : 'Remove'}</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* COMMENTS & COMMUNITY SAFETY + PRIVATE MESSAGE PROTECTION */}
+      {section === 'comments' && (
+        <div className="space-y-3 text-xs">
+          <div className="rounded-xl border border-[#2da8ff]/30 bg-[#2da8ff]/10 p-3 text-[11px] text-[#bae6fd]">
+            Private messages are strictly protected. Staff have NO unrestricted access to private DMs. Any exceptional access requires a legal, safety, or support justification logged in <span className="font-mono">tu_dm_access_audit</span> with MFA verification.
+          </div>
+          <p className="text-[10px] text-[#a89bb8]">
+            Reported comments appear in the Reports queue for moderator action and repeat-offender restriction.
+          </p>
+        </div>
+      )}
+
+      {/* AUTHORIZED SUPPORT TEAM MANAGEMENT */}
+      {section === 'support_team' && (
+        <div className="space-y-2.5 text-xs">
+          <p className="text-[11px] text-[#a89bb8]">
+            Authorized TALENT UNBOUND team members. No fake accounts or invented user IDs are created — SUPER_ADMIN invites and verifies each staff account through Supabase Auth.
+          </p>
+          <div className="space-y-1.5">
+            {AUTHORIZED_SUPPORT_TEAM.map((name) => (
+              <div key={name} className="flex items-center justify-between rounded-xl border border-[#a855f7]/20 bg-[#170e26] px-3 py-2.5">
+                <div>
+                  <p className="font-bold text-white">{name}</p>
+                  <p className="text-[10px] text-[#a89bb8]">
+                    {name === 'Sebastien' ? `Official Platform Owner (${ADMIN_EMAIL})` : 'Authorized Team Member — invite via Supabase Auth'}
+                  </p>
+                </div>
+                <span className={`rounded-full px-2.5 py-0.5 text-[9px] font-bold ${
+                  name === 'Sebastien' ? 'bg-[#ec008c]/20 text-[#ff79c6]' : 'bg-white/10 text-[#d8b4fe]'
+                }`}>
+                  {name === 'Sebastien' ? 'SUPER_ADMIN' : 'AWAITING INVITE'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 16. APPEALS */}
       {section === 'appeals' && (
         <div className="space-y-2 text-xs">
@@ -897,6 +1008,19 @@ export function AdminModerationPanel({
       {/* 21. SECURITY & 24. AUDIT LOGS */}
       {(section === 'security' || section === 'audit_logs') && showAdminFinance && (
         <div className="space-y-3">
+          {section === 'security' && (
+            <div className="rounded-2xl border border-[#ec008c]/30 bg-[#170e26] p-3 text-[11px] space-y-1.5">
+              <p className="font-bold text-white">Official Owner &amp; RBAC Protections</p>
+              <p className="text-[#c4b5d8]">
+                Official Owner Email: <span className="font-mono text-white">{ADMIN_EMAIL}</span>
+              </p>
+              <p className="text-[#a89bb8]">
+                • SUPER_ADMIN is assigned ONLY via one-time server bootstrap (never by email match alone).<br />
+                • Sensitive admin actions require MFA (<span className="font-mono">aal2</span>) verification.<br />
+                • Audit logs are append-only and protected by a PostgreSQL immutability trigger.
+              </p>
+            </div>
+          )}
           <p className="text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
             Immutable Audit Log ({auditLogs.length})
           </p>

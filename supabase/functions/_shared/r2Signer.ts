@@ -193,3 +193,95 @@ export async function createR2PresignedPutUrl(
   const uploadUrl = `https://${host}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
   return { uploadUrl, host, expiresInSeconds };
 }
+
+export async function createR2PresignedDeleteUrl(input: {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucketName: string;
+  objectKey: string;
+  expiresInSeconds?: number;
+  now?: Date;
+}): Promise<{ deleteUrl: string; expiresInSeconds: number }> {
+  const accountId = input.accountId.trim();
+  const bucketName = input.bucketName.trim();
+  const objectKey = input.objectKey.trim();
+
+  if (!isSafeR2Identifier(accountId)) throw new Error('Invalid R2_ACCOUNT_ID.');
+  if (!isSafeR2Identifier(bucketName)) throw new Error('Invalid R2_BUCKET_NAME.');
+  if (!isSafeR2ObjectKey(objectKey)) throw new Error('Invalid R2 object key.');
+
+  const expiresInSeconds = Math.max(60, Math.min(300, Math.round(input.expiresInSeconds ?? 120)));
+  const { amzDate, dateStamp } = formatAmzTimestamp(input.now ?? new Date());
+  const region = 'auto';
+  const service = 's3';
+  const host = `${accountId}.r2.cloudflarestorage.com`;
+  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+  const encodedKey = objectKey.split('/').map(encodeRfc3986).join('/');
+  const canonicalUri = `/${encodeRfc3986(bucketName)}/${encodedKey}`;
+
+  const queryParams: Array<[string, string]> = [
+    ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+    ['X-Amz-Credential', `${input.accessKeyId.trim()}/${credentialScope}`],
+    ['X-Amz-Date', amzDate],
+    ['X-Amz-Expires', String(expiresInSeconds)],
+    ['X-Amz-SignedHeaders', 'host'],
+  ];
+  queryParams.sort((a, b) => a[0].localeCompare(b[0]));
+
+  const canonicalQueryString = queryParams
+    .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
+    .join('&');
+
+  const canonicalRequest = [
+    'DELETE',
+    canonicalUri,
+    canonicalQueryString,
+    `host:${host}\n`,
+    'host',
+    'UNSIGNED-PAYLOAD',
+  ].join('\n');
+
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    credentialScope,
+    await sha256Hex(canonicalRequest),
+  ].join('\n');
+
+  const encoder = new TextEncoder();
+  const kDate = await hmacSha256(encoder.encode(`AWS4${input.secretAccessKey.trim()}`), dateStamp);
+  const kRegion = await hmacSha256(kDate, region);
+  const kService = await hmacSha256(kRegion, service);
+  const kSigning = await hmacSha256(kService, 'aws4_request');
+  const signature = bytesToHex(await hmacSha256(kSigning, stringToSign));
+
+  return {
+    deleteUrl: `https://${host}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`,
+    expiresInSeconds,
+  };
+}
+
+export async function deleteR2Object(input: {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucketName: string;
+  objectKey: string;
+}): Promise<{ ok: boolean; status: number; error?: string }> {
+  const { deleteUrl } = await createR2PresignedDeleteUrl(input);
+  try {
+    const res = await fetch(deleteUrl, { method: 'DELETE' });
+    if (res.ok || res.status === 204 || res.status === 404) {
+      return { ok: true, status: res.status };
+    }
+    return { ok: false, status: res.status, error: `R2 delete failed (HTTP ${res.status})` };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      error: err instanceof Error ? err.message : 'Network error deleting R2 object.',
+    };
+  }
+}
+

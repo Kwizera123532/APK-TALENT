@@ -5,17 +5,92 @@ export const DEDICATED_PROJECT_REF = 'zrrswraouvjceoacrkhw';
 export type UserRole =
   | 'USER'
   | 'CREATOR'
+  | 'SUPPORT_AGENT'
   | 'MODERATOR'
+  | 'CONTENT_MANAGER'
+  | 'FINANCE_ADMIN'
+  | 'ADMIN'
   | 'GRSEI_ADMIN'
   | 'SUPER_ADMIN';
 
 export const ROLE_RANK: Record<UserRole, number> = {
   SUPER_ADMIN: 100,
+  ADMIN: 80,
   GRSEI_ADMIN: 80,
+  FINANCE_ADMIN: 70,
+  CONTENT_MANAGER: 65,
   MODERATOR: 60,
+  SUPPORT_AGENT: 40,
   CREATOR: 20,
   USER: 10,
 };
+
+export type AdminPermission =
+  | 'view_overview'
+  | 'manage_users'
+  | 'moderate_content'
+  | 'moderate_comments'
+  | 'manage_reports'
+  | 'manage_live'
+  | 'manage_monetization'
+  | 'manage_verifications'
+  | 'view_finance'
+  | 'manage_payouts'
+  | 'manage_support'
+  | 'manage_staff'
+  | 'manage_settings'
+  | 'view_audit_logs'
+  | 'log_dm_justification';
+
+export const ROLE_PERMISSIONS: Record<UserRole, ReadonlyArray<AdminPermission>> = {
+  SUPER_ADMIN: [
+    'view_overview', 'manage_users', 'moderate_content', 'moderate_comments',
+    'manage_reports', 'manage_live', 'manage_monetization', 'manage_verifications',
+    'view_finance', 'manage_payouts', 'manage_support', 'manage_staff',
+    'manage_settings', 'view_audit_logs', 'log_dm_justification',
+  ],
+  ADMIN: [
+    'view_overview', 'manage_users', 'moderate_content', 'moderate_comments',
+    'manage_reports', 'manage_live', 'manage_monetization', 'manage_verifications',
+    'view_finance', 'manage_support', 'view_audit_logs', 'log_dm_justification',
+  ],
+  GRSEI_ADMIN: [
+    'view_overview', 'manage_users', 'moderate_content', 'moderate_comments',
+    'manage_reports', 'manage_live', 'manage_monetization', 'manage_verifications',
+    'view_finance', 'manage_support', 'view_audit_logs', 'log_dm_justification',
+  ],
+  FINANCE_ADMIN: [
+    'view_overview', 'view_finance', 'manage_payouts', 'manage_monetization', 'view_audit_logs',
+  ],
+  CONTENT_MANAGER: [
+    'view_overview', 'moderate_content', 'moderate_comments', 'manage_reports', 'manage_live',
+  ],
+  MODERATOR: [
+    'view_overview', 'moderate_content', 'moderate_comments', 'manage_reports', 'manage_live',
+  ],
+  SUPPORT_AGENT: ['view_overview', 'manage_support', 'manage_reports'],
+  CREATOR: [],
+  USER: [],
+};
+
+export function hasRolePermission(role: UserRole, perm: AdminPermission): boolean {
+  return ROLE_PERMISSIONS[role]?.includes(perm) ?? false;
+}
+
+export function getJwtAssuranceLevel(token: string): 'aal1' | 'aal2' | 'unknown' {
+  const parts = token.split('.');
+  if (parts.length !== 3) return 'unknown';
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { aal?: string };
+    if (payload.aal === 'aal2') return 'aal2';
+    if (payload.aal === 'aal1') return 'aal1';
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
 
 export function getCorsHeaders(req: Request): Record<string, string> {
   const configuredOrigin = (Deno.env.get('TU_APP_ALLOWED_ORIGIN') ?? '').trim();

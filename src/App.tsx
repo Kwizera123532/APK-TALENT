@@ -107,7 +107,6 @@ import type {
   PendingActionPayload,
 } from './types/pendingAction';
 import {
-  ADMIN_EMAIL,
   GIFT_CATALOG,
   type AppLanguage,
   type DeletionRequestRecord,
@@ -499,11 +498,7 @@ export function App() {
     ? store.adCampaigns.filter((c) => c.userId === uid)
     : [];
   const myRole = myProfile?.role ?? 'USER';
-  const isAdminUser = Boolean(
-    session &&
-      (session.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() ||
-        canAccessAdminConsole(myRole)),
-  );
+  const isAdminUser = Boolean(session && canAccessAdminConsole(myRole));
   const visibleReports = isAdminUser
     ? store.reports
     : uid

@@ -46,6 +46,7 @@ function seedCreatorAndAdmin(): { state: TalentStoreData; creatorUid: string; ad
     { uid: adminUid, email: ADMIN_EMAIL, displayName: 'Sebastien Admin', photoUrl: null },
     false,
     '@sebastien',
+    { verifiedBootstrapRole: 'SUPER_ADMIN' },
   );
   return { state, creatorUid, adminUid };
 }

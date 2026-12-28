@@ -58,6 +58,7 @@ function seedTwoUsers(): { store: TalentStoreData; adminUid: string; creatorUid:
     },
     false,
     '@platformadmin',
+    { verifiedBootstrapRole: 'SUPER_ADMIN' },
   );
   store = bootstrapSession(
     store,
