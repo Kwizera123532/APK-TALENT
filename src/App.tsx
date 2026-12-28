@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { getCurrentSupabaseSession, getTrustedRoleForUser, requireSupabase, signOutFromSupabase, supabase, supabaseConfigured } from './lib/supabase';
+import { createTalentPost, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, signOutFromSupabase, supabase, supabaseConfigured, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -1429,10 +1429,29 @@ export function App() {
             onDeleteDraft={(draftId) =>
               setStore((prev) => deleteDraftData(prev, uid, draftId))
             }
-            onPublish={(post) => {
-              setStore((prev) => createPostData(prev, uid, post));
+            onPublish={async (post) => {
+              if (!supabaseConfigured) {
+                throw new Error('Secure cloud publishing is not configured yet.');
+              }
+              const mediaPath = post.mediaFile ? await uploadTalentMedia(post.mediaFile) : null;
+              const created = await createTalentPost({
+                caption: post.caption,
+                mediaPath,
+                mediaType: post.mediaType === 'PHOTO' ? 'IMAGE' : post.mediaType,
+                visibility: post.visibility,
+              });
+              let mediaUrl: string | null = null;
+              if (mediaPath) {
+                try {
+                  mediaUrl = await getSignedTalentPostMediaUrl(created.id);
+                } catch {
+                  setToast('Post saved securely. Media preview will appear after the media service is deployed.');
+                }
+              }
+              const { mediaFile: _mediaFile, ...localPost } = post;
+              setStore((prev) => createPostData(prev, uid, { ...localPost, mediaUrl }));
               setActiveTab('home');
-              setToast('Published to Talent Unbound!');
+              if (!mediaPath || mediaUrl) setToast('Published to Talent Unbound!');
             }}
             onToast={setToast}
           />
