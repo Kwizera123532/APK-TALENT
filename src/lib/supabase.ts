@@ -127,6 +127,8 @@ export type TalentCloudPost = {
   allow_downloads: boolean;
   visibility: 'public' | 'followers' | 'private';
   created_at: string;
+  likes_count: number;
+  comments_count: number;
   author: {
     user_id: string;
     handle: string | null;
@@ -215,17 +217,34 @@ export async function fetchTalentFeed(limit = 50): Promise<TalentCloudPost[]> {
   if (!posts?.length) return [];
 
   const authorIds = [...new Set(posts.map((post) => post.author_id))];
-  const { data: profiles, error: profileError } = await client
-    .from('tu_profiles')
-    .select('user_id, handle, display_name, bio, avatar_path')
-    .in('user_id', authorIds);
-  if (profileError) throw new Error(`Could not load creator profiles: ${profileError.message}`);
+  const [profilesResult, engagementResult] = await Promise.all([
+    client
+      .from('tu_profiles')
+      .select('user_id, handle, display_name, bio, avatar_path')
+      .in('user_id', authorIds),
+    client.rpc('tu_get_post_engagement_counts', {
+      p_post_ids: posts.map((post) => post.id),
+    }),
+  ]);
+  if (profilesResult.error) throw new Error(`Could not load creator profiles: ${profilesResult.error.message}`);
+  if (engagementResult.error) throw new Error(`Could not load post engagement: ${engagementResult.error.message}`);
 
-  const profileById = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
-  return posts.map((post) => ({
-    ...post,
-    author: profileById.get(post.author_id) ?? null,
-  })) as TalentCloudPost[];
+  const profileById = new Map((profilesResult.data ?? []).map((profile) => [profile.user_id, profile]));
+  const engagementByPostId = new Map(
+    (engagementResult.data ?? []).map((row: { post_id: string; likes_count: number; comments_count: number }) => [
+      row.post_id,
+      row,
+    ]),
+  );
+  return posts.map((post) => {
+    const engagement = engagementByPostId.get(post.id);
+    return {
+      ...post,
+      author: profileById.get(post.author_id) ?? null,
+      likes_count: Number(engagement?.likes_count ?? 0),
+      comments_count: Number(engagement?.comments_count ?? 0),
+    };
+  }) as TalentCloudPost[];
 }
 
 export async function getSignedTalentPostMediaUrl(postId: string): Promise<string> {
