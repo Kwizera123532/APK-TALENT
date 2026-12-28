@@ -1,14 +1,11 @@
 import {
-  PLATFORM_FEE_RATE,
   type AdCampaign,
-  type AppNotification,
   type ModerationReport,
   type UserRole,
   type WalletTransaction,
 } from '../types/talent';
 import {
   anonymizeActorId,
-  calculateFinancialSplit,
   canModerate,
   hasRoleAtLeast,
   isValidAmountUsd,
@@ -26,8 +23,8 @@ function makeId(prefix: string): string {
 
 export function depositWithCardData(
   state: TalentStoreData,
-  uid: string,
-  params: {
+  _uid: string,
+  _params: {
     amountUsd: number;
     cardLast4: string;
     cardBrand: string;
@@ -171,10 +168,10 @@ export function toggleCampaignData(
 
 export function requestPayoutData(
   state: TalentStoreData,
-  uid: string,
-  amountUsd: number,
-  method: string,
-  idempotencyKey?: string,
+  _uid: string,
+  _amountUsd: number,
+  _method: string,
+  _idempotencyKey?: string,
 ): { next: TalentStoreData; error?: string; feeUsd?: number; netUsd?: number } {
   return { next: state, error: 'Financial actions are disabled until trusted server-side ledger and payment verification are enabled.' };
 
@@ -182,10 +179,10 @@ export function requestPayoutData(
 
 export function reversePayoutData(
   state: TalentStoreData,
-  actorUid: string,
-  targetUid: string,
-  txId: string,
-  reason: string,
+  _actorUid: string,
+  _targetUid: string,
+  _txId: string,
+  _reason: string,
 ): { next: TalentStoreData; error?: string } {
   return { next: state, error: 'Financial actions are disabled until trusted server-side ledger and payment verification are enabled.' };
 
@@ -193,11 +190,11 @@ export function reversePayoutData(
 
 export function adminAdjustBalanceData(
   state: TalentStoreData,
-  actorUid: string,
-  targetUid: string,
-  deltaUsd: number,
-  reason: string,
-  idempotencyKey?: string,
+  _actorUid: string,
+  _targetUid: string,
+  _deltaUsd: number,
+  _reason: string,
+  _idempotencyKey?: string,
 ): { next: TalentStoreData; error?: string } {
   return { next: state, error: 'Financial actions are disabled until trusted server-side ledger and payment verification are enabled.' };
 
