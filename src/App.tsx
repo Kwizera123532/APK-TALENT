@@ -17,7 +17,6 @@ import { OnboardingScreen } from './components/OnboardingScreen';
 import { StartupSplash } from './components/StartupSplash';
 import {
   addCommentData,
-  addStoryData,
   bootstrapSession,
   buildUserDataExport,
   createPostData,
