@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -206,6 +206,24 @@ export function App() {
         } catch {
           // Keep sign-in available even if messaging migrations are not deployed yet.
         }
+        let cloudSocial = {
+          likedPostIds: [] as string[],
+          followedUids: [] as string[],
+          savedPostIds: [] as string[],
+          likedCommentIds: [] as string[],
+          comments: {} as TalentStoreData['comments'],
+        };
+        let cloudStories: TalentStoreData['stories'] = [];
+        try {
+          cloudSocial = await fetchTalentSocialState();
+        } catch {
+          // Keep feed and authentication available if social tables are not deployed.
+        }
+        try {
+          cloudStories = await fetchTalentStories();
+        } catch {
+          // Stories remain empty until the stories migration is deployed.
+        }
         if (!active) return;
         const now = Date.now();
         setStore((prev) => {
@@ -257,6 +275,12 @@ export function App() {
             posts: hydratedPosts,
             conversations: cloudConversations.conversations,
             chatMessages: cloudConversations.chatMessages,
+            stories: cloudStories,
+            likedPostIds: { ...nextState.likedPostIds, [user.id]: cloudSocial.likedPostIds },
+            followedUids: { ...nextState.followedUids, [user.id]: cloudSocial.followedUids },
+            favoritesByUid: { ...nextState.favoritesByUid, [user.id]: cloudSocial.savedPostIds },
+            likedCommentIds: { ...nextState.likedCommentIds, [user.id]: cloudSocial.likedCommentIds },
+            comments: cloudSocial.comments,
           };
         });
       })
