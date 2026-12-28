@@ -320,7 +320,7 @@ export function App() {
         const mapped: ChatMessage = {
           id: message.id,
           conversationId: message.conversation_id,
-          memberUids: conversation?.memberUids ?? [store.session.uid],
+          memberUids: conversation?.memberUids ?? [store.session?.uid ?? ''],
           senderId: message.sender_id,
           senderName,
           text: message.body,
