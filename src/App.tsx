@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -214,6 +214,7 @@ export function App() {
           comments: {} as TalentStoreData['comments'],
         };
         let cloudStories: TalentStoreData['stories'] = [];
+        let cloudNotifications: TalentStoreData['notifications'][string] = [];
         try {
           cloudSocial = await fetchTalentSocialState();
         } catch {
@@ -223,6 +224,11 @@ export function App() {
           cloudStories = await fetchTalentStories();
         } catch {
           // Stories remain empty until the stories migration is deployed.
+        }
+        try {
+          cloudNotifications = await fetchTalentNotifications();
+        } catch {
+          // Notifications remain empty until the notification migration is deployed.
         }
         if (!active) return;
         const now = Date.now();
@@ -281,6 +287,7 @@ export function App() {
             favoritesByUid: { ...nextState.favoritesByUid, [user.id]: cloudSocial.savedPostIds },
             likedCommentIds: { ...nextState.likedCommentIds, [user.id]: cloudSocial.likedCommentIds },
             comments: cloudSocial.comments,
+            notifications: { ...nextState.notifications, [user.id]: cloudNotifications },
           };
         });
       })
@@ -1147,12 +1154,22 @@ export function App() {
                   };
                 })
               }
-              onMarkNotificationRead={(notifId) =>
-                setStore((prev) => markNotificationReadData(prev, uid, notifId))
-              }
-              onMarkAllNotificationsRead={() =>
-                setStore((prev) => markAllNotificationsReadData(prev, uid))
-              }
+              onMarkNotificationRead={async (notifId) => {
+                try {
+                  await markTalentNotificationRead(notifId);
+                  setStore((prev) => markNotificationReadData(prev, uid, notifId));
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update notification.');
+                }
+              }}
+              onMarkAllNotificationsRead={async () => {
+                try {
+                  await markAllTalentNotificationsRead();
+                  setStore((prev) => markAllNotificationsReadData(prev, uid));
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update notifications.');
+                }
+              }}
               onAddStory={async (text) => {
                 try {
                   await createTalentStory({ body: text, mediaType: 'TEXT' });
