@@ -12,6 +12,25 @@ create table if not exists public.tu_profiles (
   updated_at timestamptz not null default now()
 );
 
+create or replace function public.tu_create_profile_for_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $
+begin
+  insert into public.tu_profiles (user_id, display_name)
+  values (new.id, coalesce(new.raw_user_meta_data ->> 'display_name', ''))
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$;
+
+drop trigger if exists tu_auth_user_profile_created on auth.users;
+create trigger tu_auth_user_profile_created
+after insert on auth.users
+for each row execute procedure public.tu_create_profile_for_new_user();
+
 create table if not exists public.tu_posts (
   id uuid primary key default gen_random_uuid(),
   author_id uuid not null references auth.users(id) on delete cascade,
