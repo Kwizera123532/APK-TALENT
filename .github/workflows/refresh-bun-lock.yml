@@ -1,12 +1,16 @@
 name: Refresh Bun Lockfile
 
 on:
+  push:
+    paths:
+      - "package.json"
+      - ".github/workflows/refresh-bun-lock.yml"
   workflow_dispatch:
     inputs:
       release_branch:
         description: "Branch whose package.json needs a matching bun.lock"
         required: true
-        default: "feat/supabase-backend-foundation"
+        default: "feat/talent-unbound-paypal-backend"
 
 permissions:
   contents: write
