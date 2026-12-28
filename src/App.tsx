@@ -287,6 +287,43 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (!activeConvId || isGuest || !supabaseConfigured) return;
+    const channel = subscribeToTalentMessages(activeConvId, (message) => {
+      setStore((prev) => {
+        const existing = prev.chatMessages[activeConvId] ?? [];
+        if (existing.some((item) => item.id === message.id)) return prev;
+        const conversation = prev.conversations.find((item) => item.id === activeConvId);
+        const senderName = prev.profiles.find((profile) => profile.userId === message.sender_id)?.displayName ?? 'Creator';
+        const mapped: ChatMessage = {
+          id: message.id,
+          conversationId: message.conversation_id,
+          memberUids: conversation?.memberUids ?? [uid],
+          senderId: message.sender_id,
+          senderName,
+          text: message.body,
+          sharedPostId: null,
+          sharedPostTitle: null,
+          encrypted: false,
+          createdAt: Date.parse(message.created_at) || Date.now(),
+        };
+        return {
+          ...prev,
+          chatMessages: {
+            ...prev.chatMessages,
+            [activeConvId]: [...existing, mapped],
+          },
+          conversations: prev.conversations.map((item) => item.id === activeConvId
+            ? { ...item, lastMessage: mapped.text.slice(0, 490), lastSenderId: mapped.senderId, updatedAt: mapped.createdAt }
+            : item),
+        };
+      });
+    });
+    return () => {
+      if (supabase) void supabase.removeChannel(channel);
+    };
+  }, [activeConvId, isGuest, uid]);
+
+  useEffect(() => {
     document.documentElement.classList.toggle('dark', store.darkTheme);
   }, [store.darkTheme]);
 
