@@ -2,7 +2,7 @@ import { corsHeaders, json, requireUser } from "../_shared/paypal.ts";
 
 type Plan = { planId: string; name: string; amountCents: number; interval: string };
 function parsePlans(): Record<string, Plan> {
-  const raw = Deno.env.get("TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON");
+  const raw = Deno.env.get("TU_TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON");
   if (!raw) throw new Error("Subscription plans are not configured");
   const plans = JSON.parse(raw);
   if (!plans || typeof plans !== "object" || Array.isArray(plans)) throw new Error("Invalid subscription plan catalog");
