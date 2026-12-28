@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, subscribeToTalentNotifications, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, deleteTalentPost, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, subscribeToTalentNotifications, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -966,13 +966,18 @@ export function App() {
                 setStore((prev) => markNotInterestedData(prev, uid, postId));
                 setToast('Got it — we will show less like this');
               }}
-              onDeletePost={(postId) => {
+              onDeletePost={async (postId) => {
                 if (isGuest) return;
-                setStore((prev) => {
-                  const res = deletePostData(prev, uid, postId);
-                  setToast(res.ok ? 'Post permanently deleted' : res.error ?? 'Denied');
-                  return res.next;
-                });
+                try {
+                  await deleteTalentPost(postId);
+                  setStore((prev) => {
+                    const res = deletePostData(prev, uid, postId);
+                    setToast(res.ok ? 'Post permanently deleted' : res.error ?? 'Denied');
+                    return res.next;
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not delete post.');
+                }
               }}
               onSaveOffline={async (post) => {
                 if (!requireAuthOrPrompt({ type: 'SAVE_POST', postId: post.id })) return;
