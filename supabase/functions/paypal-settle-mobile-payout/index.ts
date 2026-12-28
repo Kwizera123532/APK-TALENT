@@ -17,6 +17,10 @@ Deno.serve(async (req) => {
     if (payout.payout_method !== "MOBILE_MONEY" || payout.status !== "APPROVED") {
       return json({ error: "Only owner-approved mobile money requests can be marked paid" }, 409);
     }
+    // Manual Mobile Money settlement is also a real payout; block it in Live by default.
+    if (Deno.env.get("TU_PAYPAL_ENV") === "live" && Deno.env.get("TU_LIVE_PAYOUTS_ENABLED") !== "true") {
+      return json({ error: "Live creator payouts are temporarily disabled." }, 503);
+    }
     const { error } = await db.rpc("tu_complete_creator_payout", { p_payout_id: id });
     if (error) throw new Error("Could not settle mobile money payout");
     return json({ status: "PAID" });
