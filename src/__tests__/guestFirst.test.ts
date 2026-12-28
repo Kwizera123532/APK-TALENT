@@ -67,6 +67,7 @@ function buildFixtureStore(): TalentStoreData {
     interestsByUid: {},
     birthDateByUid: {},
     locationByUid: {},
+    authCredentialsByEmail: {},
     watchHistoryByUid: {},
     favoritesByUid: {},
     stories: [],

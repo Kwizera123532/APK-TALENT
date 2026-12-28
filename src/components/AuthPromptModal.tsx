@@ -93,7 +93,7 @@ export function AuthPromptModal({
               <div className="space-y-3 rounded-2xl border border-[#10d981]/35 bg-[#10d981]/10 p-4 text-center">
                 <CheckCircle2 className="mx-auto h-8 w-8 text-[#10d981]" />
                 <p className="text-xs leading-relaxed text-[#d8c8eb]">
-                  Reset request saved for <strong className="text-white">{resetEmail}</strong>. In live production, a secure one-time link is emailed via your auth provider.
+                  Reset request recorded for <strong className="text-white">{resetEmail}</strong>. Connect an email authentication server to send password reset links across devices.
                 </p>
                 <button
                   type="button"

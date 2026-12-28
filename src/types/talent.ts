@@ -414,3 +414,12 @@ export interface AuthSession {
   issuedAt?: number;
   expiresAt?: number;
 }
+
+export interface AuthCredentialRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  handle: string;
+  passwordHash: string;
+  createdAt: number;
+}

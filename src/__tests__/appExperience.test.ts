@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 import {
   addStoryData,
+  authenticateAccountData,
   bootstrapSession,
   buildUserDataExport,
   createInitialSeed,
   createPostData,
   markAllNotificationsReadData,
   recordWatchHistoryData,
+  registerAccountData,
   toggleDeactivateAccountData,
   toggleFavoritePostData,
   toggleMuteUserData,
@@ -122,10 +124,10 @@ describe('Complete App Experience — real analytics, inbox, settings & export',
     expect(priv?.activityStatus).toBe(false);
     expect(priv?.restrictedMode).toBe(true);
 
-    store = toggleMuteUserData(store, TEST_SESSION.uid, 'creator_amani');
-    expect(store.privateAccounts[TEST_SESSION.uid]?.mutedUids?.includes('creator_amani')).toBe(true);
-    store = toggleMuteUserData(store, TEST_SESSION.uid, 'creator_amani');
-    expect(store.privateAccounts[TEST_SESSION.uid]?.mutedUids?.includes('creator_amani')).toBe(false);
+    store = toggleMuteUserData(store, TEST_SESSION.uid, 'other_user_1');
+    expect(store.privateAccounts[TEST_SESSION.uid]?.mutedUids?.includes('other_user_1')).toBe(true);
+    store = toggleMuteUserData(store, TEST_SESSION.uid, 'other_user_1');
+    expect(store.privateAccounts[TEST_SESSION.uid]?.mutedUids?.includes('other_user_1')).toBe(false);
 
     store = toggleDeactivateAccountData(store, TEST_SESSION.uid, true);
     expect(store.privateAccounts[TEST_SESSION.uid]?.deactivated).toBe(true);
@@ -158,5 +160,76 @@ describe('Complete App Experience — real analytics, inbox, settings & export',
     expect(json.includes('twoFactorPinHash')).toBe(false);
     expect(json.includes('sessionToken')).toBe(false);
     expect(exported.app).toBe('Talent Unbound (Web PWA)');
+  });
+
+  it('starts cleanly at zero with no demo profiles, posts, live streams, stories, or fake money', () => {
+    const seed = createInitialSeed();
+    expect(seed.profiles.length).toBe(0);
+    expect(seed.posts.length).toBe(0);
+    expect(seed.liveStreams.length).toBe(0);
+    expect(seed.stories.length).toBe(0);
+    expect(seed.offlinePosts.length).toBe(0);
+    expect(seed.conversations.length).toBe(0);
+    expect(seed.auditLogs.length).toBe(0);
+
+    const authed = makeAuthedStore();
+    const profile = authed.profiles.find((p) => p.userId === TEST_SESSION.uid)!;
+    const acct = authed.privateAccounts[TEST_SESSION.uid]!;
+    expect(profile.followersCount).toBe(0);
+    expect(profile.followingCount).toBe(0);
+    expect(profile.totalLikes).toBe(0);
+    expect(profile.totalViews).toBe(0);
+    expect(acct.walletBalanceUsd).toBe(0);
+    expect(acct.adCreditUsd).toBe(0);
+    expect(acct.totalEarningsUsd).toBe(0);
+    expect((authed.notifications[TEST_SESSION.uid] ?? []).length).toBe(0);
+    expect(authed.conversations.length).toBe(0);
+  });
+
+  it('registers real accounts with hashed passwords, rejects duplicates, and verifies login credentials', async () => {
+    const seed = createInitialSeed();
+    const shortPw = await registerAccountData(seed, {
+      displayName: 'Amina',
+      handle: '@amina',
+      email: 'amina@example.com',
+      password: '123',
+    });
+    expect(shortPw.error).toBeDefined();
+
+    const reg = await registerAccountData(seed, {
+      displayName: 'Amina Musa',
+      handle: '@aminamusa',
+      email: 'amina@example.com',
+      password: 'strongPassword123',
+    });
+    expect(reg.error).toBeUndefined();
+    expect(reg.uid).toBeDefined();
+    expect(JSON.stringify(reg.next.authCredentialsByEmail)).not.toContain('strongPassword123');
+    expect(reg.next.authCredentialsByEmail['amina@example.com'].passwordHash.startsWith('pbkdf2$')).toBe(true);
+
+    const dupEmail = await registerAccountData(reg.next, {
+      displayName: 'Other',
+      handle: '@otheruser',
+      email: 'amina@example.com',
+      password: 'anotherPassword123',
+    });
+    expect(dupEmail.error).toBeDefined();
+
+    const badLogin = await authenticateAccountData(reg.next, {
+      email: 'amina@example.com',
+      password: 'wrongPassword',
+    });
+    expect(badLogin.error).toBeDefined();
+
+    const okLogin = await authenticateAccountData(
+      { ...reg.next, session: null },
+      {
+        email: 'amina@example.com',
+        password: 'strongPassword123',
+      },
+    );
+    expect(okLogin.error).toBeUndefined();
+    expect(okLogin.uid).toBe(reg.uid);
+    expect(okLogin.next.session?.email).toBe('amina@example.com');
   });
 });

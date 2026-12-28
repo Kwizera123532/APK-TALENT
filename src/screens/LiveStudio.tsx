@@ -37,6 +37,8 @@ import {
 type SceneLayout = 'SOLO' | 'SPLIT_DUAL' | 'PIP' | 'SCREEN_CAM';
 type VideoPreset = '720p30' | '720p60' | '1080p30';
 
+export type LiveBroadcastMode = 'camera' | 'game' | 'screen';
+
 interface LiveStudioProps {
   currentUserId: string;
   myProfile: PublicProfile | null;
@@ -44,6 +46,8 @@ interface LiveStudioProps {
   activeStream: LiveStream | null;
   liveMessages: LiveMessage[];
   isOnline: boolean;
+  initialMode?: LiveBroadcastMode;
+  initialTitle?: string;
   onStartBroadcast: (meta: {
     title: string;
     description: string;
@@ -81,6 +85,8 @@ export function LiveStudio({
   activeStream,
   liveMessages,
   isOnline,
+  initialMode = 'camera',
+  initialTitle,
   onStartBroadcast,
   onStopBroadcast,
   onSendChat,
@@ -91,16 +97,26 @@ export function LiveStudio({
 }: LiveStudioProps) {
   // Broadcast metadata
   const [title, setTitle] = useState(
-    activeStream?.title || 'Talent Unbound Live Show',
+    activeStream?.title ||
+      initialTitle?.trim() ||
+      (initialMode === 'game'
+        ? 'Live Gaming Session'
+        : initialMode === 'screen'
+          ? 'Live Screen Share'
+          : 'Talent Unbound Live Show'),
   );
   const [description, setDescription] = useState(
     activeStream?.description || 'Live session on Talent Unbound',
   );
-  const [category, setCategory] = useState(activeStream?.category || 'Music');
+  const [category, setCategory] = useState(
+    activeStream?.category || (initialMode === 'game' ? 'Gaming' : 'Music'),
+  );
   const [isAdultStream, setIsAdultStream] = useState(false);
 
   // Scene & branding overlays
-  const [scene, setScene] = useState<SceneLayout>('SPLIT_DUAL');
+  const [scene, setScene] = useState<SceneLayout>(
+    initialMode === 'screen' || initialMode === 'game' ? 'SCREEN_CAM' : 'SOLO',
+  );
   const [showBrandOverlay, setShowBrandOverlay] = useState(true);
   const [showLowerThird, setShowLowerThird] = useState(true);
   const [preset, setPreset] = useState<VideoPreset>('720p30');
@@ -697,7 +713,7 @@ export function LiveStudio({
               onChange={(e) => setCategory(e.target.value)}
               className="w-full rounded-xl border border-[#a855f7]/25 bg-[#170e26] px-2.5 py-2 text-xs text-white outline-none"
             >
-              {['Music', 'Dance', 'Sports', 'Comedy', 'Community', 'Chat'].map(
+              {['Music', 'Dance', 'Sports', 'Gaming', 'Comedy', 'Community', 'Chat'].map(
                 (c) => (
                   <option key={c} value={c}>
                     {c}

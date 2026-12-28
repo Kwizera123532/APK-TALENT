@@ -1,11 +1,14 @@
 import {
   ArrowLeft,
+  ArrowUpRight,
   BookOpen,
   CheckCircle2,
   ChevronRight,
   Clock,
   CreditCard,
   FileText,
+  Gem,
+  Gift,
   GraduationCap,
   Megaphone,
   MessageSquare,
@@ -19,6 +22,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
   TrendingUp,
   Trophy,
@@ -54,7 +58,7 @@ import {
   type AnalyticsWindow,
 } from '../utils/studioMetrics';
 
-export type StudioTab = 'dashboard' | 'tools' | 'account_check' | 'academy' | 'advertise';
+export type StudioTab = 'dashboard' | 'wallet' | 'tools' | 'account_check' | 'academy' | 'advertise';
 
 interface StudioScreenProps {
   strings: AppStrings;
@@ -181,6 +185,7 @@ export function StudioScreen({
   onOpenSettings,
 }: StudioScreenProps) {
   const [view, setView] = useState<StudioTab>(initialTab);
+  const [walletTab, setWalletTab] = useState<'transactions' | 'withdrawals'>('transactions');
   const [range, setRange] = useState<AnalyticsWindow>('30D');
   const [showDeposit, setShowDeposit] = useState(false);
   const [showCreateAd, setShowCreateAd] = useState(false);
@@ -238,6 +243,7 @@ export function StudioScreen({
   function renderTopTabs() {
     const tabs: { id: StudioTab; label: string }[] = [
       { id: 'dashboard', label: 'Dashboard' },
+      { id: 'wallet', label: 'Wallet' },
       { id: 'tools', label: 'Tools' },
       { id: 'account_check', label: 'Check' },
       { id: 'academy', label: 'Academy' },
@@ -635,7 +641,7 @@ export function StudioScreen({
   }
 
   return (
-    <div className="min-h-full w-full overflow-y-auto bg-black pb-28 text-white no-scrollbar">
+    <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
       {/* Header */}
       <div className="flex items-center justify-between px-4 pt-5 pb-3">
         {view !== 'dashboard' ? (
@@ -650,7 +656,9 @@ export function StudioScreen({
         ) : (
           <div className="w-9" />
         )}
-        <h1 className="font-display text-lg font-bold">Creator Studio</h1>
+        <h1 className="font-display text-lg font-bold">
+          {view === 'wallet' ? 'My Wallet' : 'Creator Studio'}
+        </h1>
         <button
           type="button"
           onClick={onOpenSettings}
@@ -663,7 +671,180 @@ export function StudioScreen({
 
       {renderTopTabs()}
 
-      {view === 'advertise' ? (
+      {view === 'wallet' ? (
+        <div className="space-y-4 px-4">
+          {/* Glowing Wallet Hero Card (Showcase Panel 7) */}
+          <div className="tu-wallet-hero rounded-[24px] p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <span className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#ec008c] to-[#9333ea] text-white tu-glow-pink">
+                  <Wallet className="h-6 w-6" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#c4b5d8]">
+                    Available Balance
+                  </p>
+                  <p className="font-display text-3xl font-extrabold tracking-tight text-white tabular-nums">
+                    ${metrics.walletBalanceUsd.toFixed(2)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWithdraw(true)}
+                className="shrink-0 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] px-5 py-2.5 font-display text-xs font-extrabold text-white tu-glow-pink hover:brightness-110 cursor-pointer"
+              >
+                Withdraw
+              </button>
+            </div>
+            <p className="mt-3 text-[10px] text-[#b8a9cc]">
+              15% platform service fee applies to gifts and payouts. Payment-provider fees are separate.
+            </p>
+          </div>
+
+          {/* 2x2 Stat Grid: Gifts | Diamonds | Rewards | Total Earned (Real Computed Values) */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
+              <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-[#ec008c]/20 text-[#ff79c6]">
+                <Gift className="h-4.5 w-4.5" />
+              </span>
+              <p className="text-xs font-semibold text-[#c4b5d8]">Gifts</p>
+              <p className="font-display text-lg font-extrabold text-white tabular-nums">
+                ${metrics.giftsEarnedUsd.toFixed(2)}
+              </p>
+            </div>
+            <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
+              <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-[#2da8ff]/20 text-[#7dd3fc]">
+                <Gem className="h-4.5 w-4.5" />
+              </span>
+              <p className="text-xs font-semibold text-[#c4b5d8]">Diamonds</p>
+              <p className="font-display text-lg font-extrabold text-white tabular-nums">
+                {Math.round(metrics.giftsEarnedUsd * 10)}
+              </p>
+            </div>
+            <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
+              <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-[#ffb800]/20 text-[#fde047]">
+                <Star className="h-4.5 w-4.5" />
+              </span>
+              <p className="text-xs font-semibold text-[#c4b5d8]">Rewards</p>
+              <p className="font-display text-lg font-extrabold text-white tabular-nums">
+                ${metrics.adCreditUsd.toFixed(2)}
+              </p>
+            </div>
+            <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
+              <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-[#10d981]/20 text-[#6ee7b7]">
+                <TrendingUp className="h-4.5 w-4.5" />
+              </span>
+              <p className="text-xs font-semibold text-[#c4b5d8]">Total Earned</p>
+              <p className="font-display text-lg font-extrabold text-white tabular-nums">
+                ${metrics.totalEarningsUsd.toFixed(2)}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setToAds(false);
+              setShowDeposit(true);
+            }}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#a855f7]/35 bg-[#160d24] text-xs font-bold text-white hover:bg-[#221338] cursor-pointer"
+          >
+            <CreditCard className="h-4 w-4 text-[#ff79c6]" />
+            <span>{strings.depositCardBtn}</span>
+          </button>
+
+          {/* Transactions | Withdrawals Underline Tabs */}
+          <div className="grid grid-cols-2 border-b border-white/10">
+            <button
+              type="button"
+              onClick={() => setWalletTab('transactions')}
+              className={`relative pb-2.5 text-sm font-bold transition cursor-pointer ${
+                walletTab === 'transactions' ? 'text-white' : 'text-[#9382aa]'
+              }`}
+            >
+              Transactions
+              {walletTab === 'transactions' && (
+                <span className="absolute inset-x-4 bottom-0 h-[2.5px] rounded-full bg-[#ec008c]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setWalletTab('withdrawals')}
+              className={`relative pb-2.5 text-sm font-bold transition cursor-pointer ${
+                walletTab === 'withdrawals' ? 'text-white' : 'text-[#9382aa]'
+              }`}
+            >
+              Withdrawals
+              {walletTab === 'withdrawals' && (
+                <span className="absolute inset-x-4 bottom-0 h-[2.5px] rounded-full bg-[#ec008c]" />
+              )}
+            </button>
+          </div>
+
+          {(() => {
+            const visibleTx =
+              walletTab === 'withdrawals'
+                ? transactions.filter((t) => t.type === 'PAYOUT')
+                : transactions;
+            if (visibleTx.length === 0) {
+              return (
+                <div className="rounded-2xl border border-white/10 bg-[#12091e] px-4 py-8 text-center text-xs text-[#a89bb8]">
+                  {walletTab === 'withdrawals'
+                    ? 'No withdrawal requests yet.'
+                    : 'No transactions recorded yet.'}
+                </div>
+              );
+            }
+            return (
+              <div className="space-y-2">
+                {visibleTx.map((tx) => {
+                  const isNegative = tx.type === 'PAYOUT' || tx.type === 'PLATFORM_FEE';
+                  const tileStyle =
+                    tx.type === 'GIFT_EARNED'
+                      ? 'bg-[#7c3aed]/25 text-[#e9d5ff]'
+                      : tx.type === 'PAYOUT'
+                        ? 'bg-[#f97316]/25 text-[#fdba74]'
+                        : 'bg-[#eab308]/25 text-[#fde047]';
+                  const IconComp =
+                    tx.type === 'GIFT_EARNED'
+                      ? Gift
+                      : tx.type === 'PAYOUT'
+                        ? ArrowUpRight
+                        : Star;
+                  return (
+                    <button
+                      key={tx.id}
+                      type="button"
+                      onClick={() => setSelectedReceipt(tx)}
+                      className="flex w-full items-center gap-3 rounded-2xl border border-white/8 bg-[#12091e] px-3.5 py-3 text-left transition hover:border-[#a855f7]/45 cursor-pointer"
+                    >
+                      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tileStyle}`}>
+                        <IconComp className="h-4.5 w-4.5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold text-white">
+                          {tx.description}
+                        </p>
+                        <p className="text-[10px] text-[#9382aa]">
+                          {new Date(tx.createdAt).toLocaleString()} • {tx.status}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 text-xs font-extrabold tabular-nums ${
+                          isNegative ? 'text-[#fda4af]' : 'text-[#10d981]'
+                        }`}
+                      >
+                        {isNegative ? '- ' : '+ '}${tx.amountUsd.toFixed(2)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+      ) : view === 'advertise' ? (
         <div className="space-y-4 px-4">
           <div className="relative overflow-hidden rounded-[26px] border border-[#a855f7]/35 tu-header-glow p-6 text-center">
             <div className="mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-[#6d28d9] to-[#ec008c] tu-glow-icon">
@@ -808,7 +989,7 @@ export function StudioScreen({
               <div>
                 <p className="font-bold text-[#fde68a]">Scheduled Posts</p>
                 <p className="text-[11px] text-[#fef3c7]/80">
-                  Server job queue required — unavailable in web preview.
+                  Requires a connected server job queue to schedule posts.
                 </p>
               </div>
             </div>
@@ -1025,17 +1206,17 @@ export function StudioScreen({
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-2xl tu-card-purple p-4">
               <p className="text-[11px] font-medium text-[#a89bb8]">
-                Views ({range})
+                Total Views
               </p>
               <p className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
                 {formatCompactCount(metrics.totalViews)}
               </p>
               <p className="mt-1 text-[10px] font-semibold text-[#c4b5d8]">
-                {metrics.postsCount} {metrics.postsCount === 1 ? 'post' : 'posts'} in range
+                {metrics.postsCount} {metrics.postsCount === 1 ? 'post' : 'posts'} ({range})
               </p>
             </div>
             <div className="rounded-2xl tu-card-purple p-4">
-              <p className="text-[11px] font-medium text-[#a89bb8]">Followers</p>
+              <p className="text-[11px] font-medium text-[#a89bb8]">New Followers</p>
               <p className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
                 {formatCompactCount(metrics.followersCount)}
               </p>
@@ -1122,13 +1303,13 @@ export function StudioScreen({
                       : 'bg-white/10 text-[#a89bb8] hover:text-white'
                   }`}
                 >
-                  {r === 'ALL' ? 'All' : r}
+                  {r === 'ALL' ? '1Y' : r}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Creator Program Progress (Computed from real followersCount) */}
+          {/* Creator Fan Gift Progress (Computed from real followersCount) */}
           <div className="rounded-2xl tu-card-purple p-4">
             <div className="flex items-center gap-3">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#ffb800]/20 text-[#ffb800]">
@@ -1136,7 +1317,7 @@ export function StudioScreen({
               </span>
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-semibold text-[#a89bb8]">
-                  Creator Program Progress
+                  Creator Fan Gift Progress
                 </p>
                 <p className="font-display text-lg font-extrabold text-white tabular-nums">
                   {metrics.creatorProgramPct}%
@@ -1159,9 +1340,19 @@ export function StudioScreen({
               />
             </div>
             <p className="mt-2 text-[11px] text-[#a89bb8]">
-              {formatCompactCount(metrics.followersCount)} / 100K followers milestone
+              Next level: 100K followers ({formatCompactCount(metrics.followersCount)} current)
             </p>
           </div>
+
+          {/* Full-Width Purple Gradient Go Live CTA (Showcase Panel 3) */}
+          <button
+            type="button"
+            onClick={onOpenLiveStudio}
+            className="flex h-13 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#7c3aed] via-[#9333ea] to-[#ec008c] font-display text-base font-extrabold text-white shadow-[0_0_24px_rgba(147,51,234,0.45)] transition hover:brightness-110 active:scale-[0.98] cursor-pointer"
+          >
+            <Radio className="h-5 w-5" />
+            <span>Go Live</span>
+          </button>
 
           {/* Wallet Card with Explicit 15% Fee Disclosure */}
           <div className="rounded-2xl tu-card-purple p-4 space-y-3">

@@ -79,6 +79,14 @@ jobs:
       - name: Generate Android project and branded launcher assets
         run: |
           set -euo pipefail
+          if [ ! -f public/pwa-512x512.png ]; then
+            echo "::error::Missing public/pwa-512x512.png required for Android launcher icons."
+            exit 1
+          fi
+          if ! grep -q '"cap"' package.json; then
+            echo "::error::Branch '${{ inputs.release_branch }}' does not define a 'cap' script in package.json. Install @capacitor/core and @capacitor/cli and add a 'cap' script, or select the release branch that includes Capacitor."
+            exit 1
+          fi
           bun run cap add android
           python -m pip install --quiet Pillow
           mkdir -p assets

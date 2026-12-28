@@ -1,5 +1,14 @@
-import { ChevronDown, Globe, Lock, Shield, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  Eye,
+  EyeOff,
+  Globe,
+  Lock,
+  Shield,
+  Trash2,
+} from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { stringsFor } from '../i18n/appStrings';
 import {
   APP_LANGUAGES,
@@ -10,12 +19,23 @@ import {
 import { LegalModal, type LegalDocType } from './LegalModals';
 import { PWAInstallButton } from './PWAInstallButton';
 
+export type AuthScreenMode = 'welcome' | 'signup' | 'login';
+
 interface AuthScreenProps {
   currentLanguage: AppLanguage;
   recentDeletions?: DeletionRequestRecord[];
+  initialMode?: AuthScreenMode;
   onSelectLanguage: (lang: AppLanguage) => void;
-  onCreateAccount: () => void;
-  onLogIn: () => void;
+  onRegisterAccount: (data: {
+    displayName: string;
+    handle: string;
+    email: string;
+    password: string;
+  }) => Promise<{ error?: string }>;
+  onLoginAccount: (data: {
+    email: string;
+    password: string;
+  }) => Promise<{ error?: string }>;
   onContinueAsGuest?: () => void;
   onPublicDeleteAccount?: (email: string) => DeletionRequestRecord | null;
 }
@@ -23,14 +43,30 @@ interface AuthScreenProps {
 export function AuthScreen({
   currentLanguage,
   recentDeletions = [],
+  initialMode = 'welcome',
   onSelectLanguage,
-  onCreateAccount,
-  onLogIn,
+  onRegisterAccount,
+  onLoginAccount,
   onContinueAsGuest,
   onPublicDeleteAccount,
 }: AuthScreenProps) {
+  const [mode, setMode] = useState<AuthScreenMode>(initialMode);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocType>(null);
+  const [displayName, setDisplayName] = useState('');
+  const [handle, setHandle] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setMode(initialMode);
+    setError(null);
+  }, [initialMode]);
+
   const strings = stringsFor(currentLanguage);
   const isSw = currentLanguage === 'sw';
   const currentLangLabel =
@@ -56,13 +92,68 @@ export function AuthScreen({
 
   const orDividerLabel = isSw ? 'au' : 'or';
 
-  return (
-    <div className="relative flex min-h-screen flex-col overflow-hidden bg-black text-white">
-      {/* Top purple-magenta ambient glow */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] tu-header-glow opacity-90" />
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
 
-      {/* Top Language Selector Bar */}
-      <div className="relative z-20 flex items-center justify-center px-5 py-4">
+    if (mode === 'signup') {
+      if (password !== confirmPassword) {
+        setError(
+          isSw
+            ? 'Nenosiri halilingani. Hakikisha yamefanana.'
+            : 'Passwords do not match.',
+        );
+        return;
+      }
+      setSubmitting(true);
+      try {
+        const res = await onRegisterAccount({
+          displayName,
+          handle,
+          email,
+          password,
+        });
+        if (res.error) setError(res.error);
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (mode === 'login') {
+      setSubmitting(true);
+      try {
+        const res = await onLoginAccount({ email, password });
+        if (res.error) setError(res.error);
+      } finally {
+        setSubmitting(false);
+      }
+    }
+  };
+
+  return (
+    <div className="relative flex min-h-full flex-col overflow-x-hidden bg-black text-white">
+      {/* Top purple-magenta ambient glow */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[360px] tu-header-glow opacity-90" />
+
+      {/* Top Bar */}
+      <div className="relative z-20 flex items-center justify-between px-5 py-4">
+        <div className="w-9">
+          {mode !== 'welcome' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMode('welcome');
+                setError(null);
+              }}
+              aria-label="Back"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition hover:bg-white/10 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
         <div className="relative">
           <button
             type="button"
@@ -74,7 +165,7 @@ export function AuthScreen({
             <ChevronDown className="h-4 w-4" />
           </button>
           {showLangMenu && (
-            <div className="absolute left-1/2 z-30 mt-2 w-40 -translate-x-1/2 overflow-hidden rounded-2xl border border-[#a855f7]/30 bg-[#12091e] shadow-2xl">
+            <div className="absolute right-0 z-30 mt-2 w-40 overflow-hidden rounded-2xl border border-[#a855f7]/30 bg-[#12091e] shadow-2xl">
               {APP_LANGUAGES.map((lang) => (
                 <button
                   key={lang.code}
@@ -98,125 +189,257 @@ export function AuthScreen({
       </div>
 
       {/* Main Content */}
-      <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 items-center justify-center gap-10 px-6 py-6">
-        {/* Hero Visual Panel (Desktop/Tablet) */}
-        <div className="relative hidden h-[560px] max-w-[420px] flex-1 overflow-hidden rounded-[34px] border border-[#a855f7]/35 shadow-2xl lg:block">
+      <div className="relative z-10 mx-auto flex w-full max-w-[400px] flex-1 flex-col items-center justify-center px-6 pt-2 pb-10 text-center">
+        <div className="mb-4 h-20 w-20 overflow-hidden rounded-[22px] border border-[#ff2aa3]/60 bg-black p-0.5 tu-glow-icon">
           <img
-            src="/images/img_hero_creator.jpg"
+            src={OFFICIAL_APP_ICON}
             alt={strings.appName}
             referrerPolicy="no-referrer"
-            className="h-full w-full object-cover"
+            className="h-full w-full rounded-[18px] object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black via-black/25 to-transparent" />
-          <div className="absolute bottom-7 left-6 right-6">
-            <span className="inline-block rounded-full bg-[#ec008c] px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-white">
-              LIVE &amp; REELS
-            </span>
-            <h2 className="mt-2 font-display text-3xl font-extrabold text-white">
-              {strings.appName}
-            </h2>
-            <p className="mt-1 text-sm text-white/80">{strings.tagline}</p>
-          </div>
         </div>
 
-        {/* Welcome Auth Column */}
-        <div className="flex w-full max-w-[400px] flex-col items-center text-center">
-          <div className="mb-6 h-28 w-28 overflow-hidden rounded-[28px] border border-[#ff2aa3]/60 bg-black p-0.5 tu-glow-icon">
-            <img
-              src={OFFICIAL_APP_ICON}
-              alt={strings.appName}
-              referrerPolicy="no-referrer"
-              className="h-full w-full rounded-[24px] object-cover"
-            />
-          </div>
+        <h1 className="font-display text-3xl font-extrabold tracking-tight tu-gradient-text">
+          {strings.appName}
+        </h1>
 
-          <h1 className="font-display text-4xl font-extrabold tracking-tight tu-gradient-text">
-            {strings.appName}
-          </h1>
+        {mode === 'welcome' ? (
+          <>
+            <p className="mt-2 font-display text-lg font-semibold text-white">
+              {strings.signInTitle}
+            </p>
+            <p className="mt-1.5 px-2 text-sm leading-relaxed text-[#a89bb8]">
+              {strings.signInSubtitle}
+            </p>
 
-          <p className="mt-2.5 font-display text-lg font-semibold text-white">
-            {strings.signInTitle}
-          </p>
-
-          <p className="mt-2 px-2 text-sm leading-relaxed text-[#a89bb8]">
-            {strings.signInSubtitle}
-          </p>
-
-          <div className="mt-8 w-full space-y-3.5">
-            <button
-              type="button"
-              onClick={onCreateAccount}
-              className="flex h-[54px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-base font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] active:scale-[0.99] cursor-pointer"
-            >
-              {createAccountLabel}
-            </button>
-
-            <div className="flex items-center gap-3 text-xs text-[#a89bb8]">
-              <span className="h-px flex-1 bg-white/15" />
-              <span>{orDividerLabel}</span>
-              <span className="h-px flex-1 bg-white/15" />
-            </div>
-
-            <button
-              type="button"
-              onClick={onLogIn}
-              className="flex h-[52px] w-full items-center justify-center rounded-2xl border border-[#a855f7]/35 bg-[#160d24] font-display text-base font-semibold text-white transition hover:bg-[#221338] active:scale-[0.99] cursor-pointer"
-            >
-              {logInLabel}
-            </button>
-
-            {onContinueAsGuest && (
+            <div className="mt-7 w-full space-y-3">
               <button
                 type="button"
-                onClick={onContinueAsGuest}
-                className="w-full pt-1 text-xs font-semibold text-[#d8b4fe] hover:text-white hover:underline cursor-pointer"
+                onClick={() => {
+                  setError(null);
+                  setMode('signup');
+                }}
+                className="flex h-[52px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-base font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] active:scale-[0.99] cursor-pointer"
               >
-                {isSw ? 'Endelea kutazama bila kuingia' : 'Continue watching videos'}
+                {createAccountLabel}
               </button>
+
+              <div className="flex items-center gap-3 text-xs text-[#a89bb8]">
+                <span className="h-px flex-1 bg-white/15" />
+                <span>{orDividerLabel}</span>
+                <span className="h-px flex-1 bg-white/15" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setMode('login');
+                }}
+                className="flex h-[50px] w-full items-center justify-center rounded-2xl border border-[#a855f7]/35 bg-[#160d24] font-display text-base font-semibold text-white transition hover:bg-[#221338] active:scale-[0.99] cursor-pointer"
+              >
+                {logInLabel}
+              </button>
+
+              {onContinueAsGuest && (
+                <button
+                  type="button"
+                  onClick={onContinueAsGuest}
+                  className="w-full pt-1 text-xs font-semibold text-[#d8b4fe] hover:text-white hover:underline cursor-pointer"
+                >
+                  {isSw
+                    ? 'Endelea kutazama bila kuingia'
+                    : 'Continue watching videos'}
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+          <form onSubmit={handleSubmit} className="mt-5 w-full space-y-3 text-left">
+            <div className="mb-1 flex rounded-2xl border border-[#a855f7]/25 bg-[#12091e] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setMode('signup');
+                }}
+                className={`flex-1 rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
+                  mode === 'signup'
+                    ? 'bg-[#ec008c] text-white'
+                    : 'text-[#a89bb8] hover:text-white'
+                }`}
+              >
+                {createAccountLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setMode('login');
+                }}
+                className={`flex-1 rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
+                  mode === 'login'
+                    ? 'bg-[#ec008c] text-white'
+                    : 'text-[#a89bb8] hover:text-white'
+                }`}
+              >
+                {logInLabel}
+              </button>
+            </div>
+
+            {mode === 'signup' && (
+              <>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
+                    {isSw ? 'Jina Kamili' : 'Display Name'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder={isSw ? 'Mfano: Amina Musa' : 'e.g. Amina Musa'}
+                    className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
+                    {isSw ? 'Username (@handle)' : 'Username (@handle)'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={handle}
+                    onChange={(e) => setHandle(e.target.value)}
+                    placeholder="@aminamusa"
+                    className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                  />
+                </div>
+              </>
             )}
-          </div>
 
-          <ul className="mt-5 grid w-full grid-cols-2 gap-1.5 text-left text-[10px] text-[#b8a9cc]">
-            <li className="rounded-lg bg-white/5 px-2.5 py-1.5">• Like, comment &amp; follow</li>
-            <li className="rounded-lg bg-white/5 px-2.5 py-1.5">• Upload &amp; save drafts</li>
-            <li className="rounded-lg bg-white/5 px-2.5 py-1.5">• Go LIVE &amp; send gifts</li>
-            <li className="rounded-lg bg-white/5 px-2.5 py-1.5">• Creator Studio &amp; wallet</li>
-          </ul>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
+                {isSw ? 'Barua Pepe (Email)' : 'Email'}
+              </label>
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+              />
+            </div>
 
-          <div className="mt-5">
-            <PWAInstallButton compact />
-          </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
+                {isSw ? 'Nenosiri (Password)' : 'Password'}
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={isSw ? 'Angalau herufi 6' : 'At least 6 characters'}
+                  className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 pr-10 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#a89bb8] hover:text-white cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#a89bb8]">
+            {mode === 'signup' && (
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
+                  {isSw ? 'Thibitisha Nenosiri' : 'Confirm Password'}
+                </label>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder={isSw ? 'Rudia nenosiri' : 'Repeat password'}
+                  className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                />
+              </div>
+            )}
+
+            {error && (
+              <div className="rounded-xl border border-[#f43f5e]/45 bg-[#f43f5e]/15 px-3 py-2 text-xs font-medium text-[#fecdd3]">
+                {error}
+              </div>
+            )}
+
             <button
-              type="button"
-              onClick={() => setLegalDoc('privacy')}
-              className="inline-flex items-center gap-1 hover:text-white cursor-pointer"
+              type="submit"
+              disabled={submitting}
+              className="mt-1 flex h-[50px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] disabled:opacity-50 cursor-pointer"
             >
-              <Shield className="h-3 w-3" /> Privacy
+              {submitting
+                ? isSw
+                  ? 'Inashughulikia...'
+                  : 'Please wait...'
+                : mode === 'signup'
+                  ? createAccountLabel
+                  : logInLabel}
             </button>
-            <button
-              type="button"
-              onClick={() => setLegalDoc('terms')}
-              className="hover:text-white cursor-pointer"
-            >
-              Terms
-            </button>
-            <button
-              type="button"
-              onClick={() => setLegalDoc('public_delete')}
-              className="inline-flex items-center gap-1 text-[#fda4af] hover:underline cursor-pointer"
-            >
-              <Trash2 className="h-3 w-3" /> Delete Account Request
-            </button>
-          </div>
 
-          <div className="mt-4 flex items-center justify-center gap-1.5 text-[10px] text-[#a89bb8]">
-            <Lock className="h-3 w-3 shrink-0 text-[#a855f7]" />
-            <span>
-              {strings.securityBadge} • Talent Unbound
-            </span>
-          </div>
+            <p className="pt-1 text-center text-[10px] leading-relaxed text-[#a89bb8]">
+              {isSw
+                ? 'Akaunti hii inahifadhiwa kwa usalama kwenye kifaa hiki. Nenosiri lako linafichwa (PBKDF2-SHA-256).'
+                : 'Your account is stored securely on this device with a salted PBKDF2-SHA-256 password hash.'}
+            </p>
+          </form>
+        )}
+
+        <div className="mt-5">
+          <PWAInstallButton compact />
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#a89bb8]">
+          <button
+            type="button"
+            onClick={() => setLegalDoc('privacy')}
+            className="inline-flex items-center gap-1 hover:text-white cursor-pointer"
+          >
+            <Shield className="h-3 w-3" /> Privacy
+          </button>
+          <button
+            type="button"
+            onClick={() => setLegalDoc('terms')}
+            className="hover:text-white cursor-pointer"
+          >
+            Terms
+          </button>
+          <button
+            type="button"
+            onClick={() => setLegalDoc('public_delete')}
+            className="inline-flex items-center gap-1 text-[#fda4af] hover:underline cursor-pointer"
+          >
+            <Trash2 className="h-3 w-3" /> Delete Account Request
+          </button>
+        </div>
+
+        <div className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-[#a89bb8]">
+          <Lock className="h-3 w-3 shrink-0 text-[#a855f7]" />
+          <span>{strings.securityBadge}</span>
         </div>
       </div>
 

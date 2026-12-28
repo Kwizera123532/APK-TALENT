@@ -74,6 +74,8 @@ interface FeedScreenProps {
   onOpenMessages: () => void;
   onOpenNotifications: () => void;
   onViewCreatorProfile: (creatorUid: string) => void;
+  onOpenCreatePost?: () => void;
+  onOpenAuth?: (mode: 'signup' | 'login') => void;
 }
 
 export function FeedScreen({
@@ -113,6 +115,8 @@ export function FeedScreen({
   onOpenMessages,
   onOpenNotifications,
   onViewCreatorProfile,
+  onOpenCreatePost,
+  onOpenAuth,
 }: FeedScreenProps) {
   const [feedTab, setFeedTab] = useState<'foryou' | 'following' | 'friends' | 'global'>('foryou');
   const [commentPostId, setCommentPostId] = useState<string | null>(null);
@@ -219,39 +223,18 @@ export function FeedScreen({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {/* LIVE Pill Button */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Search */}
             <button
               type="button"
-              onClick={() => {
-                if (activeLive) {
-                  onOpenLiveRoom(activeLive.id);
-                } else {
-                  onOpenDiscover();
-                }
-              }}
-              className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] px-2.5 py-1 text-[11px] font-extrabold tracking-wide text-white tu-glow-pink cursor-pointer"
+              onClick={onOpenDiscover}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm hover:bg-white/15 cursor-pointer"
+              aria-label="Search"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-              <span>LIVE</span>
+              <Search className="h-5 w-5" />
             </button>
 
-            {/* Messages / Chats Icon */}
-            <button
-              type="button"
-              onClick={onOpenMessages}
-              className="relative flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm hover:bg-white/15 cursor-pointer"
-              aria-label="Messages"
-            >
-              <MessageCircle className="h-5 w-5" />
-              {unreadMessagesCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#ec008c] px-1 text-[9px] font-bold text-white tabular-nums">
-                  {Math.min(99, unreadMessagesCount)}
-                </span>
-              )}
-            </button>
-
-            {/* Notifications Bell */}
+            {/* Notifications Bell with unread badge */}
             <button
               type="button"
               onClick={onOpenNotifications}
@@ -259,16 +242,16 @@ export function FeedScreen({
               aria-label="Notifications"
             >
               <Bell className="h-5 w-5" />
-              {unreadNotifsCount > 0 && (
+              {unreadNotifsCount + unreadMessagesCount > 0 && (
                 <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#ec008c] px-1 text-[9px] font-bold text-white tabular-nums">
-                  {Math.min(99, unreadNotifsCount)}
+                  {Math.min(99, unreadNotifsCount + unreadMessagesCount)}
                 </span>
               )}
             </button>
           </div>
         </div>
 
-        {/* Second Row: For You | Following | Friends | Global + Search Icon */}
+        {/* Second Row: For You | Following | Friends | LIVE + Mute */}
         <div className="pointer-events-auto mt-3 flex items-center justify-between">
           <div className="flex items-center gap-4">
             {(
@@ -276,7 +259,7 @@ export function FeedScreen({
                 { id: 'foryou', label: 'For You' },
                 { id: 'following', label: strings.following },
                 { id: 'friends', label: 'Friends' },
-                { id: 'global', label: 'Global' },
+                { id: 'global', label: 'LIVE' },
               ] as const
             ).map((tab) => {
               const active = feedTab === tab.id;
@@ -284,12 +267,27 @@ export function FeedScreen({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setFeedTab(tab.id)}
+                  onClick={() => {
+                    if (tab.id === 'global') {
+                      if (activeLive) {
+                        onOpenLiveRoom(activeLive.id);
+                      } else {
+                        onOpenDiscover();
+                      }
+                      return;
+                    }
+                    setFeedTab(tab.id);
+                  }}
                   className={`relative pb-1.5 text-sm font-bold transition cursor-pointer ${
-                    active ? 'text-white' : 'text-white/60 hover:text-white/90'
+                    active ? 'text-white' : 'text-white/65 hover:text-white'
                   }`}
                 >
-                  {tab.label}
+                  <span className="inline-flex items-center gap-1">
+                    {tab.id === 'global' && activeLive && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#ec008c] animate-pulse" />
+                    )}
+                    {tab.label}
+                  </span>
                   {active && (
                     <span className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-[#ec008c]" />
                   )}
@@ -298,6 +296,17 @@ export function FeedScreen({
             })}
           </div>
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onOpenMessages}
+              className="relative flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:bg-white/15 cursor-pointer"
+              aria-label="Messages"
+            >
+              <MessageCircle className="h-4.5 w-4.5" />
+              {unreadMessagesCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#ec008c]" />
+              )}
+            </button>
             <button
               type="button"
               onClick={() => setIsMuted((m) => !m)}
@@ -310,28 +319,63 @@ export function FeedScreen({
                 <Volume2 className="h-4.5 w-4.5" />
               )}
             </button>
-            <button
-              type="button"
-              onClick={onOpenDiscover}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-white/90 hover:bg-white/15 cursor-pointer"
-              aria-label="Search"
-            >
-              <Search className="h-5 w-5" />
-            </button>
           </div>
         </div>
       </div>
 
       {/* Vertical Full-Screen Snap Feed */}
-      <div className="h-full w-full snap-y snap-mandatory overflow-y-scroll no-scrollbar">
+      <div className="h-full w-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain no-scrollbar">
         {displayPosts.length === 0 ? (
-          <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
-            <p className="font-display text-lg font-bold text-white">
-              No videos yet
+          <div className="flex h-full w-full flex-col items-center justify-center px-6 pb-20 text-center">
+            <div className="mb-4 h-20 w-20 overflow-hidden rounded-[22px] border border-[#ff2aa3]/55 bg-black p-0.5 tu-glow-icon">
+              <img
+                src="/pwa-192x192.png"
+                alt="Talent Unbound"
+                className="h-full w-full rounded-[18px] object-cover"
+              />
+            </div>
+            <p className="font-display text-xl font-extrabold text-white">
+              {preferredLanguage === 'sw' ? 'Hakuna video bado' : 'No videos yet'}
             </p>
-            <p className="mt-1 text-xs text-[#a89bb8]">
-              Tap + below to publish your first performance!
+            <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-[#a89bb8]">
+              {isGuest
+                ? preferredLanguage === 'sw'
+                  ? 'Unda akaunti yako halisi na uwe wa kwanza kuchapisha video kwenye Talent Unbound.'
+                  : 'Create your real account and be the first to publish on Talent Unbound.'
+                : preferredLanguage === 'sw'
+                  ? 'Bonyeza kitufe cha + hapa chini kuchapisha video yako ya kwanza.'
+                  : 'Tap the + button below to publish your first video.'}
             </p>
+            <div className="mt-5 flex w-full max-w-[260px] flex-col gap-2.5">
+              {isGuest && onOpenAuth ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('signup')}
+                    className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
+                  >
+                    {preferredLanguage === 'sw' ? 'Unda Akaunti' : 'Create Account'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('login')}
+                    className="h-10 w-full rounded-2xl border border-[#a855f7]/35 bg-[#160d24] font-display text-xs font-semibold text-white cursor-pointer"
+                  >
+                    {preferredLanguage === 'sw' ? 'Ingia' : 'Log In'}
+                  </button>
+                </>
+              ) : (
+                onOpenCreatePost && (
+                  <button
+                    type="button"
+                    onClick={onOpenCreatePost}
+                    className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
+                  >
+                    {preferredLanguage === 'sw' ? 'Chapisha Video ya Kwanza' : 'Post First Video'}
+                  </button>
+                )
+              )}
+            </div>
           </div>
         ) : (
           displayPosts.map((post) => {

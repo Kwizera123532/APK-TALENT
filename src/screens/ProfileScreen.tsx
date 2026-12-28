@@ -69,6 +69,7 @@ import { formatCompactCount, verifyPin } from '../utils/securityUtils';
 
 export type StudioLaunchTab =
   | 'dashboard'
+  | 'wallet'
   | 'tools'
   | 'account_check'
   | 'academy'
@@ -324,6 +325,8 @@ export function ProfileScreen({
       case 'earnings':
       case 'transactions':
       case 'withdrawals':
+        onOpenStudioTab?.('wallet');
+        return;
       case 'creator_studio':
         onOpenStudioTab?.('dashboard');
         return;
@@ -432,7 +435,7 @@ export function ProfileScreen({
           : [];
 
     return (
-      <div className="min-h-full w-full overflow-y-auto bg-black pb-28 text-white no-scrollbar">
+      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -593,7 +596,7 @@ export function ProfileScreen({
     };
 
     return (
-      <div className="min-h-full w-full overflow-y-auto bg-black pb-28 text-white no-scrollbar">
+      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -696,7 +699,7 @@ export function ProfileScreen({
   // --- SUB-VIEW: MANAGE POSTS (Complete Post Deletion) ---
   if (subView === 'manage_posts') {
     return (
-      <div className="min-h-full w-full overflow-y-auto bg-black pb-28 text-white no-scrollbar">
+      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -769,7 +772,7 @@ export function ProfileScreen({
     ];
 
     return (
-      <div className="min-h-full w-full overflow-y-auto bg-black pb-28 text-white no-scrollbar">
+      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -856,7 +859,7 @@ export function ProfileScreen({
   // --- SUB-VIEW: SETTINGS & PRIVACY (Matches WA0007, WA0014, WA0015, WA0017 in Neon Theme) ---
   if (subView === 'settings') {
     return (
-      <div className="min-h-full w-full overflow-y-auto bg-black pb-28 text-white no-scrollbar">
+      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -883,17 +886,17 @@ export function ProfileScreen({
             className="flex w-full items-center gap-3 rounded-2xl tu-card-purple p-3.5 text-left cursor-pointer"
           >
             <CreatorAvatar
-              name={myProfile?.displayName || 'Talent Unbound'}
+              name={myProfile?.displayName || 'Creator'}
               avatarUrl={myProfile?.avatarUrl || OFFICIAL_APP_ICON}
               size={48}
               isLiveRing
             />
             <div className="min-w-0 flex-1">
               <p className="truncate font-display text-base font-bold text-white">
-                {myProfile?.displayName || 'Talent Unbound'}
+                {myProfile?.displayName || 'Creator'}
               </p>
               <p className="truncate text-xs text-[#a89bb8]">
-                {myProfile?.handle || '@TalentUnbound'}
+                {myProfile?.handle || '@creator'}
               </p>
             </div>
             <ChevronRight className="h-5 w-5 text-[#a89bb8]" />
@@ -1331,7 +1334,7 @@ export function ProfileScreen({
   if (subView === 'security') {
     const blocked = privateAccount?.blockedUids ?? [];
     return (
-      <div className="min-h-full w-full overflow-y-auto bg-black pb-28 text-white no-scrollbar">
+      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -1495,7 +1498,7 @@ export function ProfileScreen({
   if (subView === 'notifications') {
     const pushOn = privateAccount?.pushNotificationsEnabled ?? true;
     return (
-      <div className="min-h-full w-full overflow-y-auto bg-black pb-28 text-white no-scrollbar">
+      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -1590,7 +1593,7 @@ export function ProfileScreen({
           : [];
 
   return (
-    <div className="min-h-full w-full overflow-y-auto bg-black pb-28 text-white no-scrollbar">
+    <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
       <div className="tu-header-glow relative px-4 pt-4 pb-5">
         <div className="flex items-center justify-between">
           <button
@@ -1689,7 +1692,7 @@ export function ProfileScreen({
           </div>
 
           <h1 className="mt-4 flex items-center justify-center font-display text-2xl font-extrabold tracking-tight text-white">
-            <span>{profile?.displayName || 'MUSIC'}</span>
+            <span>{profile?.displayName || 'Creator'}</span>
             <CreatorBadgesRow
               verified={Boolean(profile?.verified)}
               monetized={false}
@@ -1698,7 +1701,7 @@ export function ProfileScreen({
           </h1>
 
           <p className="mt-0.5 text-sm font-medium text-[#b8a9cc]">
-            {profile?.handle || '@MUSIC'}
+            {profile?.handle || '@creator'}
           </p>
 
           <div className="mt-5 grid w-full max-w-[290px] grid-cols-3 gap-2">
@@ -1786,6 +1789,27 @@ export function ProfileScreen({
               <ChevronDown className="h-4 w-4" />
             </button>
           </div>
+
+          {isOwnProfile && onOpenStudioTab && (
+            <div className="mt-2.5 flex w-full max-w-[290px] items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenStudioTab('dashboard')}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#a855f7]/35 bg-[#1b0e2e] py-2 text-xs font-bold text-[#e9d5ff] hover:border-[#ec008c]/65 cursor-pointer"
+              >
+                <Film className="h-3.5 w-3.5 text-[#ff79c6]" />
+                <span>Creator Studio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenStudioTab('wallet')}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#a855f7]/35 bg-[#1b0e2e] py-2 text-xs font-bold text-[#e9d5ff] hover:border-[#ec008c]/65 cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#2da8ff]" />
+                <span>My Wallet</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

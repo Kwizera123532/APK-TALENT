@@ -74,8 +74,8 @@ const FAQ_ITEMS = [
     a: 'Talent Unbound applies a 15% platform service fee on virtual gifts and payout requests. Any external payment-provider fee is shown separately when connected.',
   },
   {
-    q: 'Why is LIVE broadcasting labeled as preview mode?',
-    a: 'Camera, mic, screen share, and local recording work in supported browsers. Multi-viewer RTMP/WebRTC SFU relay servers are not connected in this web preview.',
+    q: 'How does LIVE broadcasting work?',
+    a: 'Camera, mic, screen share, and local recording work in supported browsers. Multi-viewer RTMP/WebRTC SFU relay servers must be connected to broadcast globally.',
   },
   {
     q: 'Can I watch videos without creating an account?',
@@ -172,7 +172,7 @@ export function SettingsDetailView({
   const deactivated = Boolean(privateAccount?.deactivated);
 
   return (
-    <div className="min-h-full w-full overflow-y-auto bg-black pb-28 text-white no-scrollbar">
+    <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
       <div className="flex items-center justify-between px-4 pt-5 pb-3">
         <button
           type="button"
@@ -234,7 +234,7 @@ export function SettingsDetailView({
                 Broadcast Infrastructure Note
               </p>
               <p className="mt-1 leading-relaxed text-[#fef3c7]/90">
-                Multi-viewer RTMP / WebRTC SFU streaming relay is not configured in this web preview. Local camera preview, mixer controls, and recording remain functional.
+                Multi-viewer RTMP / WebRTC SFU streaming relay is not connected yet. Local camera, mixer controls, and recording remain functional.
               </p>
             </div>
           </div>
@@ -292,7 +292,7 @@ export function SettingsDetailView({
               />
             </div>
             <p className="rounded-xl border border-white/10 bg-[#12091e] p-3 text-[11px] text-[#a89bb8]">
-              Cross-device parent/teen account linking requires a live backend pairing service and is saved locally in this preview.
+              Cross-device parent/teen account linking requires a connected backend pairing service; preferences are saved on this device.
             </p>
           </div>
         )}
@@ -338,13 +338,13 @@ export function SettingsDetailView({
         )}
 
         {detailKey === 'password' && (
-          <div className="rounded-2xl border border-[#ffb800]/35 bg-[#ffb800]/10 p-4 space-y-2 text-xs">
-            <p className="flex items-center gap-2 font-bold text-[#fde68a]">
+          <div className="rounded-2xl border border-[#a855f7]/35 bg-[#12091e] p-4 space-y-2 text-xs">
+            <p className="flex items-center gap-2 font-bold text-[#d8b4fe]">
               <KeyRound className="h-4 w-4" />
-              Server Authentication Required
+              Password Security
             </p>
-            <p className="leading-relaxed text-[#fef3c7]/90">
-              Password reset and credential hashing are handled by the live authentication server in production. This web preview runs locally with session-based sign-in and optional 2FA security PIN.
+            <p className="leading-relaxed text-[#b8a9cc]">
+              Your password is stored with a salted PBKDF2-SHA-256 hash on this device. Connect a cloud authentication server to enable email password resets and cross-device sign-in.
             </p>
           </div>
         )}

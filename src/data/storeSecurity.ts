@@ -286,6 +286,20 @@ export function deleteAccountData(
   delete nextInterests[targetUid];
   const nextBirth = { ...state.birthDateByUid };
   delete nextBirth[targetUid];
+  const nextDrafts = { ...state.drafts };
+  delete nextDrafts[targetUid];
+  const nextWatchHistory = { ...state.watchHistoryByUid };
+  delete nextWatchHistory[targetUid];
+  const nextFavorites = { ...state.favoritesByUid };
+  delete nextFavorites[targetUid];
+  const nextStories = state.stories.filter((s) => s.authorId !== targetUid);
+
+  const nextAuthCreds = { ...(state.authCredentialsByEmail ?? {}) };
+  for (const [emailKey, cred] of Object.entries(nextAuthCreds)) {
+    if (cred.uid === targetUid) {
+      delete nextAuthCreds[emailKey];
+    }
+  }
 
   const nextCampaigns = state.adCampaigns.filter((c) => c.userId !== targetUid);
 
@@ -318,12 +332,17 @@ export function deleteAccountData(
     next: {
       ...state,
       session: state.session?.uid === targetUid ? null : state.session,
+      authCredentialsByEmail: nextAuthCreds,
       profiles: nextProfiles,
       privateAccounts: nextPrivateAccounts,
       notifications: nextNotifications,
       transactions: nextTransactions,
       posts: nextPosts,
       comments: nextComments,
+      drafts: nextDrafts,
+      watchHistoryByUid: nextWatchHistory,
+      favoritesByUid: nextFavorites,
+      stories: nextStories,
       offlinePosts: nextOfflinePosts,
       conversations: nextConversations,
       chatMessages: nextChatMessages,

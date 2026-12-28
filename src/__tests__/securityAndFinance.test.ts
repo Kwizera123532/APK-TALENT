@@ -75,12 +75,95 @@ function makeTestStore() {
     },
     false,
   );
-  // Add a suspended user
+  // Seed explicit test-only funds for Alice & Admin plus a test post and live stream (production starts at 0)
+  const now = Date.now();
   state = {
     ...state,
     profiles: state.profiles.map((p) =>
       p.userId === 'user_bob' ? { ...p, role: 'USER', suspended: true } : p,
     ),
+    privateAccounts: {
+      ...state.privateAccounts,
+      user_alice: {
+        ...state.privateAccounts['user_alice'],
+        walletBalanceUsd: 248.5,
+        adCreditUsd: 50,
+        totalEarningsUsd: 248.5,
+      },
+      user_admin: {
+        ...state.privateAccounts['user_admin'],
+        walletBalanceUsd: 248.5,
+        adCreditUsd: 50,
+        totalEarningsUsd: 248.5,
+      },
+    },
+    posts: [
+      {
+        id: 'test_post_hero',
+        authorId: 'user_bob',
+        authorName: 'Bob',
+        authorHandle: '@bob',
+        authorAvatar: null,
+        caption: 'Dance showcase clip',
+        hashtags: ['#Dance'],
+        soundTitle: 'Original Sound',
+        mediaType: 'VIDEO',
+        mediaUrl: null,
+        localDrawableKey: null,
+        category: 'Dance',
+        visibility: 'public',
+        likesCount: 10,
+        commentsCount: 0,
+        viewsCount: 100,
+        sharesCount: 2,
+        boosted: false,
+        sponsored: false,
+        monetizedAd: true,
+        createdAt: now - 1000,
+        updatedAt: now - 1000,
+      },
+      {
+        id: 'test_post_music',
+        authorId: 'user_alice',
+        authorName: 'Alice',
+        authorHandle: '@alice',
+        authorAvatar: null,
+        caption: 'Music acoustic track',
+        hashtags: ['#Music'],
+        soundTitle: 'Original Sound',
+        mediaType: 'VIDEO',
+        mediaUrl: null,
+        localDrawableKey: null,
+        category: 'Music',
+        visibility: 'public',
+        likesCount: 5,
+        commentsCount: 0,
+        viewsCount: 80,
+        sharesCount: 1,
+        boosted: false,
+        sponsored: false,
+        monetizedAd: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    liveStreams: [
+      {
+        id: 'test_live_01',
+        hostId: 'user_admin',
+        hostName: 'Platform Admin',
+        hostHandle: '@admin',
+        title: 'Test Stage',
+        category: 'Music',
+        status: 'LIVE',
+        visibility: 'public',
+        localDrawableKey: null,
+        viewerCount: 5,
+        giftsTotalUsd: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
   };
   return state;
 }
@@ -88,7 +171,7 @@ function makeTestStore() {
 describe('Access Control & RBAC', () => {
   it('blocks regular creator from verifying creators or resolving reports', () => {
     let state = makeTestStore();
-    state = submitReportData(state, 'user_alice', 'POST', 'showcase_hero_01', 'Spam report');
+    state = submitReportData(state, 'user_alice', 'POST', 'test_post_hero', 'Spam report');
     const reportId = state.reports[0].id;
 
     const afterVerify = adminVerifyCreatorData(state, 'user_alice', 'user_alice', true);
@@ -102,7 +185,7 @@ describe('Access Control & RBAC', () => {
 
   it('allows Platform Admin to verify creators and resolve reports with audit log', () => {
     let state = makeTestStore();
-    state = submitReportData(state, 'user_alice', 'POST', 'showcase_hero_01', 'Review needed');
+    state = submitReportData(state, 'user_alice', 'POST', 'test_post_hero', 'Review needed');
     const reportId = state.reports[0].id;
 
     state = adminVerifyCreatorData(state, 'user_admin', 'user_alice', true);
@@ -428,7 +511,7 @@ describe('Brand Independence, Profiles, Drafts & Recommendation Engine', () => {
 
   it('ranks For You feed using interests, excludes blocked & Not Interested posts, and exposes reason', () => {
     let state = makeTestStore();
-    state = markNotInterestedData(state, 'user_alice', 'showcase_hero_01');
+    state = markNotInterestedData(state, 'user_alice', 'test_post_hero');
     const ranked = rankForYouPosts({
       posts: state.posts,
       profiles: state.profiles,
@@ -436,13 +519,13 @@ describe('Brand Independence, Profiles, Drafts & Recommendation Engine', () => {
       userInterests: ['Music'],
       followedUids: [],
       likedPostIds: [],
-      blockedUids: ['creator_amani'],
+      blockedUids: ['user_bob'],
       notInterestedPostIds: state.notInterestedPostIds['user_alice'] ?? [],
       preferredLanguage: 'en',
     });
 
-    expect(ranked.some((r) => r.post.id === 'showcase_hero_01')).toBe(false);
-    expect(ranked.some((r) => r.post.authorId === 'creator_amani')).toBe(false);
+    expect(ranked.some((r) => r.post.id === 'test_post_hero')).toBe(false);
+    expect(ranked.some((r) => r.post.authorId === 'user_bob')).toBe(false);
     expect(ranked[0].post.category).toBe('Music');
     expect(ranked[0].score).toBeGreaterThan(0);
     expect(ranked[0].reason).toContain('Music');

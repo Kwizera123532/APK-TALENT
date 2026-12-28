@@ -242,7 +242,7 @@ export function ChatScreen({
           <button
             type="button"
             onClick={() =>
-              onToast?.('Voice notes require the native audio backend (unavailable in web preview)')
+              onToast?.('Voice notes require the native audio backend')
             }
             aria-label="Voice note"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[#a89bb8] hover:bg-white/20 cursor-pointer"
@@ -304,7 +304,7 @@ export function ChatScreen({
   );
 
   return (
-    <div className="flex min-h-full w-full flex-col bg-black pb-28 text-white">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-black pb-24 text-white">
       {/* Top Purple Glow Tabs Header */}
       <div className="tu-header-glow px-4 pt-4 pb-3">
         <div className="flex items-center justify-between gap-2 pb-1">
@@ -383,7 +383,7 @@ export function ChatScreen({
       </div>
 
       {subTab === 'notifications' ? (
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 pt-3 no-scrollbar">
+        <div className="flex-1 min-h-0 space-y-4 overflow-y-auto overscroll-y-contain px-4 pt-3 pb-4 no-scrollbar">
           {/* Push Notifications Switch Row */}
           <div className="flex items-center justify-between rounded-2xl border border-[#a855f7]/25 bg-[#12091e] p-4">
             <div>
@@ -493,7 +493,7 @@ export function ChatScreen({
           )}
         </div>
       ) : (
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 pt-3 no-scrollbar">
+        <div className="flex-1 min-h-0 space-y-4 overflow-y-auto overscroll-y-contain px-4 pt-3 pb-4 no-scrollbar">
           {/* Stories Row */}
           <div>
             <p className="mb-2.5 text-xs font-bold text-white/80">Stories</p>
@@ -579,13 +579,13 @@ export function ChatScreen({
             <div className="rounded-2xl border border-[#a855f7]/25 bg-[#12091e] p-6 text-center text-xs text-[#a89bb8]">
               {msgBox === 'REQUESTS'
                 ? 'No message requests right now.'
-                : 'Group chats require the real-time messaging backend and are not active in this web preview.'}
+                : 'Group chats require a connected real-time messaging server.'}
             </div>
           ) : (
             <div className="space-y-1">
               {filteredConvs.length === 0 ? (
                 <p className="py-10 text-center text-xs text-[#a89bb8]">
-                  Tap any creator above to start an encrypted chat.
+                  No conversations yet.
                 </p>
               ) : (
                 filteredConvs.map((conv) => {

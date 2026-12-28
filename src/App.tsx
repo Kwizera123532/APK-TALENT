@@ -2,6 +2,7 @@ import {
   Film,
   Home,
   Lock,
+  MessageSquare,
   Plus,
   Search,
   User,
@@ -9,14 +10,14 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
-import { AuthScreen } from './components/AuthScreen';
+import { AuthScreen, type AuthScreenMode } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { StartupSplash } from './components/StartupSplash';
 import {
   addCommentData,
   addStoryData,
-  bootstrapSession,
+  authenticateAccountData,
   buildUserDataExport,
   createPostData,
   deleteDraftData,
@@ -30,6 +31,7 @@ import {
   markConversationReadData,
   markNotInterestedData,
   recordWatchHistoryData,
+  registerAccountData,
   saveDraftData,
   saveStore,
   sendDirectMessageData,
@@ -73,7 +75,7 @@ import { stringsFor } from './i18n/appStrings';
 import { ChatScreen } from './screens/ChatScreen';
 import { FeedScreen } from './screens/FeedScreen';
 import { LiveScreen } from './screens/LiveScreen';
-import { LiveStudio } from './screens/LiveStudio';
+import { LiveStudio, type LiveBroadcastMode } from './screens/LiveStudio';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { StudioScreen, type StudioTab } from './screens/StudioScreen';
 import type {
@@ -83,7 +85,6 @@ import type {
 import {
   ADMIN_EMAIL,
   GIFT_CATALOG,
-  OFFICIAL_APP_ICON,
   type AppLanguage,
   type DeletionRequestRecord,
   type SocialPost,
@@ -115,6 +116,8 @@ export function App() {
   const [activeLiveId, setActiveLiveId] = useState<string | null>(null);
   const [studioStreamId, setStudioStreamId] = useState<string | null>(null);
   const [showLiveStudio, setShowLiveStudio] = useState(false);
+  const [liveStudioMode, setLiveStudioMode] = useState<LiveBroadcastMode>('camera');
+  const [liveStudioTitle, setLiveStudioTitle] = useState<string | undefined>(undefined);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [showCreateSheet, setShowCreateSheet] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -122,6 +125,7 @@ export function App() {
   const [pinInput, setPinInput] = useState('');
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthScreenMode>('welcome');
   const [showSplash, setShowSplash] = useState(true);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
 
@@ -346,31 +350,65 @@ export function App() {
     return record;
   };
 
-  const handleAuth = (forceOnboarding: boolean) => {
-    const defaultSession = {
-      uid: 'local_creator_01',
-      email: 'creator@talentunbound.app',
-      displayName: 'MUSIC',
-      photoUrl: OFFICIAL_APP_ICON,
-    };
+  const openAuthScreen = (mode: AuthScreenMode) => {
+    setAuthPromptOpen(false);
+    setAuthMode(mode);
+    setViewedProfileUid(null);
+    setProfileSubView('profile');
+    setActiveTab('profile');
+  };
+
+  const handleRegisterAccount = async (input: {
+    displayName: string;
+    handle: string;
+    email: string;
+    password: string;
+  }): Promise<{ error?: string }> => {
+    const res = await registerAccountData(store, input);
+    if (res.error || !res.uid) {
+      return { error: res.error ?? 'Imeshindikana kuunda akaunti.' };
+    }
+    const newUid = res.uid;
     const actionToResume = pendingAction;
     setAuthPromptOpen(false);
-    setStore((prev) => {
-      const next = bootstrapSession(prev, defaultSession, forceOnboarding);
-      const acct = next.privateAccounts[defaultSession.uid];
-      const needs2FA =
-        !forceOnboarding && Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
+    setTwoFactorUnlocked(true);
+    setStore(() => {
+      const next = res.next;
+      const isDoneOnboarding = next.onboardingDoneByUid[newUid] ?? false;
+      if (isDoneOnboarding && actionToResume) {
+        return executePendingAction(actionToResume, next, newUid);
+      }
+      return next;
+    });
+    return {};
+  };
+
+  const handleLoginAccount = async (input: {
+    email: string;
+    password: string;
+  }): Promise<{ error?: string }> => {
+    const res = await authenticateAccountData(store, input);
+    if (res.error || !res.uid) {
+      return { error: res.error ?? 'Imeshindikana kuingia.' };
+    }
+    const authedUid = res.uid;
+    const actionToResume = pendingAction;
+    setAuthPromptOpen(false);
+    setStore(() => {
+      const next = res.next;
+      const acct = next.privateAccounts[authedUid];
+      const needs2FA = Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
       if (needs2FA) {
         setTwoFactorUnlocked(false);
         return next;
       }
       setTwoFactorUnlocked(true);
-      const isDoneOnboarding = next.onboardingDoneByUid[defaultSession.uid] ?? false;
-      if (isDoneOnboarding && actionToResume) {
-        return executePendingAction(actionToResume, next, defaultSession.uid);
+      if (actionToResume) {
+        return executePendingAction(actionToResume, next, authedUid);
       }
       return next;
     });
+    return {};
   };
 
   const handleSignOut = () => {
@@ -588,7 +626,7 @@ export function App() {
   };
 
   return (
-    <div className="flex h-[100dvh] w-full items-center justify-center bg-[#06020b] text-white overflow-hidden">
+    <div className="flex h-[100dvh] w-full items-center justify-center bg-[#06020b] text-white overflow-hidden overscroll-none">
       {/* Ambient desktop backdrop glow */}
       <div className="pointer-events-none fixed inset-0 hidden sm:block">
         <div className="absolute -left-24 top-1/4 h-[420px] w-[420px] rounded-full bg-[#6d28d9]/22 blur-[120px]" />
@@ -596,17 +634,17 @@ export function App() {
       </div>
 
       {/* Authentic Mobile / TikTok-Stage Viewport Container */}
-      <div className="relative flex h-full w-full max-w-[460px] flex-col overflow-hidden bg-black sm:h-[94dvh] sm:max-h-[900px] sm:rounded-[36px] sm:border sm:border-[#a855f7]/25 sm:shadow-[0_24px_80px_rgba(0,0,0,0.9)]">
+      <div className="relative flex h-full w-full max-w-[460px] flex-col overflow-hidden overscroll-none bg-black sm:h-[94dvh] sm:max-h-[900px] sm:rounded-[36px] sm:border sm:border-[#a855f7]/25 sm:shadow-[0_24px_80px_rgba(0,0,0,0.9)]">
         {/* Offline Banner */}
         {!isOnline && (
-          <div className="relative z-40 flex items-center gap-2 bg-[#ec008c]/25 px-4 py-1.5 text-[11px] font-semibold text-white">
+          <div className="relative z-40 flex shrink-0 items-center gap-2 bg-[#ec008c]/25 px-4 py-1.5 text-[11px] font-semibold text-white">
             <WifiOff className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{strings.offlineBanner}</span>
           </div>
         )}
 
         {/* Active Screen Viewport */}
-        <div className="relative flex-1 overflow-hidden">
+        <div className="relative flex-1 min-h-0 overflow-hidden overscroll-none">
           {activeTab === 'home' && (
             <FeedScreen
               strings={strings}
@@ -728,6 +766,11 @@ export function App() {
                 setActiveTab('inbox');
               }}
               onViewCreatorProfile={openCreatorProfile}
+              onOpenCreatePost={() => {
+                if (!requireAuthOrPrompt({ type: 'OPEN_CREATE_SHEET' })) return;
+                setShowCreateSheet(true);
+              }}
+              onOpenAuth={(mode) => openAuthScreen(mode)}
             />
           )}
 
@@ -746,6 +789,12 @@ export function App() {
               onSelectStream={setActiveLiveId}
               onRequestGoLiveAuth={() => {
                 requireAuthOrPrompt({ type: 'OPEN_LIVE_STUDIO' });
+              }}
+              onOpenLiveStudio={(mode, streamTitle) => {
+                if (!requireAuthOrPrompt({ type: 'OPEN_LIVE_STUDIO' })) return;
+                setLiveStudioMode(mode);
+                setLiveStudioTitle(streamTitle);
+                setShowLiveStudio(true);
               }}
               onRequestGiftAuth={(stream) => {
                 requireAuthOrPrompt({
@@ -806,13 +855,14 @@ export function App() {
           )}
 
           {activeTab === 'inbox' && isGuest && (
-            <div className="h-full overflow-y-auto bg-black pb-24 no-scrollbar">
+            <div className="h-full overflow-y-auto overscroll-y-contain bg-black pb-24 no-scrollbar">
               <AuthScreen
                 currentLanguage={store.language}
                 recentDeletions={store.deletionRequests}
+                initialMode={authMode}
                 onSelectLanguage={setLanguage}
-                onCreateAccount={() => handleAuth(true)}
-                onLogIn={() => handleAuth(false)}
+                onRegisterAccount={handleRegisterAccount}
+                onLoginAccount={handleLoginAccount}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
               />
@@ -907,14 +957,14 @@ export function App() {
                 <div className="space-y-2.5 pt-1">
                   <button
                     type="button"
-                    onClick={() => handleAuth(true)}
+                    onClick={() => openAuthScreen('signup')}
                     className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
                   >
                     Create Account
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleAuth(false)}
+                    onClick={() => openAuthScreen('login')}
                     className="h-11 w-full rounded-2xl border border-[#a855f7]/40 bg-[#1a1029] font-display text-sm font-semibold text-white cursor-pointer"
                   >
                     Log In
@@ -1056,13 +1106,14 @@ export function App() {
           )}
 
           {activeTab === 'profile' && isGuest && !viewedProfileUid && (
-            <div className="h-full overflow-y-auto bg-black pb-24 no-scrollbar">
+            <div className="h-full overflow-y-auto overscroll-y-contain bg-black pb-24 no-scrollbar">
               <AuthScreen
                 currentLanguage={store.language}
                 recentDeletions={store.deletionRequests}
+                initialMode={authMode}
                 onSelectLanguage={setLanguage}
-                onCreateAccount={() => handleAuth(true)}
-                onLogIn={() => handleAuth(false)}
+                onRegisterAccount={handleRegisterAccount}
+                onLoginAccount={handleLoginAccount}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
               />
@@ -1312,19 +1363,30 @@ export function App() {
             <Plus className="h-5 w-5 stroke-[2.8]" />
           </button>
 
-          {/* Studio */}
+          {/* Inbox (with unread badge — matching Talent Unbound Showcase) */}
           <button
             type="button"
-            onClick={() => setActiveTab('studio')}
-            className={`flex min-w-[54px] flex-col items-center gap-0.5 py-0.5 transition cursor-pointer ${
-              activeTab === 'studio'
+            onClick={() => {
+              setInboxSubTab('chats');
+              setActiveConvId(null);
+              setActiveTab('inbox');
+            }}
+            className={`relative flex min-w-[54px] flex-col items-center gap-0.5 py-0.5 transition cursor-pointer ${
+              activeTab === 'inbox'
                 ? 'text-[#ec008c]'
                 : 'text-white/65 hover:text-white'
             }`}
-            aria-label="Studio"
+            aria-label="Inbox"
           >
-            <Film className="h-5 w-5" />
-            <span className="text-[10px] font-bold">Studio</span>
+            <span className="relative">
+              <MessageSquare className="h-5 w-5" />
+              {unreadMessagesCount + unreadNotifsCount > 0 && (
+                <span className="absolute -right-2 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#ec008c] px-1 text-[9px] font-bold text-white tabular-nums">
+                  {Math.min(99, unreadMessagesCount + unreadNotifsCount)}
+                </span>
+              )}
+            </span>
+            <span className="text-[10px] font-bold">Inbox</span>
           </button>
 
           {/* Profile */}
@@ -1380,8 +1442,8 @@ export function App() {
       <AuthPromptModal
         open={authPromptOpen}
         pendingAction={pendingAction}
-        onCreateAccount={() => handleAuth(true)}
-        onLogIn={() => handleAuth(false)}
+        onCreateAccount={() => openAuthScreen('signup')}
+        onLogIn={() => openAuthScreen('login')}
         onDismiss={() => {
           setAuthPromptOpen(false);
           setPendingAction(null);
@@ -1392,6 +1454,7 @@ export function App() {
       {showLiveStudio && !isGuest && (
         <div className="fixed inset-0 z-[100] bg-black">
           <LiveStudio
+            key={`${liveStudioMode}_${liveStudioTitle ?? 'default'}`}
             currentUserId={uid}
             myProfile={myProfile}
             allProfiles={store.profiles}
@@ -1400,6 +1463,8 @@ export function App() {
               studioActiveStream ? store.liveMessages[studioActiveStream.id] ?? [] : []
             }
             isOnline={isOnline}
+            initialMode={liveStudioMode}
+            initialTitle={liveStudioTitle}
             onStartBroadcast={({ title, description, category, isAdultStream }) => {
               setStore((prev) => {
                 const { next, streamId } = startLiveStreamData(
