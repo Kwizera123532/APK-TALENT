@@ -44,8 +44,14 @@ describe('Complete App Experience — real analytics, inbox, settings & export',
   it('clears stale browser-only financial balances when an existing user signs in again', () => {
     const initial = makeAuthedStore();
     const account = initial.privateAccounts[TEST_SESSION.uid]!;
+    const profile = initial.profiles.find((item) => item.userId === TEST_SESSION.uid)!;
     const withStaleLocalFunds = {
       ...initial,
+      profiles: initial.profiles.map((item) =>
+        item.userId === TEST_SESSION.uid
+          ? { ...item, isAdultVerified: true, monetized: true }
+          : item,
+      ),
       privateAccounts: {
         ...initial.privateAccounts,
         [TEST_SESSION.uid]: {
@@ -61,6 +67,9 @@ describe('Complete App Experience — real analytics, inbox, settings & export',
     expect(refreshed.privateAccounts[TEST_SESSION.uid]?.walletBalanceUsd).toBe(0);
     expect(refreshed.privateAccounts[TEST_SESSION.uid]?.adCreditUsd).toBe(0);
     expect(refreshed.privateAccounts[TEST_SESSION.uid]?.totalEarningsUsd).toBe(0);
+    expect(refreshed.profiles.find((item) => item.userId === TEST_SESSION.uid)?.isAdultVerified).toBe(false);
+    expect(refreshed.profiles.find((item) => item.userId === TEST_SESSION.uid)?.monetized).toBe(false);
+    expect(profile.isAdultVerified).toBe(false);
   });
 
   it('computes honest zero analytics when creator has no posts (no fake hardcoded numbers)', () => {
