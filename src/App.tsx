@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { getCurrentSupabaseSession, requireSupabase, signOutFromSupabase, supabase } from './lib/supabase';
+import { getCurrentSupabaseSession, requireSupabase, signOutFromSupabase, supabase, supabaseConfigured } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
