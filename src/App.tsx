@@ -198,6 +198,16 @@ export function App() {
             updatedAt: createdAt,
           };
         }));
+        let cloudConversations: { conversations: TalentStoreData['conversations']; chatMessages: TalentStoreData['chatMessages'] } = {
+          conversations: [],
+          chatMessages: {},
+        };
+        try {
+          cloudConversations = await fetchTalentConversations();
+        } catch {
+          // Keep sign-in available even if messaging migrations are not deployed yet.
+        }
+        if (!active) return;
         const now = Date.now();
         setStore((prev) => {
           const nextState = bootstrapSession(prev, {
@@ -246,6 +256,8 @@ export function App() {
               ...cloudProfiles,
             ],
             posts: hydratedPosts,
+            conversations: cloudConversations.conversations,
+            chatMessages: cloudConversations.chatMessages,
           };
         });
       })
