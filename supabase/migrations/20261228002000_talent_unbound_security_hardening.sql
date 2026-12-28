@@ -53,14 +53,10 @@ begin
     raise exception 'Provide between 1 and 19 other conversation members' using errcode = '22023';
   end if;
 
-  if v_user_id = any(p_member_ids) then
-    v_members := array(select distinct member_id from unnest(p_member_ids) as member_id);
-  else
-    v_members := array(
-      select distinct member_id
-      from unnest(p_member_ids || array[v_user_id]) as member_id
-    );
-  end if;
+  v_members := array(
+    select distinct member_id
+    from unnest(p_member_ids || array[v_user_id]) as members(member_id)
+  );
 
   if cardinality(v_members) < 2 or cardinality(v_members) > 20 then
     raise exception 'Conversation must contain between 2 and 20 unique members' using errcode = '22023';
