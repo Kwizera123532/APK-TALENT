@@ -1439,6 +1439,11 @@ export function App() {
                 mediaPath,
                 mediaType: post.mediaType === 'PHOTO' ? 'IMAGE' : post.mediaType,
                 visibility: post.visibility,
+                category: post.category,
+                hashtags: post.hashtags,
+                monetizedAd: post.monetizedAd,
+                allowComments: post.allowComments,
+                allowDownloads: post.allowDownloads,
               });
               let mediaUrl: string | null = null;
               if (mediaPath) {
