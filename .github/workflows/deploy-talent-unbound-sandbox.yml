@@ -62,14 +62,14 @@ jobs:
         run: |
           set -euo pipefail
           supabase secrets set --project-ref sppegdlvstfbhovhparh \
-            PAYPAL_ENV=sandbox \
-            PAYPAL_CLIENT_ID="$PAYPAL_CLIENT_ID" \
-            PAYPAL_CLIENT_SECRET="$PAYPAL_CLIENT_SECRET" \
-            TALENT_UNBOUND_COIN_PACKS_JSON="$TALENT_UNBOUND_COIN_PACKS_JSON" \
-            TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON="$TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON" \
-            APP_URL="$APP_URL" \
-            APP_ALLOWED_ORIGIN="$APP_ALLOWED_ORIGIN" \
-            TALENT_UNBOUND_OWNER_EMAIL="$TALENT_UNBOUND_OWNER_EMAIL"
+            TU_PAYPAL_ENV=sandbox \
+            TU_PAYPAL_CLIENT_ID="$PAYPAL_CLIENT_ID" \
+            TU_PAYPAL_CLIENT_SECRET="$PAYPAL_CLIENT_SECRET" \
+            TU_TALENT_UNBOUND_COIN_PACKS_JSON="$TALENT_UNBOUND_COIN_PACKS_JSON" \
+            TU_TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON="$TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON" \
+            TU_APP_URL="$APP_URL" \
+            TU_APP_ALLOWED_ORIGIN="$APP_ALLOWED_ORIGIN" \
+            TU_TALENT_UNBOUND_OWNER_EMAIL="$TALENT_UNBOUND_OWNER_EMAIL"
 
       - name: Deploy authenticated Edge Functions
         shell: bash
@@ -109,8 +109,8 @@ jobs:
       - name: Store PayPal webhook ID in Supabase
         shell: bash
         env:
-          PAYPAL_WEBHOOK_ID: ${{ steps.webhook.outputs.webhook_id }}
-        run: supabase secrets set --project-ref sppegdlvstfbhovhparh PAYPAL_WEBHOOK_ID="$PAYPAL_WEBHOOK_ID"
+          TU_PAYPAL_WEBHOOK_ID: ${{ steps.webhook.outputs.webhook_id }}
+        run: supabase secrets set --project-ref sppegdlvstfbhovhparh TU_PAYPAL_WEBHOOK_ID="$TU_PAYPAL_WEBHOOK_ID"
 
       - name: Deployment summary
         run: |
