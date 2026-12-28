@@ -67,7 +67,7 @@ export function AuthFlowModal({ open, initialMode, onClose, onAuthenticated }: A
     setNotice('');
     try {
       if (mode === 'verify-email') {
-        if (!/^\\d{6}$/.test(emailCode)) throw new Error('Enter the 6-digit code sent to your email.');
+        if (!/^\d{6}$/.test(emailCode)) throw new Error('Enter the 6-digit code sent to your email.');
         const { data, error: verifyError } = await verifySignupEmailOtp(email, emailCode);
         if (verifyError) throw verifyError;
         if (!data.session) throw new Error('Email verified, but no session was returned. Please log in.');
@@ -136,7 +136,7 @@ export function AuthFlowModal({ open, initialMode, onClose, onAuthenticated }: A
         {mode === 'verify-email' && (
           <label className="block space-y-2 text-sm">
             <span>6-digit email code</span>
-            <input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} value={emailCode} onChange={(e) => setEmailCode(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="000000" className="w-full rounded-xl border border-[#ec008c]/50 bg-white/5 px-3 py-4 text-center text-2xl font-bold tracking-[0.5em] outline-none focus:border-[#ec008c]" />
+            <input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} value={emailCode} onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" className="w-full rounded-xl border border-[#ec008c]/50 bg-white/5 px-3 py-4 text-center text-2xl font-bold tracking-[0.5em] outline-none focus:border-[#ec008c]" />
             <button type="button" disabled={busy} onClick={async () => { setBusy(true); setError(''); try { const { error: resendError } = await resendSignupEmailOtp(email); if (resendError) throw resendError; setNotice('A new verification code has been sent.'); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not resend code.'); } finally { setBusy(false); } }} className="text-[#d8b4fe] underline disabled:opacity-50">Resend code</button>
           </label>
         )}
