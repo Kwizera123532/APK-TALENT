@@ -30,7 +30,7 @@ import {
   submitReportData,
   toggleCampaignData,
 } from '../data/storeStudio';
-import { GIFT_CATALOG, OFFICIAL_APP_ICON, PLATFORM_FEE_RATE } from '../types/talent';
+import { GIFT_CATALOG, PLATFORM_FEE_RATE } from '../types/talent';
 import {
   calculateFinancialSplit,
   isSafeHttpUrl,
