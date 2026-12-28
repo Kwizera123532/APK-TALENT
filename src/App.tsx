@@ -34,7 +34,6 @@ import {
   recordWatchHistoryData,
   saveDraftData,
   saveStore,
-  sendDirectMessageData,
   sendLiveMessageData,
   sendVirtualGiftData,
   sharePostData,
