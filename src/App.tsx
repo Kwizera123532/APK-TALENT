@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
+import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
+import { getCurrentSupabaseSession, requireSupabase, signOutFromSupabase, supabase } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -122,6 +124,8 @@ export function App() {
   const [pinInput, setPinInput] = useState('');
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
+  const [authFlowOpen, setAuthFlowOpen] = useState(false);
+  const [authInitialMode, setAuthInitialMode] = useState<'signup' | 'login'>('login');
   const [showSplash, setShowSplash] = useState(true);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
 
@@ -346,25 +350,42 @@ export function App() {
     return record;
   };
 
-  const handleAuth = (_forceOnboarding: boolean) => {
-    // Do not create a local/demo identity. Authentication is intentionally
-    // blocked until a real provider-backed sign-up/sign-in flow is configured.
+  const handleAuth = (forceOnboarding: boolean) => {
+    setAuthInitialMode(forceOnboarding ? 'signup' : 'login');
+    setAuthFlowOpen(true);
     setAuthPromptOpen(false);
-    setToast(
-      'Account sign-up and login are temporarily unavailable while secure real-account authentication is being connected. No demo account was created.',
-    );
   };
 
-  const handleSignOut = () => {
-    setStore((prev) => ({ ...prev, session: null }));
+  const handleAuthenticated = async (user: AuthenticatedTalentUser) => {
+    const { error } = await requireSupabase().from('tu_profiles').upsert(
+      { user_id: user.uid, display_name: user.displayName },
+      { onConflict: 'user_id' },
+    );
+    if (error) throw new Error(`Account authenticated, but profile setup failed: ${error.message}`);
+    setStore((prev) => bootstrapSession(prev, user, authInitialMode === 'signup'));
     setPendingAction(null);
     setAuthPromptOpen(false);
-    setViewedProfileUid(null);
-    setShowCreateSheet(false);
-    setShowLiveStudio(false);
-    setActiveConvId(null);
     setActiveTab('home');
-    setToast('Signed out — continue watching as guest');
+    setToast('You are signed in with your Talent Unbound account.');
+  };
+
+  const handleSignOut = async () => {
+    try {
+      const { error } = await signOutFromSupabase();
+      if (error) throw error;
+      setStore((prev) => ({ ...prev, session: null }));
+      setPendingAction(null);
+      setAuthPromptOpen(false);
+      setAuthFlowOpen(false);
+      setViewedProfileUid(null);
+      setShowCreateSheet(false);
+      setShowLiveStudio(false);
+      setActiveConvId(null);
+      setActiveTab('home');
+      setToast('Signed out securely.');
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not sign out. Please retry.');
+    }
   };
 
   const isGuest = !session;
@@ -1358,6 +1379,13 @@ export function App() {
       {/* PNG Logo Startup Splash Screen */}
       {showSplash && <StartupSplash onFinish={() => setShowSplash(false)} />}
 
+      <AuthFlowModal
+        open={authFlowOpen}
+        initialMode={authInitialMode}
+        onClose={() => setAuthFlowOpen(false)}
+        onAuthenticated={handleAuthenticated}
+        onNotice={setToast}
+      />
       {/* Guest Action Auth Prompt Modal */}
       <AuthPromptModal
         open={authPromptOpen}
