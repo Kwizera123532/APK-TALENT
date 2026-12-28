@@ -35,6 +35,7 @@ import {
 import { GIFT_CATALOG, PLATFORM_FEE_RATE } from '../types/talent';
 import {
   calculateFinancialSplit,
+  isEligibleAdult,
   isSafeHttpUrl,
   isValidAmountUsd,
   validateUploadFile,
@@ -327,6 +328,24 @@ describe('Financial Integrity & 15% Platform Fee', () => {
         processedPaymentReferences: result.next.processedPaymentReferences,
       })).toBe(snapshot);
     }
+  });
+});
+
+describe('Adult access eligibility fails closed', () => {
+  it('denies adult-only access when birth year is missing, null, invalid, or in the future', () => {
+    expect(isEligibleAdult()).toBe(false);
+    expect(isEligibleAdult(null)).toBe(false);
+    expect(isEligibleAdult(0)).toBe(false);
+    expect(isEligibleAdult(1899)).toBe(false);
+    expect(isEligibleAdult(new Date().getFullYear() + 1)).toBe(false);
+  });
+
+  it('allows adult access only for an adult birth year or trusted adult verification', () => {
+    const currentYear = new Date().getFullYear();
+    expect(isEligibleAdult(currentYear - 17)).toBe(false);
+    expect(isEligibleAdult(currentYear - 18)).toBe(true);
+    expect(isEligibleAdult(undefined, true)).toBe(true);
+    expect(isEligibleAdult(undefined, false)).toBe(false);
   });
 });
 
