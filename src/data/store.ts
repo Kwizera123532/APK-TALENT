@@ -95,448 +95,60 @@ function makeId(prefix: string): string {
 }
 
 export function createInitialSeed(): TalentStoreData {
-  const now = Date.now();
-
-  const talentUnboundTeam: PublicProfile = {
-    id: 'creator_talent_unbound',
-    userId: 'creator_talent_unbound',
-    displayName: 'Talent Unbound',
-    handle: '@TalentUnbound',
-    bio: 'Discover talent. Share your world. 🌍 A global stage for creators.',
-    websiteUrl: null,
-    avatarUrl: OFFICIAL_APP_ICON,
-    category: 'Official',
-    visibility: 'public',
-    followersCount: 482700,
-    followingCount: 145,
-    totalLikes: 2300000,
-    totalViews: 5800000,
-    verified: true,
-    monetized: true,
-    createdAt: now - 86_400_000 * 60,
-    updatedAt: now - 600_000,
-  };
-
-  const demoCreatorA: PublicProfile = {
-    id: 'creator_amani',
-    userId: 'creator_amani',
-    displayName: 'Amani Creator',
-    handle: '@amanicreator',
-    bio: 'Afro-fusion choreographer & live stage performer. Talent has no borders 💜',
-    websiteUrl: null,
-    avatarUrl: '/images/img_hero_creator.jpg',
-    category: 'Dance',
-    visibility: 'public',
-    followersCount: 125400,
-    followingCount: 184,
-    totalLikes: 892500,
-    totalViews: 1240000,
-    verified: true,
-    monetized: true,
-    createdAt: now - 86_400_000 * 14,
-    updatedAt: now - 3_600_000,
-  };
-
-  const demoCreatorB: PublicProfile = {
-    id: 'creator_kofi',
-    userId: 'creator_kofi',
-    displayName: 'Kofi Synth',
-    handle: '@kofisynth',
-    bio: 'Afrobeats producer, analog synths & late-night studio sessions.',
-    websiteUrl: null,
-    avatarUrl: '/images/img_post_music.jpg',
-    category: 'Music',
-    visibility: 'public',
-    followersCount: 68400,
-    followingCount: 210,
-    totalLikes: 342100,
-    totalViews: 745300,
-    verified: true,
-    monetized: true,
-    createdAt: now - 86_400_000 * 21,
-    updatedAt: now - 7_200_000,
-  };
-
-  const demoCreatorC: PublicProfile = {
-    id: 'creator_peace',
-    userId: 'creator_peace',
-    displayName: 'Peace Youth',
-    handle: '@peaceyouth',
-    bio: 'Together for peace ✌️ Community dance, music & youth sports.',
-    websiteUrl: null,
-    avatarUrl: '/images/img_post_dance.jpg',
-    category: 'Community',
-    visibility: 'public',
-    followersCount: 31200,
-    followingCount: 120,
-    totalLikes: 118400,
-    totalViews: 412800,
-    verified: false,
-    monetized: true,
-    createdAt: now - 86_400_000 * 9,
-    updatedAt: now - 1_800_000,
-  };
-
-  const demoCreatorD: PublicProfile = {
-    id: 'creator_global_fans',
-    userId: 'creator_global_fans',
-    displayName: 'Talent Unbound Stage',
-    handle: '@tustage',
-    bio: 'Official live concerts, sports highlights & global creator showcases.',
-    websiteUrl: null,
-    avatarUrl: '/images/img_live_stage.jpg',
-    category: 'Sports',
-    visibility: 'public',
-    followersCount: 94200,
-    followingCount: 62,
-    totalLikes: 540200,
-    totalViews: 1920000,
-    verified: true,
-    monetized: true,
-    createdAt: now - 86_400_000 * 30,
-    updatedAt: now - 1_200_000,
-  };
-
-  const post1: SocialPost = {
-    id: 'showcase_hero_01',
-    authorId: talentUnboundTeam.userId,
-    authorName: talentUnboundTeam.displayName,
-    authorHandle: talentUnboundTeam.handle,
-    authorAvatar: demoCreatorA.avatarUrl,
-    caption: 'Talent has no borders... 💜',
-    hashtags: ['#TalentUnbound', '#DreamBig', '#GlobalCreators', '#Peace'],
-    soundTitle: 'Original Sound - Talent Unbound',
-    mediaType: 'VIDEO',
-    mediaUrl: null,
-    localDrawableKey: 'img_hero_creator',
-    category: 'Talent',
-    visibility: 'public',
-    likesCount: 125400,
-    commentsCount: 5200,
-    viewsCount: 1200000,
-    sharesCount: 12800,
-    boosted: true,
-    sponsored: false,
-    monetizedAd: true,
-    createdAt: now - 3_600_000 * 2,
-    updatedAt: now - 3_600_000 * 2,
-  };
-
-  const post2: SocialPost = {
-    id: 'showcase_dance_02',
-    authorId: demoCreatorA.userId,
-    authorName: demoCreatorA.displayName,
-    authorHandle: demoCreatorA.handle,
-    authorAvatar: demoCreatorA.avatarUrl,
-    caption: 'Afro-fusion rooftop choreography! Gonga like na shiriki na marafiki duniani kote.',
-    hashtags: ['#TalentUnbound', '#Dance', '#AfroFusion', '#GlobalCreators'],
-    soundTitle: 'Rooftop Beat (Live Edit) - Amani',
-    mediaType: 'VIDEO',
-    mediaUrl: null,
-    localDrawableKey: 'img_post_dance',
-    category: 'Dance',
-    visibility: 'public',
-    likesCount: 89200,
-    commentsCount: 1840,
-    viewsCount: 892500,
-    sharesCount: 6420,
-    boosted: true,
-    sponsored: false,
-    monetizedAd: true,
-    createdAt: now - 3_600_000 * 5,
-    updatedAt: now - 3_600_000 * 5,
-  };
-
-  const post3: SocialPost = {
-    id: 'showcase_music_03',
-    authorId: demoCreatorB.userId,
-    authorName: demoCreatorB.displayName,
-    authorHandle: demoCreatorB.handle,
-    authorAvatar: demoCreatorB.avatarUrl,
-    caption: 'Late night Afrobeats & synth production session inside Studio B.',
-    hashtags: ['#Music', '#Afrobeats', '#StudioLife', '#TalentUnbound'],
-    soundTitle: 'Midnight Synth Session - Kofi Synth',
-    mediaType: 'VIDEO',
-    mediaUrl: null,
-    localDrawableKey: 'img_post_music',
-    category: 'Music',
-    visibility: 'public',
-    likesCount: 54100,
-    commentsCount: 920,
-    viewsCount: 745300,
-    sharesCount: 4100,
-    boosted: false,
-    sponsored: true,
-    monetizedAd: true,
-    createdAt: now - 3_600_000 * 9,
-    updatedAt: now - 3_600_000 * 9,
-  };
-
-  const post4: SocialPost = {
-    id: 'showcase_stage_04',
-    authorId: demoCreatorD.userId,
-    authorName: demoCreatorD.displayName,
-    authorHandle: demoCreatorD.handle,
-    authorAvatar: demoCreatorD.avatarUrl,
-    caption: 'Live arena energy! Thank you to every creator who showed up for peace and unity.',
-    hashtags: ['#TalentUnbound', '#LiveStage', '#Peace', '#GlobalCreators'],
-    soundTitle: 'Unity Anthem (Live) - Talent Unbound Stage',
-    mediaType: 'VIDEO',
-    mediaUrl: null,
-    localDrawableKey: 'img_live_stage',
-    category: 'Sports',
-    visibility: 'public',
-    likesCount: 63400,
-    commentsCount: 1120,
-    viewsCount: 980400,
-    sharesCount: 8900,
-    boosted: false,
-    sponsored: false,
-    monetizedAd: true,
-    createdAt: now - 3_600_000 * 14,
-    updatedAt: now - 3_600_000 * 14,
-  };
-
-  const stream1: LiveStream = {
-    id: 'live_stage_01',
-    hostId: demoCreatorD.userId,
-    hostName: demoCreatorD.displayName,
-    hostHandle: demoCreatorD.handle,
-    title: 'Live Creator Q&A + Acoustic Jam Session',
-    category: 'Music',
-    status: 'LIVE',
-    visibility: 'public',
-    localDrawableKey: 'img_live_stage',
-    viewerCount: 1248,
-    giftsTotalUsd: 84.5,
-    createdAt: now - 1_800_000,
-    updatedAt: now - 60_000,
-  };
-
-  const stream2: LiveStream = {
-    id: 'live_dance_02',
-    hostId: demoCreatorA.userId,
-    hostName: demoCreatorA.displayName,
-    hostHandle: demoCreatorA.handle,
-    title: 'Afro-Fusion Dance Battle Finals',
-    category: 'Dance',
-    status: 'LIVE',
-    visibility: 'public',
-    localDrawableKey: 'img_post_dance',
-    viewerCount: 842,
-    giftsTotalUsd: 42.0,
-    createdAt: now - 900_000,
-    updatedAt: now - 30_000,
-  };
-
+  // Production starts with an empty, real-user dataset. Never seed demo creators,
+  // posts, comments, streams, messages, notifications, or wallet balances.
   return {
     session: null,
-    language: 'sw',
+    language: 'en',
     darkTheme: true,
     onboardingDoneByUid: {},
     locationByUid: {},
     interestsByUid: {},
     birthDateByUid: {},
-    profiles: [talentUnboundTeam, demoCreatorA, demoCreatorB, demoCreatorC, demoCreatorD],
+    profiles: [],
     privateAccounts: {},
     notifications: {},
     transactions: {},
-    posts: [post1, post2, post3, post4],
+    posts: [],
     likedPostIds: {},
     notInterestedPostIds: {},
     likedCommentIds: {},
     pinnedCommentByPost: {},
     drafts: {},
     followedUids: {},
-    comments: {
-      [post1.id]: [
-        {
-          id: 'cmt_seed_1',
-          postId: post1.id,
-          postVisibility: 'public',
-          authorId: demoCreatorA.userId,
-          authorName: demoCreatorA.displayName,
-          text: 'Talent Unbound ni jukwaa letu sote! 🔥💜',
-          createdAt: now - 3_600_000,
-        },
-        {
-          id: 'cmt_seed_2',
-          postId: post1.id,
-          postVisibility: 'public',
-          authorId: demoCreatorB.userId,
-          authorName: demoCreatorB.displayName,
-          text: 'Dream big, share worldwide! 🌍',
-          createdAt: now - 1_800_000,
-        },
-      ],
-      [post2.id]: [
-        {
-          id: 'cmt_seed_3',
-          postId: post2.id,
-          postVisibility: 'public',
-          authorId: demoCreatorC.userId,
-          authorName: demoCreatorC.displayName,
-          text: 'Energy ya rooftop ni hatari sana! 🔥',
-          createdAt: now - 3_000_000,
-        },
-      ],
-    },
-    liveStreams: [stream1, stream2],
-    liveMessages: {
-      [stream1.id]: [
-        {
-          id: 'lmsg_seed_1',
-          streamId: stream1.id,
-          visibility: 'public',
-          senderId: demoCreatorA.userId,
-          senderName: demoCreatorA.displayName,
-          text: 'Sound is crystal clear tonight! 💜',
-          gift: false,
-          giftName: null,
-          giftAmountUsd: 0,
-          createdAt: now - 900_000,
-        },
-        {
-          id: 'lmsg_seed_2',
-          streamId: stream1.id,
-          visibility: 'public',
-          senderId: demoCreatorB.userId,
-          senderName: demoCreatorB.displayName,
-          text: 'Sent ✨ Spotlight ($5.00)!',
-          gift: true,
-          giftName: 'Spotlight',
-          giftAmountUsd: 5.0,
-          createdAt: now - 400_000,
-        },
-      ],
-      [stream2.id]: [
-        {
-          id: 'lmsg_seed_3',
-          streamId: stream2.id,
-          visibility: 'public',
-          senderId: demoCreatorC.userId,
-          senderName: demoCreatorC.displayName,
-          text: 'Big love from Peace Youth! ✌️',
-          gift: false,
-          giftName: null,
-          giftAmountUsd: 0,
-          createdAt: now - 300_000,
-        },
-      ],
-    },
+    comments: {},
+    liveStreams: [],
+    liveMessages: {},
     conversations: [],
     chatMessages: {},
     adCampaigns: [],
     reports: [],
-    auditLogs: [
-      {
-        id: 'aud_seed_init',
-        action: 'LIVE_STARTED',
-        actorHash: 'usr_tu000001',
-        actorRole: 'GRSEI_ADMIN',
-        targetType: 'SYSTEM',
-        targetId: 'platform_boot',
-        outcome: 'ALLOWED',
-        note: 'Talent Unbound platform security & RBAC initialized.',
-        createdAt: now - 3_600_000,
-      },
-    ],
+    auditLogs: [],
     deletionRequests: [],
     processedIdempotencyKeys: [],
     processedPaymentReferences: [],
-    offlinePosts: [
-      {
-        postId: post1.id,
-        authorId: post1.authorId,
-        authorName: post1.authorName,
-        authorHandle: post1.authorHandle,
-        caption: post1.caption,
-        mediaType: post1.mediaType,
-        mediaUrl: post1.mediaUrl,
-        localDrawableKey: post1.localDrawableKey,
-        category: post1.category,
-        likesCount: post1.likesCount,
-        commentsCount: post1.commentsCount,
-        viewsCount: post1.viewsCount,
-        sharesCount: post1.sharesCount,
-        savedOffline: false,
-        cachedAtMillis: now,
-      },
-      {
-        postId: post2.id,
-        authorId: post2.authorId,
-        authorName: post2.authorName,
-        authorHandle: post2.authorHandle,
-        caption: post2.caption,
-        mediaType: post2.mediaType,
-        mediaUrl: post2.mediaUrl,
-        localDrawableKey: post2.localDrawableKey,
-        category: post2.category,
-        likesCount: post2.likesCount,
-        commentsCount: post2.commentsCount,
-        viewsCount: post2.viewsCount,
-        sharesCount: post2.sharesCount,
-        savedOffline: false,
-        cachedAtMillis: now,
-      },
-    ],
+    offlinePosts: [],
     watchHistoryByUid: {},
     favoritesByUid: {},
-    stories: [
-      {
-        id: 'story_seed_amani',
-        authorId: demoCreatorA.userId,
-        authorName: demoCreatorA.displayName,
-        authorHandle: demoCreatorA.handle,
-        authorAvatar: demoCreatorA.avatarUrl,
-        text: 'Rehearsals for Afro-Fusion Battle Finals start in 10 mins! Drop in LIVE',
-        createdAt: now - 1_800_000,
-        expiresAt: now + 86_400_000 - 1_800_000,
-      },
-      {
-        id: 'story_seed_kofi',
-        authorId: demoCreatorB.userId,
-        authorName: demoCreatorB.displayName,
-        authorHandle: demoCreatorB.handle,
-        authorAvatar: demoCreatorB.avatarUrl,
-        text: 'New synth pack + midnight beat session tonight!',
-        createdAt: now - 3_600_000,
-        expiresAt: now + 86_400_000 - 3_600_000,
-      },
-    ],
+    stories: [],
   };
 }
 
 export function loadStore(): TalentStoreData {
+  // Until provider-backed Supabase persistence is enabled, never hydrate old
+  // browser-local demo or unverified account data into the production UI.
+  // Keep only non-sensitive presentation preferences.
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialSeed();
     const parsed = JSON.parse(raw) as Partial<TalentStoreData>;
-    const seed = createInitialSeed();
-    const now = Date.now();
-    // Enforce session expiry on startup — never keep expired sessions active
-    const validSession =
-      parsed.session &&
-      (!parsed.session.expiresAt || parsed.session.expiresAt > now)
-        ? parsed.session
-        : null;
+    const clean = createInitialSeed();
+    const language = parsed.language;
+    const darkTheme = parsed.darkTheme;
     return {
-      ...seed,
-      ...parsed,
-      session: validSession,
-      likedPostIds: parsed.likedPostIds ?? {},
-      notInterestedPostIds: parsed.notInterestedPostIds ?? {},
-      likedCommentIds: parsed.likedCommentIds ?? {},
-      pinnedCommentByPost: parsed.pinnedCommentByPost ?? {},
-      drafts: parsed.drafts ?? {},
-      followedUids: parsed.followedUids ?? {},
-      auditLogs: parsed.auditLogs ?? seed.auditLogs,
-      deletionRequests: parsed.deletionRequests ?? [],
-      processedIdempotencyKeys: parsed.processedIdempotencyKeys ?? [],
-      processedPaymentReferences: parsed.processedPaymentReferences ?? [],
-      watchHistoryByUid: parsed.watchHistoryByUid ?? {},
-      favoritesByUid: parsed.favoritesByUid ?? {},
-      stories: Array.isArray(parsed.stories) ? parsed.stories : seed.stories,
+      ...clean,
+      language: typeof language === 'string' ? language as TalentStoreData['language'] : clean.language,
+      darkTheme: typeof darkTheme === 'boolean' ? darkTheme : clean.darkTheme,
     };
   } catch {
     return createInitialSeed();
@@ -657,13 +269,13 @@ export function bootstrapSession(
           visibility: 'public' as const,
           role: initialRole,
           suspended: false,
-          isAdultVerified: true,
-          followersCount: 2,
+          isAdultVerified: false,
+          followersCount: 0,
           followingCount: 0,
           totalLikes: 0,
           totalViews: 0,
           verified: isAdmin,
-          monetized: true,
+          monetized: false,
           createdAt: now,
           updatedAt: now,
         },
@@ -683,9 +295,9 @@ export function bootstrapSession(
           birthYear: 1999,
           twoFactorEnabled: false,
           twoFactorPinHash: null,
-          walletBalanceUsd: 248.5,
-          adCreditUsd: 50.0,
-          totalEarningsUsd: 248.5,
+          walletBalanceUsd: 0,
+          adCreditUsd: 0,
+          totalEarningsUsd: 0,
           cardLast4: null,
           cardBrand: null,
           payoutMethod: null,
@@ -699,138 +311,6 @@ export function bootstrapSession(
           updatedAt: now,
         },
       };
-
-  let notifications = state.notifications;
-  if (!hasPrivate) {
-    const seedNotifs: AppNotification[] = [
-      {
-        id: makeId('ntf'),
-        recipientId: session.uid,
-        senderId: 'creator_talent_unbound',
-        senderName: 'Talent Unbound Team',
-        type: 'SYSTEM',
-        title: 'Welcome to Talent Unbound!',
-        body: 'Discover talent, publish short-form videos, go LIVE, and connect worldwide.',
-        targetId: null,
-        read: false,
-        createdAt: now - 120_000,
-      },
-      {
-        id: makeId('ntf'),
-        recipientId: session.uid,
-        senderId: 'creator_amani',
-        senderName: 'Amani Creator',
-        type: 'FOLLOW',
-        title: 'New Follower',
-        body: 'Amani Creator started following you 💜',
-        targetId: null,
-        read: false,
-        createdAt: now - 720_000,
-      },
-      {
-        id: makeId('ntf'),
-        recipientId: session.uid,
-        senderId: 'creator_kofi',
-        senderName: 'Kofi Synth',
-        type: 'LIKE',
-        title: 'New Like',
-        body: 'Kofi Synth loved your latest performance!',
-        targetId: 'showcase_hero_01',
-        read: false,
-        createdAt: now - 1_500_000,
-      },
-    ];
-    notifications = {
-      ...notifications,
-      [session.uid]: seedNotifs,
-    };
-  }
-
-  let conversations = state.conversations;
-  let chatMessages = state.chatMessages;
-  const userHasConvs = conversations.some((c) => c.memberUids.includes(session.uid));
-  if (!userHasConvs) {
-    const seedConvs: Array<{
-      otherId: string;
-      otherName: string;
-      preview: string;
-      agoMs: number;
-      unread: number;
-    }> = [
-      {
-        otherId: 'creator_talent_unbound',
-        otherName: 'Talent Unbound Team',
-        preview: 'Welcome to Talent Unbound!',
-        agoMs: 120_000,
-        unread: 1,
-      },
-      {
-        otherId: 'creator_amani',
-        otherName: 'Amani Creator',
-        preview: 'Thanks for the support! 💜',
-        agoMs: 720_000,
-        unread: 1,
-      },
-      {
-        otherId: 'creator_global_fans',
-        otherName: 'Global Fans',
-        preview: 'Great video! Keep creating.',
-        agoMs: 1_500_000,
-        unread: 0,
-      },
-      {
-        otherId: 'creator_kofi',
-        otherName: 'Kofi Synth',
-        preview: 'Let us collab on a new Afrobeats track!',
-        agoMs: 3_600_000,
-        unread: 1,
-      },
-      {
-        otherId: 'creator_peace',
-        otherName: 'Peace Youth',
-        preview: 'Together for peace ✌️',
-        agoMs: 7_200_000,
-        unread: 0,
-      },
-    ];
-
-    const newConvs: Conversation[] = [];
-    const newMsgs: Record<string, ChatMessage[]> = { ...chatMessages };
-    for (const item of seedConvs) {
-      const sorted = [session.uid, item.otherId].sort();
-      const convId = `conv_${sorted[0].slice(0, 14)}_${sorted[1].slice(0, 14)}`;
-      newConvs.push({
-        id: convId,
-        memberUids: sorted,
-        participantAId: session.uid,
-        participantAName: session.displayName,
-        participantBId: item.otherId,
-        participantBName: item.otherName,
-        lastMessage: item.preview,
-        lastSenderId: item.otherId,
-        unreadCount: item.unread,
-        encrypted: true,
-        createdAt: now - item.agoMs - 60_000,
-        updatedAt: now - item.agoMs,
-      });
-      newMsgs[convId] = [
-        {
-          id: makeId('dm'),
-          conversationId: convId,
-          memberUids: sorted,
-          senderId: item.otherId,
-          senderName: item.otherName,
-          text: item.preview,
-          sharedPostId: null,
-          sharedPostTitle: null,
-          encrypted: true,
-          createdAt: now - item.agoMs,
-        },
-      ];
-    }
-    conversations = [...newConvs, ...conversations];
-    chatMessages = newMsgs;
-  }
 
   const onboardingDoneByUid = {
     ...state.onboardingDoneByUid,
