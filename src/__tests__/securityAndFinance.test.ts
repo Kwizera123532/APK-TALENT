@@ -217,13 +217,13 @@ describe('Access Control & RBAC', () => {
       cardBrand: 'Visa',
       allocateToAds: false,
     });
-    expect(dep.error).toContain('Suspended');
+    expect(dep.error).toContain('server-side ledger');
 
     const payout = requestPayoutData(state, 'user_bob', 10, 'Bank Transfer');
-    expect(payout.error).toContain('Suspended');
+    expect(payout.error).toContain('server-side ledger');
 
     const gift = sendVirtualGiftData(state, 'user_bob', state.liveStreams[0], GIFT_CATALOG[0]);
-    expect(gift.error).toContain('Suspended');
+    expect(gift.error).toContain('server-authoritative wallet');
 
     const suspendAttempt = adminToggleSuspendData(state, 'user_bob', 'user_alice');
     expect(suspendAttempt.ok).toBe(false);
@@ -250,7 +250,7 @@ describe('Access Control & RBAC', () => {
 });
 
 describe('Financial Integrity & 15% Platform Fee', () => {
-  it('calculates approved 15% platform fee accurately in integer cents', () => {
+  it('calculates the approved 15% platform fee accurately in integer cents', () => {
     const split100 = calculateFinancialSplit(100, PLATFORM_FEE_RATE);
     expect(split100.platformFeeUsd).toBe(15);
     expect(split100.netAmountUsd).toBe(85);
@@ -269,106 +269,43 @@ describe('Financial Integrity & 15% Platform Fee', () => {
     expect(isValidAmountUsd(25.5)).toBe(true);
   });
 
-  it('prevents gift price tampering and credits recipient 85% net', () => {
-    let state = makeTestStore();
-    // Create live stream hosted by admin
-    state = {
-      ...state,
-      liveStreams: [
-        {
-          id: 'live_test_host',
-          hostId: 'user_admin',
-          hostName: 'Platform Admin',
-          hostHandle: '@stage',
-          title: 'Audit Stream',
-          category: 'Music',
-          status: 'LIVE',
-          visibility: 'public',
-          localDrawableKey: null,
-          viewerCount: 10,
-          giftsTotalUsd: 0,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        ...state.liveStreams,
-      ],
-    };
-    const aliceStart = state.privateAccounts['user_alice'].walletBalanceUsd;
-    const hostStart = state.privateAccounts['user_admin'].totalEarningsUsd;
-
-    // Attempt price tampering: pass Diamond Trophy ($50) with fake priceUsd: 0.01
-    const tamperedGift = { ...GIFT_CATALOG.find((g) => g.id === 'trophy')!, priceUsd: 0.01 };
-    const res = sendVirtualGiftData(state, 'user_alice', state.liveStreams[0], tamperedGift, 'idem_gift_1');
-    expect(res.error).toBeUndefined();
-    expect(res.next.privateAccounts['user_alice'].walletBalanceUsd).toBe(aliceStart - 50);
-    expect(res.next.privateAccounts['user_admin'].totalEarningsUsd).toBe(hostStart + 42.5);
-
-    // Duplicate idempotency key must be rejected
-    const dup = sendVirtualGiftData(res.next, 'user_alice', state.liveStreams[0], tamperedGift, 'idem_gift_1');
-    expect(dup.error).toContain('Duplicate');
-    expect(dup.next.privateAccounts['user_alice'].walletBalanceUsd).toBe(aliceStart - 50);
-  });
-
-  it('prevents duplicate deposits, payment reference reuse, and double-spend withdrawals', () => {
-    let state = makeTestStore();
-    const dep1 = depositWithCardData(state, 'user_alice', {
-      amountUsd: 50,
-      cardLast4: '4242',
-      cardBrand: 'Visa',
-      allocateToAds: false,
-      idempotencyKey: 'dep_key_1',
-      paymentReference: 'pi_ref_abc',
+  it('fails closed for all client-side wallet, gift, payout, and admin balance mutations', () => {
+    const state = makeTestStore();
+    const snapshot = JSON.stringify({
+      privateAccounts: state.privateAccounts,
+      transactions: state.transactions,
+      notifications: state.notifications,
+      processedIdempotencyKeys: state.processedIdempotencyKeys,
+      processedPaymentReferences: state.processedPaymentReferences,
     });
-    expect(dep1.error).toBeUndefined();
-    state = dep1.next;
 
-    // Same idempotency key blocked
-    const depDupKey = depositWithCardData(state, 'user_alice', {
-      amountUsd: 50,
-      cardLast4: '4242',
-      cardBrand: 'Visa',
-      allocateToAds: false,
-      idempotencyKey: 'dep_key_1',
-      paymentReference: 'pi_ref_xyz',
+    const deposit = depositWithCardData(state, 'user_alice', {
+      amountUsd: 50, cardLast4: '4242', cardBrand: 'Visa', allocateToAds: false,
+      idempotencyKey: 'dep_1', paymentReference: 'payment_1',
     });
-    expect(depDupKey.error).toContain('Duplicate');
+    expect(deposit.error).toContain('server-side ledger');
 
-    // Same payment reference blocked
-    const depDupRef = depositWithCardData(state, 'user_alice', {
-      amountUsd: 50,
-      cardLast4: '4242',
-      cardBrand: 'Visa',
-      allocateToAds: false,
-      idempotencyKey: 'dep_key_2',
-      paymentReference: 'pi_ref_abc',
-    });
-    expect(depDupRef.error).toContain('already been credited');
+    const payout = requestPayoutData(state, 'user_alice', 10, 'Bank', 'payout_1');
+    expect(payout.error).toContain('server-side ledger');
 
-    // Concurrent withdrawal simulation against $248.50 earnings
-    const w1 = requestPayoutData(state, 'user_alice', 200, 'Bank', 'pay_1');
-    expect(w1.error).toBeUndefined();
-    expect(w1.feeUsd).toBe(30);
-    expect(w1.netUsd).toBe(170);
+    const gift = sendVirtualGiftData(state, 'user_alice', state.liveStreams[0], GIFT_CATALOG[0], 'gift_1');
+    expect(gift.error).toContain('server-authoritative wallet');
 
-    // Second withdrawal for $200 against remaining $48.50 must fail
-    const w2 = requestPayoutData(w1.next, 'user_alice', 200, 'Bank', 'pay_2');
-    expect(w2.error).toContain('Insufficient');
+    const adjustment = adminAdjustBalanceData(state, 'user_admin', 'user_alice', 10, 'test', 'adjust_1');
+    expect(adjustment.error).toContain('server-side ledger');
 
-    // Admin reversal restores exact earnings and marks payout REVERSED
-    const txId = w1.next.transactions['user_alice'][0].id;
-    const revDenied = reversePayoutData(w1.next, 'user_alice', 'user_alice', txId, 'self refund');
-    expect(revDenied.error).toBeDefined();
+    const reversal = reversePayoutData(state, 'user_admin', 'user_alice', 'tx_missing', 'test reversal');
+    expect(reversal.error).toContain('server-side ledger');
 
-    const revOk = reversePayoutData(w1.next, 'user_admin', 'user_alice', txId, 'bank bounce');
-    expect(revOk.error).toBeUndefined();
-    expect(revOk.next.privateAccounts['user_alice'].totalEarningsUsd).toBe(248.5);
-    expect(revOk.next.transactions['user_alice'].find((t) => t.id === txId)?.status).toBe('REVERSED');
-
-    // Admin balance adjustment requires Platform Admin role
-    expect(adminAdjustBalanceData(revOk.next, 'user_alice', 'user_alice', 999, 'cheat').error).toBeDefined();
-    const adj = adminAdjustBalanceData(revOk.next, 'user_admin', 'user_alice', 10, 'promo bonus', 'adj_1');
-    expect(adj.error).toBeUndefined();
-    expect(adminAdjustBalanceData(adj.next, 'user_admin', 'user_alice', 10, 'replay', 'adj_1').error).toContain('Duplicate');
+    for (const result of [deposit, payout, gift, adjustment, reversal]) {
+      expect(JSON.stringify({
+        privateAccounts: result.next.privateAccounts,
+        transactions: result.next.transactions,
+        notifications: result.next.notifications,
+        processedIdempotencyKeys: result.next.processedIdempotencyKeys,
+        processedPaymentReferences: result.next.processedPaymentReferences,
+      })).toBe(snapshot);
+    }
   });
 });
 
