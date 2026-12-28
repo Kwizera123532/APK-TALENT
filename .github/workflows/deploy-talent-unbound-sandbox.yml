@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          supabase secrets set --project-ref sppegdlvstfbhovhparh \
+          supabase secrets set --project-ref sppegdlvstfbhovhparh --yes \
             TU_PAYPAL_ENV=sandbox \
             TU_PAYPAL_CLIENT_ID="$PAYPAL_CLIENT_ID" \
             TU_PAYPAL_CLIENT_SECRET="$PAYPAL_CLIENT_SECRET" \
@@ -110,7 +110,7 @@ jobs:
         shell: bash
         env:
           TU_PAYPAL_WEBHOOK_ID: ${{ steps.webhook.outputs.webhook_id }}
-        run: supabase secrets set --project-ref sppegdlvstfbhovhparh TU_PAYPAL_WEBHOOK_ID="$TU_PAYPAL_WEBHOOK_ID"
+        run: supabase secrets set --project-ref sppegdlvstfbhovhparh --yes TU_PAYPAL_WEBHOOK_ID="$TU_PAYPAL_WEBHOOK_ID"
 
       - name: Deployment summary
         run: |
