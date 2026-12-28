@@ -25,6 +25,9 @@ Deno.serve(async (req: Request) => {
     }
 
     const roleState = await getUserRoleState(admin, user.userId);
+    const { data: staffAgent } = ROLE_RANK[roleState.role] >= ROLE_RANK.MODERATOR
+      ? await admin.from('tu_support_agents').select('id, display_name, user_id, is_active').eq('user_id', user.userId).eq('is_active', true).maybeSingle()
+      : { data: null };
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? '').toUpperCase();
 
@@ -76,7 +79,7 @@ Deno.serve(async (req: Request) => {
 
       if (!ticket) return jsonResponse(req, 404, { error: 'Ticket not found.' });
 
-      const isStaff = ROLE_RANK[roleState.role] >= ROLE_RANK.MODERATOR;
+      const isStaff = ROLE_RANK[roleState.role] >= ROLE_RANK.MODERATOR && Boolean(staffAgent?.user_id);
       if (ticket.user_id !== user.userId && !isStaff) {
         return jsonResponse(req, 403, { error: 'Forbidden' });
       }
@@ -88,7 +91,7 @@ Deno.serve(async (req: Request) => {
           sender_type: isStaff ? 'AGENT' : 'USER',
           sender_id: user.userId,
           sender_name: isStaff
-            ? (ALLOWED_AGENT_NAMES.has(String(body.agentName)) ? String(body.agentName) : ticket.assigned_agent_name || 'Support')
+            ? staffAgent!.display_name
             : String(body.senderName ?? user.email).slice(0, 80),
           body: text,
           delivery_status: 'DELIVERED',
@@ -101,8 +104,8 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === 'ASSIGN' || action === 'TRANSFER' || action === 'CLOSE') {
-      if (ROLE_RANK[roleState.role] < ROLE_RANK.MODERATOR) {
-        return jsonResponse(req, 403, { error: 'Staff privileges required.' });
+      if (ROLE_RANK[roleState.role] < ROLE_RANK.MODERATOR || !staffAgent?.user_id) {
+        return jsonResponse(req, 403, { error: 'An individually provisioned, active support-agent account is required.' });
       }
 
       const ticketId = String(body.ticketId ?? '');
@@ -138,9 +141,13 @@ Deno.serve(async (req: Request) => {
 
       const { data: agent } = await admin
         .from('tu_support_agents')
-        .select('id, display_name')
+        .select('id, display_name, user_id, is_active')
         .eq('display_name', agentName)
+        .eq('is_active', true)
         .maybeSingle();
+      if (!agent?.user_id) {
+        return jsonResponse(req, 409, { error: 'That support agent has not been securely linked to an active account yet.' });
+      }
 
       await admin
         .from('tu_human_support_tickets')
