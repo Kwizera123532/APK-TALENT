@@ -135,35 +135,20 @@ export function createInitialSeed(): TalentStoreData {
 }
 
 export function loadStore(): TalentStoreData {
+  // Until provider-backed Supabase persistence is enabled, never hydrate old
+  // browser-local demo or unverified account data into the production UI.
+  // Keep only non-sensitive presentation preferences.
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialSeed();
     const parsed = JSON.parse(raw) as Partial<TalentStoreData>;
-    const seed = createInitialSeed();
-    const now = Date.now();
-    // Enforce session expiry on startup — never keep expired sessions active
-    const validSession =
-      parsed.session &&
-      (!parsed.session.expiresAt || parsed.session.expiresAt > now)
-        ? parsed.session
-        : null;
+    const clean = createInitialSeed();
+    const language = parsed.language;
+    const darkTheme = parsed.darkTheme;
     return {
-      ...seed,
-      ...parsed,
-      session: validSession,
-      likedPostIds: parsed.likedPostIds ?? {},
-      notInterestedPostIds: parsed.notInterestedPostIds ?? {},
-      likedCommentIds: parsed.likedCommentIds ?? {},
-      pinnedCommentByPost: parsed.pinnedCommentByPost ?? {},
-      drafts: parsed.drafts ?? {},
-      followedUids: parsed.followedUids ?? {},
-      auditLogs: parsed.auditLogs ?? seed.auditLogs,
-      deletionRequests: parsed.deletionRequests ?? [],
-      processedIdempotencyKeys: parsed.processedIdempotencyKeys ?? [],
-      processedPaymentReferences: parsed.processedPaymentReferences ?? [],
-      watchHistoryByUid: parsed.watchHistoryByUid ?? {},
-      favoritesByUid: parsed.favoritesByUid ?? {},
-      stories: Array.isArray(parsed.stories) ? parsed.stories : seed.stories,
+      ...clean,
+      language: typeof language === 'string' ? language as TalentStoreData['language'] : clean.language,
+      darkTheme: typeof darkTheme === 'boolean' ? darkTheme : clean.darkTheme,
     };
   } catch {
     return createInitialSeed();
