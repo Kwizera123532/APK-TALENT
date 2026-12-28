@@ -17,14 +17,14 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 begin
   insert into public.tu_profiles (user_id, display_name)
   values (new.id, coalesce(new.raw_user_meta_data ->> 'display_name', ''))
   on conflict (user_id) do nothing;
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists tu_auth_user_profile_created on auth.users;
 create trigger tu_auth_user_profile_created
