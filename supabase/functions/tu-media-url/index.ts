@@ -1,0 +1,97 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
+
+const corsHeaders = (origin: string | null, allowedOrigin: string) => {
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+  };
+  if (origin && (origin === allowedOrigin || origin === 'http://localhost:5173')) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+};
+
+Deno.serve(async (request: Request) => {
+  const origin = request.headers.get('origin');
+  const allowedOrigin = Deno.env.get('APP_ALLOWED_ORIGIN') ?? '';
+  const headers = corsHeaders(origin, allowedOrigin);
+
+  if (request.method === 'OPTIONS') {
+    return new Response('ok', { headers });
+  }
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
+  }
+  if (origin && origin !== allowedOrigin && origin !== 'http://localhost:5173') {
+    return Response.json({ error: 'Origin not allowed' }, { status: 403, headers });
+  }
+
+  const authorization = request.headers.get('authorization');
+  const token = authorization?.replace(/^Bearer\s+/i, '').trim();
+  if (!token) {
+    return Response.json({ error: 'Authentication required' }, { status: 401, headers });
+  }
+
+  let body: { post_id?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: 'Invalid JSON body' }, { status: 400, headers });
+  }
+  const postId = typeof body.post_id === 'string' ? body.post_id.trim() : '';
+  if (!postId || postId.length > 64) {
+    return Response.json({ error: 'A valid post_id is required' }, { status: 400, headers });
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+    return Response.json({ error: 'Media service is not configured' }, { status: 503, headers });
+  }
+
+  const userClient = createClient(supabaseUrl, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data: userData, error: userError } = await userClient.auth.getUser(token);
+  if (userError || !userData.user) {
+    return Response.json({ error: 'Invalid or expired session' }, { status: 401, headers });
+  }
+
+  // Query through the caller's JWT so tu_posts RLS is the authority for
+  // public, follower-only, and owner-only visibility.
+  const { data: post, error: postError } = await userClient
+    .from('tu_posts')
+    .select('media_path, author_id')
+    .eq('id', postId)
+    .maybeSingle();
+
+  if (postError || !post) {
+    return Response.json({ error: 'Post not found or not accessible' }, { status: 404, headers });
+  }
+
+  const mediaPath = typeof post.media_path === 'string' ? post.media_path : '';
+  const authorId = typeof post.author_id === 'string' ? post.author_id : '';
+  if (!authorId || !mediaPath || !mediaPath.startsWith(`${authorId}/`) || mediaPath.includes('..')) {
+    return Response.json({ error: 'Post media path is invalid' }, { status: 400, headers });
+  }
+
+  // Service role is used only after the user-scoped RLS check above.
+  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: signed, error: signedError } = await adminClient.storage
+    .from('talent-unbound-media')
+    .createSignedUrl(mediaPath, 60);
+
+  if (signedError || !signed?.signedUrl) {
+    return Response.json({ error: 'Could not create media URL' }, { status: 502, headers });
+  }
+
+  return Response.json(
+    { signed_url: signed.signedUrl, expires_in: 60 },
+    { status: 200, headers: { ...headers, 'Cache-Control': 'no-store' } },
+  );
+});
