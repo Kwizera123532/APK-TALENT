@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { ChatMessage, Conversation, UserRole } from '../types/talent';
+import type { ChatMessage, Conversation, CreatorStory, PostComment, UserRole } from '../types/talent';
 import { validateUploadFile } from '../utils/securityPolicy';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
@@ -625,4 +625,88 @@ export async function submitTalentReport(
     reason: cleanReason,
   });
   if (error) throw new Error(`Could not submit report: ${error.message}`);
+}
+
+
+export async function fetchTalentSocialState(): Promise<{
+  likedPostIds: string[];
+  followedUids: string[];
+  savedPostIds: string[];
+  likedCommentIds: string[];
+  comments: Record<string, PostComment[]>;
+}> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to load social activity.');
+  const userId = userData.user.id;
+
+  const [likes, follows, saved, commentLikes, comments] = await Promise.all([
+    client.from('tu_likes').select('post_id').eq('user_id', userId),
+    client.from('tu_follows').select('followed_id').eq('follower_id', userId),
+    client.from('tu_saved_posts').select('post_id').eq('user_id', userId),
+    client.from('tu_comment_likes').select('comment_id').eq('user_id', userId),
+    client.from('tu_comments').select('id, post_id, author_id, body, created_at').order('created_at', { ascending: true }).limit(2000),
+  ]);
+  for (const result of [likes, follows, saved, commentLikes, comments]) {
+    if (result.error) throw new Error(`Could not load social activity: ${result.error.message}`);
+  }
+
+  const commentRows = comments.data ?? [];
+  const authorIds = [...new Set(commentRows.map((comment) => comment.author_id))];
+  let names = new Map<string, string>();
+  if (authorIds.length) {
+    const { data: profiles, error } = await client
+      .from('tu_profiles')
+      .select('user_id, display_name')
+      .in('user_id', authorIds);
+    if (error) throw new Error(`Could not load comment authors: ${error.message}`);
+    names = new Map((profiles ?? []).map((profile) => [profile.user_id, profile.display_name || 'Creator']));
+  }
+
+  const groupedComments: Record<string, PostComment[]> = {};
+  for (const comment of commentRows) {
+    const list = groupedComments[comment.post_id] ?? [];
+    list.push({
+      id: comment.id,
+      postId: comment.post_id,
+      postVisibility: 'public',
+      authorId: comment.author_id,
+      authorName: names.get(comment.author_id) ?? 'Creator',
+      text: comment.body,
+      createdAt: Date.parse(comment.created_at) || Date.now(),
+    });
+    groupedComments[comment.post_id] = list;
+  }
+
+  return {
+    likedPostIds: (likes.data ?? []).map((row) => row.post_id),
+    followedUids: (follows.data ?? []).map((row) => row.followed_id),
+    savedPostIds: (saved.data ?? []).map((row) => row.post_id),
+    likedCommentIds: (commentLikes.data ?? []).map((row) => row.comment_id),
+    comments: groupedComments,
+  };
+}
+
+export async function fetchTalentStories(): Promise<CreatorStory[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('tu_stories')
+    .select('id, author_id, body, created_at, expires_at, tu_profiles(handle, display_name, avatar_path)')
+    .gt('expires_at', new Date().toISOString())
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw new Error(`Could not load stories: ${error.message}`);
+  return (data ?? []).map((story) => {
+    const profile = Array.isArray(story.tu_profiles) ? story.tu_profiles[0] : story.tu_profiles;
+    return {
+      id: story.id,
+      authorId: story.author_id,
+      authorName: profile?.display_name ?? 'Creator',
+      authorHandle: profile?.handle ?? '@creator',
+      authorAvatar: null,
+      text: story.body,
+      createdAt: Date.parse(story.created_at) || Date.now(),
+      expiresAt: Date.parse(story.expires_at) || Date.now(),
+    };
+  });
 }
