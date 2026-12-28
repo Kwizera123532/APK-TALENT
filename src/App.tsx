@@ -593,20 +593,11 @@ export function App() {
     return false;
   };
 
-  const handlePublicDeleteAccount = (email: string): DeletionRequestRecord | null => {
-    const normalized = email.trim().toLowerCase();
-    const entry = Object.entries(store.privateAccounts).find(
-      ([, acct]) => (acct.email ?? '').toLowerCase() === normalized,
-    );
-    if (!entry) return null;
-    const [targetUid] = entry;
-    const { next, record } = deleteAccountData(
-      store,
-      targetUid,
-      'PUBLIC_WEB_PORTAL',
-    );
-    setStore(next);
-    return record;
+  const handlePublicDeleteAccount = (_email: string): DeletionRequestRecord | null => {
+    // Do not pretend to erase an authenticated account from local app state.
+    // A real deletion request must be handled by a server-side, re-authenticated workflow.
+    setToast('Secure account deletion is not available yet. No account data has been deleted.');
+    return null;
   };
 
   const handleAuth = (forceOnboarding: boolean) => {
