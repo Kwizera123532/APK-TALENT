@@ -748,6 +748,23 @@ export function App() {
         initialPhotoUrl={myProfile?.avatarUrl ?? session.photoUrl}
         onCheckHandle={(handle) => isHandleAvailable(store, uid, handle)}
         onComplete={async (data) => {
+          // Do not complete onboarding until the date of birth is saved to the private cloud table.
+          try {
+            await updateTalentCloudProfile({
+              displayName: data.displayName,
+              handle: data.handle,
+              bio: data.bio,
+              birthDate: data.birthDate,
+            });
+          } catch (error) {
+            setToast(
+              error instanceof Error
+                ? `Could not securely complete account setup: ${error.message}`
+                : 'Could not securely save your date of birth. Please try again.',
+            );
+            return;
+          }
+
           const actionToResume = pendingAction;
           setStore((prev) => {
             const { next, error } = updateProfileData(prev, uid, {
@@ -789,20 +806,7 @@ export function App() {
             }
             return completed;
           });
-          let cloudProfileSynced = true;
-          try {
-            await updateTalentCloudProfile({
-              displayName: data.displayName,
-              handle: data.handle,
-              bio: data.bio,
-              birthDate: data.birthDate,
-            });
-          } catch {
-            cloudProfileSynced = false;
-          }
-          setToast(cloudProfileSynced
-            ? 'Akaunti yako imekamilika! Karibu Talent Unbound.'
-            : 'Profile saved locally; cloud sync is waiting for the database deployment.');
+          setToast('Akaunti yako imekamilika! Karibu Talent Unbound.');
         }}
       />
     );
