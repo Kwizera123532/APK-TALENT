@@ -184,9 +184,17 @@ export function calculateFinancialSplit(
 }
 
 export function isEligibleAdult(birthYear?: number | null, isAdultVerified?: boolean): boolean {
-  if (isAdultVerified) return true;
-  if (!birthYear) return true; // Default creator demo accounts; enforce strictly once DOB verified
+  // Only a trusted server-side verification may override a missing or incomplete birth year.
+  if (isAdultVerified === true) return true;
+  if (
+    typeof birthYear !== 'number' ||
+    !Number.isInteger(birthYear) ||
+    birthYear < 1900
+  ) {
+    return false;
+  }
   const currentYear = new Date().getFullYear();
+  if (birthYear > currentYear) return false;
   return currentYear - birthYear >= 18;
 }
 
