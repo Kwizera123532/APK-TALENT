@@ -61,7 +61,6 @@ import {
 import {
   adminChangeRoleData,
   adminToggleSuspendData,
-  deleteAccountData,
   deleteCommentData,
   deletePostData,
   freeUpCacheData,
