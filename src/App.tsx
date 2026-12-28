@@ -125,13 +125,62 @@ export function App() {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
   const [authFlowOpen, setAuthFlowOpen] = useState(false);
-  const [authInitialMode, setAuthInitialMode] = useState<'signup' | 'login'>('login');
+  const [authInitialMode, setAuthInitialMode] = useState<'signup' | 'login' | 'new-password'>('login');
   const [showSplash, setShowSplash] = useState(true);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     saveStore(store);
   }, [store]);
+
+  useEffect(() => {
+    if (!supabaseConfigured || !supabase) return;
+    let active = true;
+
+    getCurrentSupabaseSession()
+      .then(async ({ data, error }) => {
+        if (!active || error || !data.session) return;
+        const user = data.session.user;
+        const displayName = String(user.user_metadata?.display_name ?? user.email?.split('@')[0] ?? 'Creator');
+        const { error: profileError } = await supabase.from('tu_profiles').upsert(
+          { user_id: user.id, display_name: displayName },
+          { onConflict: 'user_id' },
+        );
+        if (!active) return;
+        if (profileError) {
+          setToast('Signed-in account found, but Talent Unbound profile storage is not ready. Apply its dedicated database migration.');
+          return;
+        }
+        const now = Date.now();
+        setStore((prev) => bootstrapSession(prev, {
+          uid: user.id,
+          email: (user.email ?? '').toLowerCase(),
+          displayName,
+          photoUrl: null,
+          sessionToken: data.session.access_token,
+          issuedAt: now,
+          expiresAt: (data.session.expires_at ?? Math.floor(now / 1000) + 3600) * 1000,
+        }, false));
+      })
+      .catch(() => {
+        if (active) setToast('Could not restore your secure sign-in session.');
+      });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+      if (!active) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setAuthInitialMode('new-password');
+        setAuthFlowOpen(true);
+      } else if (event === 'SIGNED_OUT') {
+        setStore((prev) => ({ ...prev, session: null }));
+      }
+    });
+
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', store.darkTheme);
@@ -1380,11 +1429,11 @@ export function App() {
       {showSplash && <StartupSplash onFinish={() => setShowSplash(false)} />}
 
       <AuthFlowModal
+        key={`${authInitialMode}-${authFlowOpen}`}
         open={authFlowOpen}
         initialMode={authInitialMode}
         onClose={() => setAuthFlowOpen(false)}
         onAuthenticated={handleAuthenticated}
-        onNotice={setToast}
       />
       {/* Guest Action Auth Prompt Modal */}
       <AuthPromptModal
