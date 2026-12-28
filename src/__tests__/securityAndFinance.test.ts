@@ -42,44 +42,63 @@ import { hashPin, validateCardLuhn, verifyPin } from '../utils/securityUtils';
 
 function makeTestStore() {
   let state = createInitialSeed();
-  // Bootstrap a regular creator
-  state = bootstrapSession(
-    state,
-    {
-      uid: 'user_alice',
-      email: 'alice@example.com',
-      displayName: 'Alice',
-      photoUrl: OFFICIAL_APP_ICON,
-    },
-    false,
-  );
-  // Bootstrap a second creator (Bob)
-  state = bootstrapSession(
-    state,
-    {
-      uid: 'user_bob',
-      email: 'bob@example.com',
-      displayName: 'Bob',
-      photoUrl: OFFICIAL_APP_ICON,
-    },
-    false,
-  );
-  // Bootstrap a Super Admin
-  state = bootstrapSession(
-    state,
-    {
-      uid: 'user_admin',
-      email: 'sebastien@grseirefugeesports.org',
-      displayName: 'Platform Admin',
-      photoUrl: OFFICIAL_APP_ICON,
-    },
-    false,
-  );
-  // Add a suspended user
+  // Test-only identities and content. Production createInitialSeed remains empty.
+  for (const user of [
+    { uid: 'user_alice', email: 'alice@example.com', displayName: 'Alice', photoUrl: null },
+    { uid: 'user_bob', email: 'bob@example.com', displayName: 'Bob', photoUrl: null },
+    { uid: 'creator_amani', email: 'amani@example.com', displayName: 'Amani', photoUrl: null },
+    { uid: 'user_charlie', email: 'c@example.com', displayName: 'Charlie', photoUrl: null },
+    { uid: 'user_admin', email: 'sebastien@grseirefugeesports.org', displayName: 'Platform Admin', photoUrl: null },
+  ]) {
+    state = bootstrapSession(state, user, false);
+  }
+
   state = {
     ...state,
+    privateAccounts: {
+      ...state.privateAccounts,
+      user_alice: {
+        ...state.privateAccounts.user_alice,
+        walletBalanceUsd: 300,
+        adCreditUsd: 100,
+        totalEarningsUsd: 248.5,
+      },
+    },
+    notifications: { ...state.notifications, user_alice: [] },
+    conversations: [],
+    chatMessages: {},
     profiles: state.profiles.map((p) =>
       p.userId === 'user_bob' ? { ...p, role: 'USER', suspended: true } : p,
+    ),
+  };
+
+  state = createPostData(state, 'creator_amani', {
+    caption: 'Amani acoustic test fixture',
+    mediaType: 'VIDEO',
+    mediaUrl: null,
+    category: 'Music',
+    monetizedAd: false,
+    visibility: 'public',
+  });
+  state = {
+    ...state,
+    posts: state.posts.map((post, index) =>
+      index === 0 ? { ...post, id: 'showcase_hero_01' } : post,
+    ),
+  };
+
+  state = createPostData(state, 'user_charlie', {
+    caption: 'Charlie original music test fixture',
+    mediaType: 'VIDEO',
+    mediaUrl: null,
+    category: 'Music',
+    monetizedAd: false,
+    visibility: 'public',
+  });
+  state = {
+    ...state,
+    posts: state.posts.map((post, index) =>
+      index === 0 ? { ...post, id: 'charlie_music_01' } : post,
     ),
   };
   return state;
