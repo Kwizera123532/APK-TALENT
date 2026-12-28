@@ -886,6 +886,8 @@ export function sendVirtualGiftData(
   gift: VirtualGift,
   idempotencyKey?: string,
 ): { next: TalentStoreData; error?: string } {
+  return { next: state, error: 'Wallet gifts are temporarily unavailable until server-authoritative wallet transactions are enabled.' };
+
   const senderProfile = state.profiles.find((p) => p.userId === uid);
   if (senderProfile?.suspended) {
     return { next: state, error: 'Suspended accounts cannot send gifts' };
