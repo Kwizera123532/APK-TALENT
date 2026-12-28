@@ -290,7 +290,7 @@ export function bootstrapSession(
           totalLikes: 0,
           totalViews: 0,
           verified: isAdmin,
-          monetized: true,
+          monetized: false,
           createdAt: now,
           updatedAt: now,
         },
@@ -326,138 +326,6 @@ export function bootstrapSession(
           updatedAt: now,
         },
       };
-
-  let notifications = state.notifications;
-  if (!hasPrivate) {
-    const seedNotifs: AppNotification[] = [
-      {
-        id: makeId('ntf'),
-        recipientId: session.uid,
-        senderId: 'creator_talent_unbound',
-        senderName: 'Talent Unbound Team',
-        type: 'SYSTEM',
-        title: 'Welcome to Talent Unbound!',
-        body: 'Discover talent, publish short-form videos, go LIVE, and connect worldwide.',
-        targetId: null,
-        read: false,
-        createdAt: now - 120_000,
-      },
-      {
-        id: makeId('ntf'),
-        recipientId: session.uid,
-        senderId: 'creator_amani',
-        senderName: 'Amani Creator',
-        type: 'FOLLOW',
-        title: 'New Follower',
-        body: 'Amani Creator started following you 💜',
-        targetId: null,
-        read: false,
-        createdAt: now - 720_000,
-      },
-      {
-        id: makeId('ntf'),
-        recipientId: session.uid,
-        senderId: 'creator_kofi',
-        senderName: 'Kofi Synth',
-        type: 'LIKE',
-        title: 'New Like',
-        body: 'Kofi Synth loved your latest performance!',
-        targetId: 'showcase_hero_01',
-        read: false,
-        createdAt: now - 1_500_000,
-      },
-    ];
-    notifications = {
-      ...notifications,
-      [session.uid]: seedNotifs,
-    };
-  }
-
-  let conversations = state.conversations;
-  let chatMessages = state.chatMessages;
-  const userHasConvs = conversations.some((c) => c.memberUids.includes(session.uid));
-  if (!userHasConvs) {
-    const seedConvs: Array<{
-      otherId: string;
-      otherName: string;
-      preview: string;
-      agoMs: number;
-      unread: number;
-    }> = [
-      {
-        otherId: 'creator_talent_unbound',
-        otherName: 'Talent Unbound Team',
-        preview: 'Welcome to Talent Unbound!',
-        agoMs: 120_000,
-        unread: 1,
-      },
-      {
-        otherId: 'creator_amani',
-        otherName: 'Amani Creator',
-        preview: 'Thanks for the support! 💜',
-        agoMs: 720_000,
-        unread: 1,
-      },
-      {
-        otherId: 'creator_global_fans',
-        otherName: 'Global Fans',
-        preview: 'Great video! Keep creating.',
-        agoMs: 1_500_000,
-        unread: 0,
-      },
-      {
-        otherId: 'creator_kofi',
-        otherName: 'Kofi Synth',
-        preview: 'Let us collab on a new Afrobeats track!',
-        agoMs: 3_600_000,
-        unread: 1,
-      },
-      {
-        otherId: 'creator_peace',
-        otherName: 'Peace Youth',
-        preview: 'Together for peace ✌️',
-        agoMs: 7_200_000,
-        unread: 0,
-      },
-    ];
-
-    const newConvs: Conversation[] = [];
-    const newMsgs: Record<string, ChatMessage[]> = { ...chatMessages };
-    for (const item of seedConvs) {
-      const sorted = [session.uid, item.otherId].sort();
-      const convId = `conv_${sorted[0].slice(0, 14)}_${sorted[1].slice(0, 14)}`;
-      newConvs.push({
-        id: convId,
-        memberUids: sorted,
-        participantAId: session.uid,
-        participantAName: session.displayName,
-        participantBId: item.otherId,
-        participantBName: item.otherName,
-        lastMessage: item.preview,
-        lastSenderId: item.otherId,
-        unreadCount: item.unread,
-        encrypted: true,
-        createdAt: now - item.agoMs - 60_000,
-        updatedAt: now - item.agoMs,
-      });
-      newMsgs[convId] = [
-        {
-          id: makeId('dm'),
-          conversationId: convId,
-          memberUids: sorted,
-          senderId: item.otherId,
-          senderName: item.otherName,
-          text: item.preview,
-          sharedPostId: null,
-          sharedPostTitle: null,
-          encrypted: true,
-          createdAt: now - item.agoMs,
-        },
-      ];
-    }
-    conversations = [...newConvs, ...conversations];
-    chatMessages = newMsgs;
-  }
 
   const onboardingDoneByUid = {
     ...state.onboardingDoneByUid,
