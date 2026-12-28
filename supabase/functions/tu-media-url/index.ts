@@ -33,15 +33,18 @@ Deno.serve(async (request: Request) => {
     return Response.json({ error: 'Authentication required' }, { status: 401, headers });
   }
 
-  let body: { post_id?: unknown };
+  let body: { post_id?: unknown; profile_ids?: unknown };
   try {
     body = await request.json();
   } catch {
     return Response.json({ error: 'Invalid JSON body' }, { status: 400, headers });
   }
+  const profileIds = Array.isArray(body.profile_ids)
+    ? [...new Set(body.profile_ids.filter((id): id is string => typeof id === 'string' && id.length <= 64))].slice(0, 100)
+    : null;
   const postId = typeof body.post_id === 'string' ? body.post_id.trim() : '';
-  if (!postId || postId.length > 64) {
-    return Response.json({ error: 'A valid post_id is required' }, { status: 400, headers });
+  if ((!profileIds || profileIds.length === 0) && (!postId || postId.length > 64)) {
+    return Response.json({ error: 'A valid post_id or profile_ids list is required' }, { status: 400, headers });
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
@@ -60,38 +63,36 @@ Deno.serve(async (request: Request) => {
     return Response.json({ error: 'Invalid or expired session' }, { status: 401, headers });
   }
 
-  // Query through the caller's JWT so tu_posts RLS is the authority for
-  // public, follower-only, and owner-only visibility.
-  const { data: post, error: postError } = await userClient
-    .from('tu_posts')
-    .select('media_path, author_id')
-    .eq('id', postId)
-    .maybeSingle();
+  // Service role is used only after the caller-scoped RLS query succeeds.
+  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 
-  if (postError || !post) {
-    return Response.json({ error: 'Post not found or not accessible' }, { status: 404, headers });
+  if (profileIds) {
+    const { data: profiles, error: profilesError } = await userClient
+      .from('tu_profiles').select('user_id, avatar_path').in('user_id', profileIds);
+    if (profilesError) return Response.json({ error: 'Profile photos are not accessible' }, { status: 404, headers });
+    const avatarUrls: Record<string, string> = {};
+    for (const profile of profiles ?? []) {
+      const userId = typeof profile.user_id === 'string' ? profile.user_id : '';
+      const avatarPath = typeof profile.avatar_path === 'string' ? profile.avatar_path : '';
+      if (!userId || !avatarPath || !avatarPath.startsWith(`${userId}/avatars/`) || avatarPath.includes('..')) continue;
+      const { data: signed } = await adminClient.storage.from('talent-unbound-media').createSignedUrl(avatarPath, 3600);
+      if (signed?.signedUrl) avatarUrls[userId] = signed.signedUrl;
+    }
+    return Response.json({ avatar_urls: avatarUrls, expires_in: 3600 }, { status: 200, headers: { ...headers, 'Cache-Control': 'no-store' } });
   }
 
+  // Query through the caller's JWT so tu_posts RLS remains authoritative for visibility.
+  const { data: post, error: postError } = await userClient
+    .from('tu_posts').select('media_path, author_id').eq('id', postId).maybeSingle();
+  if (postError || !post) return Response.json({ error: 'Post not found or not accessible' }, { status: 404, headers });
   const mediaPath = typeof post.media_path === 'string' ? post.media_path : '';
   const authorId = typeof post.author_id === 'string' ? post.author_id : '';
   if (!authorId || !mediaPath || !mediaPath.startsWith(`${authorId}/`) || mediaPath.includes('..')) {
     return Response.json({ error: 'Post media path is invalid' }, { status: 400, headers });
   }
-
-  // Service role is used only after the user-scoped RLS check above.
-  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data: signed, error: signedError } = await adminClient.storage
-    .from('talent-unbound-media')
-    .createSignedUrl(mediaPath, 3600);
-
-  if (signedError || !signed?.signedUrl) {
-    return Response.json({ error: 'Could not create media URL' }, { status: 502, headers });
-  }
-
-  return Response.json(
-    { signed_url: signed.signedUrl, expires_in: 3600 },
-    { status: 200, headers: { ...headers, 'Cache-Control': 'no-store' } },
-  );
+  const { data: signed, error: signedError } = await adminClient.storage.from('talent-unbound-media').createSignedUrl(mediaPath, 3600);
+  if (signedError || !signed?.signedUrl) return Response.json({ error: 'Could not create media URL' }, { status: 502, headers });
+  return Response.json({ signed_url: signed.signedUrl, expires_in: 3600 }, { status: 200, headers: { ...headers, 'Cache-Control': 'no-store' } });
 });
