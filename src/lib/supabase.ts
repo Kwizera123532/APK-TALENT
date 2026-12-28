@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { UserRole } from '../types/talent';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -73,4 +74,28 @@ export async function getCurrentSupabaseSession() {
 
 export async function updatePassword(newPassword: string) {
   return requireSupabase().auth.updateUser({ password: newPassword });
+}
+
+/**
+ * Resolve authorization from the protected server-owned role registry.
+ * Fail closed: missing rows, query errors, and unknown values grant USER only.
+ */
+export async function getTrustedRoleForUser(userId: string): Promise<UserRole> {
+  const { data, error } = await requireSupabase()
+    .from('tu_user_roles')
+    .select('role')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error || !data) return 'USER';
+
+  const role = data.role;
+  const allowedRoles: UserRole[] = [
+    'USER',
+    'CREATOR',
+    'MODERATOR',
+    'GRSEI_ADMIN',
+    'SUPER_ADMIN',
+  ];
+  return allowedRoles.includes(role as UserRole) ? (role as UserRole) : 'USER';
 }
