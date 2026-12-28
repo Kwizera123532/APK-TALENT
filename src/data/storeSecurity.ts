@@ -302,6 +302,10 @@ export function deleteAccountData(
   }
 
   const nextCampaigns = state.adCampaigns.filter((c) => c.userId !== targetUid);
+  const nextArtistSounds = (state.artistSounds ?? []).filter((s) => s.artistId !== targetUid);
+  const nextSoundSubmissions = (state.soundSubmissions ?? []).filter(
+    (s) => s.creatorId !== targetUid && s.artistId !== targetUid,
+  );
 
   const record: DeletionRequestRecord = {
     referenceId: makeId('DEL').toUpperCase(),
@@ -353,6 +357,8 @@ export function deleteAccountData(
       interestsByUid: nextInterests,
       birthDateByUid: nextBirth,
       adCampaigns: nextCampaigns,
+      artistSounds: nextArtistSounds,
+      soundSubmissions: nextSoundSubmissions,
       auditLogs,
       deletionRequests: [record, ...state.deletionRequests].slice(0, 50),
     },

@@ -162,6 +162,54 @@ export function validateUploadFile(file: {
   return { ok: true };
 }
 
+export const MAX_AUDIO_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB
+const ALLOWED_AUDIO_TYPES = [
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/m4a',
+  'audio/aac',
+  'audio/ogg',
+  'audio/webm',
+];
+const ALLOWED_AUDIO_EXTS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.webm'];
+
+export function validateAudioFile(file: {
+  name?: string;
+  type: string;
+  size: number;
+}): { ok: boolean; error?: string } {
+  if (!file || !Number.isFinite(file.size) || file.size <= 0) {
+    return { ok: false, error: 'Empty or invalid audio file.' };
+  }
+  const lowerName = (file.name ?? '').trim().toLowerCase();
+  if (lowerName) {
+    const ext = lowerName.includes('.') ? lowerName.slice(lowerName.lastIndexOf('.')) : '';
+    if (BLOCKED_EXTENSIONS.includes(ext)) {
+      return { ok: false, error: 'This file extension is blocked for security.' };
+    }
+    if (ext && !ALLOWED_AUDIO_EXTS.includes(ext)) {
+      return {
+        ok: false,
+        error: 'Unsupported audio format. Use MP3, WAV, M4A, AAC, or OGG.',
+      };
+    }
+  }
+  if (file.type && !ALLOWED_AUDIO_TYPES.includes(file.type)) {
+    return {
+      ok: false,
+      error: 'Unsupported audio MIME type. Use MP3, WAV, M4A, AAC, or OGG.',
+    };
+  }
+  if (file.size > MAX_AUDIO_UPLOAD_BYTES) {
+    return { ok: false, error: 'Audio file exceeds the 20 MB limit.' };
+  }
+  return { ok: true };
+}
+
 export function isValidAmountUsd(amount: unknown, min = 0.01, max = 10000): amount is number {
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return false;
   if (amount < min || amount > max) return false;

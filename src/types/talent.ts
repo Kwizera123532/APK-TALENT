@@ -143,6 +143,7 @@ export type NotificationType =
   | 'GIFT'
   | 'AD'
   | 'PAYOUT'
+  | 'SOUND'
   | 'SYSTEM'
   | 'SECURITY';
 
@@ -164,6 +165,8 @@ export type TransactionType =
   | 'AD_SPEND'
   | 'GIFT_SENT'
   | 'GIFT_EARNED'
+  | 'SOUND_CAMPAIGN_FUND'
+  | 'SOUND_REWARD'
   | 'PLATFORM_FEE'
   | 'AD_REVENUE'
   | 'PAYOUT'
@@ -195,6 +198,7 @@ export interface SocialPost {
   authorAvatar: string | null;
   caption: string;
   hashtags?: string[];
+  soundId?: string | null;
   soundTitle?: string;
   mediaType: MediaType;
   mediaUrl: string | null;
@@ -423,3 +427,40 @@ export interface AuthCredentialRecord {
   passwordHash: string;
   createdAt: number;
 }
+
+export type SoundCampaignStatus = 'ACTIVE' | 'PAUSED' | 'COMPLETED';
+
+export interface ArtistSound {
+  id: string;
+  artistId: string;
+  artistName: string;
+  artistHandle: string;
+  artistAvatar: string | null;
+  title: string;
+  genre: string;
+  description: string;
+  audioUrl: string | null;
+  payoutPerUseUsd: number;
+  budgetUsd: number;
+  remainingBudgetUsd: number;
+  usesCount: number;
+  status: SoundCampaignStatus;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SoundSubmission {
+  id: string;
+  soundId: string;
+  soundTitle: string;
+  artistId: string;
+  creatorId: string;
+  creatorName: string;
+  postId: string;
+  grossRewardUsd: number;
+  platformFeeUsd: number;
+  netRewardUsd: number;
+  status: 'PAID';
+  createdAt: number;
+}
+

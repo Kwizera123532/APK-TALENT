@@ -7,6 +7,7 @@ import {
   type AdCampaign,
   type AppLanguage,
   type AppNotification,
+  type ArtistSound,
   type AudienceVisibility,
   type AuditLogEntry,
   type AuthCredentialRecord,
@@ -25,6 +26,7 @@ import {
   type PrivateAccount,
   type PublicProfile,
   type SocialPost,
+  type SoundSubmission,
   type TransactionType,
   type UserRole,
   type VirtualGift,
@@ -85,6 +87,8 @@ export interface TalentStoreData {
   watchHistoryByUid: Record<string, string[]>;
   favoritesByUid: Record<string, string[]>;
   stories: CreatorStory[];
+  artistSounds: ArtistSound[];
+  soundSubmissions: SoundSubmission[];
 }
 
 const STORAGE_KEY = 'talent_unbound_store_v3';
@@ -134,6 +138,8 @@ export function createInitialSeed(): TalentStoreData {
     watchHistoryByUid: {},
     favoritesByUid: {},
     stories: [],
+    artistSounds: [],
+    soundSubmissions: [],
   };
 }
 
@@ -174,6 +180,8 @@ export function loadStore(): TalentStoreData {
       watchHistoryByUid: parsed.watchHistoryByUid ?? {},
       favoritesByUid: parsed.favoritesByUid ?? {},
       stories: Array.isArray(parsed.stories) ? parsed.stories : [],
+      artistSounds: Array.isArray(parsed.artistSounds) ? parsed.artistSounds : [],
+      soundSubmissions: Array.isArray(parsed.soundSubmissions) ? parsed.soundSubmissions : [],
     };
   } catch {
     return createInitialSeed();
@@ -700,6 +708,8 @@ export function createPostData(
     allowComments?: boolean;
     allowDownloads?: boolean;
     hashtags?: string[];
+    soundId?: string | null;
+    soundTitle?: string | null;
   },
 ): TalentStoreData {
   const author = state.profiles.find((p) => p.userId === uid);
@@ -712,6 +722,12 @@ export function createPostData(
     .filter((t) => t.length > 0)
     .map((t) => (t.startsWith('#') ? t : `#${t}`))
     .slice(0, 10);
+  const linkedSound = params.soundId
+    ? state.artistSounds.find((s) => s.id === params.soundId)
+    : undefined;
+  const resolvedSoundTitle = linkedSound
+    ? `${linkedSound.title} - ${linkedSound.artistName}`
+    : params.soundTitle?.trim() || `Original Sound - ${author?.displayName || 'Talent Unbound'}`;
   const post: SocialPost = {
     id: makeId('post'),
     authorId: uid,
@@ -723,7 +739,8 @@ export function createPostData(
       customTags.length > 0
         ? customTags
         : ['#TalentUnbound', `#${(params.category || 'Talent').replace(/\s+/g, '')}`],
-    soundTitle: `Original Sound - ${author?.displayName || 'Talent Unbound'}`,
+    soundId: linkedSound?.id ?? null,
+    soundTitle: resolvedSoundTitle,
     mediaType: params.mediaType,
     mediaUrl: safeMediaUrl,
     localDrawableKey: safeMediaUrl ? null : 'img_hero_creator',
@@ -1424,5 +1441,285 @@ export function buildUserDataExport(
     transactions: state.transactions[uid] ?? [],
     notifications: state.notifications[uid] ?? [],
     adCampaigns: state.adCampaigns.filter((c) => c.userId === uid),
+    artistSounds: state.artistSounds.filter((s) => s.artistId === uid),
+    soundSubmissions: state.soundSubmissions.filter(
+      (s) => s.creatorId === uid || s.artistId === uid,
+    ),
   };
 }
+
+export function publishArtistSoundData(
+  state: TalentStoreData,
+  uid: string,
+  params: {
+    title: string;
+    genre: string;
+    description: string;
+    audioUrl: string | null;
+    payoutPerUseUsd: number;
+    budgetUsd: number;
+  },
+): { next: TalentStoreData; soundId?: string; error?: string } {
+  const artist = state.profiles.find((p) => p.userId === uid);
+  const acct = state.privateAccounts[uid];
+  if (!uid || !acct || !artist) {
+    return { next: state, error: 'Sign in required to publish a sound.' };
+  }
+  if (artist.suspended) {
+    return { next: state, error: 'Suspended accounts cannot publish sounds.' };
+  }
+  const cleanTitle = params.title.trim().slice(0, 80);
+  if (!cleanTitle || cleanTitle.length < 2) {
+    return { next: state, error: 'Enter a sound or track title.' };
+  }
+  const payoutCents = Math.round(params.payoutPerUseUsd * 100);
+  const budgetCents = Math.round(params.budgetUsd * 100);
+  if (!Number.isFinite(params.payoutPerUseUsd) || payoutCents < 10 || payoutCents > 100_000) {
+    return { next: state, error: 'Reward per video must be between $0.10 and $1,000.00.' };
+  }
+  if (!Number.isFinite(params.budgetUsd) || budgetCents < payoutCents || budgetCents > 1_000_000) {
+    return {
+      next: state,
+      error: 'Campaign budget must be at least equal to the reward for one video.',
+    };
+  }
+  const balanceCents = Math.round((acct.walletBalanceUsd ?? 0) * 100);
+  if (balanceCents < budgetCents) {
+    return {
+      next: state,
+      error: `Insufficient wallet balance ($${(balanceCents / 100).toFixed(2)}). Deposit $${(budgetCents / 100).toFixed(2)} in My Wallet first.`,
+    };
+  }
+
+  let safeAudioUrl: string | null = null;
+  if (params.audioUrl && params.audioUrl.trim()) {
+    const trimmed = params.audioUrl.trim();
+    if (!isSafeHttpUrl(trimmed)) {
+      return {
+        next: state,
+        error: 'Audio link must be a valid https:// URL or uploaded audio file.',
+      };
+    }
+    safeAudioUrl = trimmed;
+  }
+
+  const now = Date.now();
+  const soundId = makeId('snd');
+  const budgetUsd = budgetCents / 100;
+  const payoutPerUseUsd = payoutCents / 100;
+
+  const sound: ArtistSound = {
+    id: soundId,
+    artistId: uid,
+    artistName: artist.displayName,
+    artistHandle: artist.handle,
+    artistAvatar: artist.avatarUrl ?? OFFICIAL_APP_ICON,
+    title: cleanTitle,
+    genre: params.genre.trim().slice(0, 32) || 'Afrobeat',
+    description: params.description.trim().slice(0, 260),
+    audioUrl: safeAudioUrl,
+    payoutPerUseUsd,
+    budgetUsd,
+    remainingBudgetUsd: budgetUsd,
+    usesCount: 0,
+    status: 'ACTIVE',
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const nextPrivateAccounts: Record<string, PrivateAccount> = {
+    ...state.privateAccounts,
+    [uid]: {
+      ...acct,
+      walletBalanceUsd: (balanceCents - budgetCents) / 100,
+      updatedAt: now,
+    },
+  };
+
+  const transactions = appendTransaction(state, {
+    userId: uid,
+    type: 'SOUND_CAMPAIGN_FUND',
+    amountUsd: budgetUsd,
+    netAmountUsd: 0,
+    description: `Funded sound campaign: "${cleanTitle}" ($${payoutPerUseUsd.toFixed(2)}/video)`,
+  });
+
+  return {
+    soundId,
+    next: {
+      ...state,
+      privateAccounts: nextPrivateAccounts,
+      transactions,
+      artistSounds: [sound, ...state.artistSounds],
+    },
+  };
+}
+
+export function toggleArtistSoundStatusData(
+  state: TalentStoreData,
+  uid: string,
+  soundId: string,
+): TalentStoreData {
+  return {
+    ...state,
+    artistSounds: state.artistSounds.map((s) => {
+      if (s.id !== soundId || s.artistId !== uid || s.status === 'COMPLETED') {
+        return s;
+      }
+      return {
+        ...s,
+        status: s.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE',
+        updatedAt: Date.now(),
+      };
+    }),
+  };
+}
+
+export function claimSoundUseRewardData(
+  state: TalentStoreData,
+  uid: string,
+  soundId: string,
+  postId: string,
+): { next: TalentStoreData; rewarded: boolean; netUsd: number; error?: string } {
+  const creator = state.profiles.find((p) => p.userId === uid);
+  const creatorAcct = state.privateAccounts[uid];
+  if (!uid || !creatorAcct || !creator || creator.suspended) {
+    return { next: state, rewarded: false, netUsd: 0 };
+  }
+  const sound = state.artistSounds.find((s) => s.id === soundId);
+  if (!sound || sound.status !== 'ACTIVE') {
+    return { next: state, rewarded: false, netUsd: 0 };
+  }
+  // Prevent self-reward farming
+  if (sound.artistId === uid) {
+    return { next: state, rewarded: false, netUsd: 0 };
+  }
+  // Prevent duplicate payout for the same post & sound
+  const alreadyPaid = state.soundSubmissions.some(
+    (sub) => sub.soundId === soundId && sub.postId === postId,
+  );
+  if (alreadyPaid) {
+    return { next: state, rewarded: false, netUsd: 0, error: 'Reward already claimed for this post.' };
+  }
+  const remCents = Math.round(sound.remainingBudgetUsd * 100);
+  const payoutCents = Math.round(sound.payoutPerUseUsd * 100);
+  if (remCents < payoutCents) {
+    return {
+      next: {
+        ...state,
+        artistSounds: state.artistSounds.map((s) =>
+          s.id === soundId ? { ...s, status: 'COMPLETED', updatedAt: Date.now() } : s,
+        ),
+      },
+      rewarded: false,
+      netUsd: 0,
+      error: 'Sound campaign budget is fully used.',
+    };
+  }
+
+  const split = calculateFinancialSplit(sound.payoutPerUseUsd, PLATFORM_FEE_RATE);
+  const now = Date.now();
+  const nextRemCents = remCents - payoutCents;
+  const nextStatus = nextRemCents < payoutCents ? 'COMPLETED' : 'ACTIVE';
+
+  const artistSounds = state.artistSounds.map((s) =>
+    s.id === soundId
+      ? {
+          ...s,
+          remainingBudgetUsd: nextRemCents / 100,
+          usesCount: s.usesCount + 1,
+          status: nextStatus as ArtistSound['status'],
+          updatedAt: now,
+        }
+      : s,
+  );
+
+  const creatorBalCents = Math.round((creatorAcct.walletBalanceUsd ?? 0) * 100);
+  const creatorEarnCents = Math.round((creatorAcct.totalEarningsUsd ?? 0) * 100);
+  const netCents = Math.round(split.netAmountUsd * 100);
+
+  const nextPrivateAccounts: Record<string, PrivateAccount> = {
+    ...state.privateAccounts,
+    [uid]: {
+      ...creatorAcct,
+      walletBalanceUsd: (creatorBalCents + netCents) / 100,
+      totalEarningsUsd: (creatorEarnCents + netCents) / 100,
+      updatedAt: now,
+    },
+  };
+
+  let transactions = appendTransaction(state, {
+    userId: uid,
+    type: 'SOUND_REWARD',
+    amountUsd: split.netAmountUsd,
+    platformFeeUsd: split.platformFeeUsd,
+    netAmountUsd: split.netAmountUsd,
+    idempotencyKey: `snd_rw_${soundId}_${postId}`,
+    description: `Used sound "${sound.title}" (85% net after 15% fee: $${split.platformFeeUsd.toFixed(2)})`,
+  });
+
+  transactions = appendTransaction(
+    { ...state, transactions },
+    {
+      userId: uid,
+      type: 'PLATFORM_FEE',
+      amountUsd: split.platformFeeUsd,
+      platformFeeUsd: split.platformFeeUsd,
+      netAmountUsd: 0,
+      idempotencyKey: `snd_fee_${soundId}_${postId}`,
+      description: `Talent Unbound 15% platform fee (Sound: ${sound.title})`,
+    },
+  );
+
+  const submission: SoundSubmission = {
+    id: makeId('ssub'),
+    soundId: sound.id,
+    soundTitle: sound.title,
+    artistId: sound.artistId,
+    creatorId: uid,
+    creatorName: creator.displayName,
+    postId,
+    grossRewardUsd: split.grossUsd,
+    platformFeeUsd: split.platformFeeUsd,
+    netRewardUsd: split.netAmountUsd,
+    status: 'PAID',
+    createdAt: now,
+  };
+
+  let notifications = appendNotification(state, {
+    recipientId: uid,
+    senderId: sound.artistId,
+    senderName: sound.artistName,
+    type: 'SOUND',
+    title: 'Sound Reward Earned!',
+    body: `You earned $${split.netAmountUsd.toFixed(2)} net for using "${sound.title}" (after 15% fee).`,
+    targetId: postId,
+  });
+
+  notifications = appendNotification(
+    { ...state, notifications },
+    {
+      recipientId: sound.artistId,
+      senderId: uid,
+      senderName: creator.displayName,
+      type: 'SOUND',
+      title: 'Creator Used Your Sound!',
+      body: `${creator.displayName} posted a video using "${sound.title}".`,
+      targetId: postId,
+    },
+  );
+
+  return {
+    rewarded: true,
+    netUsd: split.netAmountUsd,
+    next: {
+      ...state,
+      artistSounds,
+      soundSubmissions: [submission, ...state.soundSubmissions],
+      privateAccounts: nextPrivateAccounts,
+      transactions,
+      notifications,
+    },
+  };
+}
+

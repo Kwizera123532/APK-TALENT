@@ -12,6 +12,7 @@ import {
   GraduationCap,
   Megaphone,
   MessageSquare,
+  Music2,
   Pause,
   Play,
   Plus,
@@ -33,16 +34,19 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { CreatorAvatar } from '../components/MediaHelpers';
+import { WorkWithArtistsView } from '../components/WorkWithArtistsView';
 import type { PostDraft } from '../data/store';
 import type { AppStrings } from '../i18n/appStrings';
 import {
   OFFICIAL_APP_ICON,
   type AdCampaign,
+  type ArtistSound,
   type AuditLogEntry,
   type ModerationReport,
   type PrivateAccount,
   type PublicProfile,
   type SocialPost,
+  type SoundSubmission,
   type UserRole,
   type WalletTransaction,
 } from '../types/talent';
@@ -58,7 +62,14 @@ import {
   type AnalyticsWindow,
 } from '../utils/studioMetrics';
 
-export type StudioTab = 'dashboard' | 'wallet' | 'tools' | 'account_check' | 'academy' | 'advertise';
+export type StudioTab =
+  | 'dashboard'
+  | 'artists'
+  | 'wallet'
+  | 'tools'
+  | 'account_check'
+  | 'academy'
+  | 'advertise';
 
 interface StudioScreenProps {
   strings: AppStrings;
@@ -72,6 +83,8 @@ interface StudioScreenProps {
   transactions: WalletTransaction[];
   reports: ModerationReport[];
   auditLogs?: AuditLogEntry[];
+  artistSounds?: ArtistSound[];
+  soundSubmissions?: SoundSubmission[];
   initialTab?: StudioTab;
   onDepositCard: (
     cardNumber: string,
@@ -93,6 +106,16 @@ interface StudioScreenProps {
   onDeletePost?: (postId: string) => void;
   onDeleteDraft?: (draftId: string) => void;
   onOpenCreate?: () => void;
+  onPublishArtistSound?: (params: {
+    title: string;
+    genre: string;
+    description: string;
+    audioUrl: string | null;
+    payoutPerUseUsd: number;
+    budgetUsd: number;
+  }) => { error?: string };
+  onToggleArtistSound?: (soundId: string) => void;
+  onUseSoundForVideo?: (soundId: string) => void;
   onAdminVerifyCreator: (targetUid: string, verified: boolean) => void;
   onAdminResolveReport: (reportId: string) => void;
   onAdminChangeRole?: (targetUid: string, role: UserRole) => void;
@@ -168,6 +191,8 @@ export function StudioScreen({
   transactions,
   reports,
   auditLogs = [],
+  artistSounds = [],
+  soundSubmissions = [],
   initialTab = 'dashboard',
   onDepositCard,
   onCreateAdCampaign,
@@ -177,6 +202,9 @@ export function StudioScreen({
   onDeletePost,
   onDeleteDraft,
   onOpenCreate,
+  onPublishArtistSound,
+  onToggleArtistSound,
+  onUseSoundForVideo,
   onAdminVerifyCreator,
   onAdminResolveReport,
   onAdminChangeRole,
@@ -243,6 +271,7 @@ export function StudioScreen({
   function renderTopTabs() {
     const tabs: { id: StudioTab; label: string }[] = [
       { id: 'dashboard', label: 'Dashboard' },
+      { id: 'artists', label: 'Artists' },
       { id: 'wallet', label: 'Wallet' },
       { id: 'tools', label: 'Tools' },
       { id: 'account_check', label: 'Check' },
@@ -657,7 +686,11 @@ export function StudioScreen({
           <div className="w-9" />
         )}
         <h1 className="font-display text-lg font-bold">
-          {view === 'wallet' ? 'My Wallet' : 'Creator Studio'}
+          {view === 'wallet'
+            ? 'My Wallet'
+            : view === 'artists'
+              ? 'Work With Artists'
+              : 'Creator Studio'}
         </h1>
         <button
           type="button"
@@ -671,7 +704,22 @@ export function StudioScreen({
 
       {renderTopTabs()}
 
-      {view === 'wallet' ? (
+      {view === 'artists' ? (
+        <WorkWithArtistsView
+          myUserId={myProfile?.userId ?? ''}
+          walletBalanceUsd={metrics.walletBalanceUsd}
+          artistSounds={artistSounds}
+          soundSubmissions={soundSubmissions}
+          onPublishArtistSound={(params) =>
+            onPublishArtistSound
+              ? onPublishArtistSound(params)
+              : { error: 'Sound publishing is unavailable right now.' }
+          }
+          onToggleArtistSound={(soundId) => onToggleArtistSound?.(soundId)}
+          onUseSoundForVideo={(soundId) => onUseSoundForVideo?.(soundId)}
+          onOpenWallet={() => setView('wallet')}
+        />
+      ) : view === 'wallet' ? (
         <div className="space-y-4 px-4">
           {/* Glowing Wallet Hero Card (Showcase Panel 7) */}
           <div className="tu-wallet-hero rounded-[24px] p-5">
@@ -799,19 +847,28 @@ export function StudioScreen({
             return (
               <div className="space-y-2">
                 {visibleTx.map((tx) => {
-                  const isNegative = tx.type === 'PAYOUT' || tx.type === 'PLATFORM_FEE';
+                  const isNegative =
+                    tx.type === 'PAYOUT' ||
+                    tx.type === 'PLATFORM_FEE' ||
+                    tx.type === 'SOUND_CAMPAIGN_FUND';
                   const tileStyle =
                     tx.type === 'GIFT_EARNED'
                       ? 'bg-[#7c3aed]/25 text-[#e9d5ff]'
-                      : tx.type === 'PAYOUT'
-                        ? 'bg-[#f97316]/25 text-[#fdba74]'
-                        : 'bg-[#eab308]/25 text-[#fde047]';
+                      : tx.type === 'SOUND_REWARD'
+                        ? 'bg-[#10d981]/20 text-[#6ee7b7]'
+                        : tx.type === 'SOUND_CAMPAIGN_FUND'
+                          ? 'bg-[#ec008c]/20 text-[#ff79c6]'
+                          : tx.type === 'PAYOUT'
+                            ? 'bg-[#f97316]/25 text-[#fdba74]'
+                            : 'bg-[#eab308]/25 text-[#fde047]';
                   const IconComp =
                     tx.type === 'GIFT_EARNED'
                       ? Gift
-                      : tx.type === 'PAYOUT'
-                        ? ArrowUpRight
-                        : Star;
+                      : tx.type === 'SOUND_REWARD' || tx.type === 'SOUND_CAMPAIGN_FUND'
+                        ? Music2
+                        : tx.type === 'PAYOUT'
+                          ? ArrowUpRight
+                          : Star;
                   return (
                     <button
                       key={tx.id}
@@ -1200,6 +1257,33 @@ export function StudioScreen({
               </div>
             </div>
             <ChevronRight className="h-5 w-5 shrink-0 text-white" />
+          </button>
+
+          {/* Work With Artists Shortcut Card */}
+          <button
+            type="button"
+            onClick={() => setView('artists')}
+            className="flex w-full items-center justify-between gap-3 rounded-2xl tu-card-purple p-4 text-left transition hover:border-[#ec008c]/65 cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-[#9333ea] to-[#ec008c] text-white">
+                <Music2 className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-display text-sm font-extrabold text-white">
+                  Work With Artists
+                </p>
+                <p className="truncate text-[11px] text-[#c4b5d8]">
+                  {(() => {
+                    const activeCount = artistSounds.filter((s) => s.status === 'ACTIVE').length;
+                    return activeCount > 0
+                      ? `${activeCount} paid ${activeCount === 1 ? 'sound' : 'sounds'} • Post a sound or earn 85% net`
+                      : 'Post your sound & fund rewards, or use sounds to earn';
+                  })()}
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-5 w-5 shrink-0 text-[#c4b5d8]" />
           </button>
 
           {/* 2 Real KPI Cards */}

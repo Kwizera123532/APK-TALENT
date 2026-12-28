@@ -71,6 +71,8 @@ function buildFixtureStore(): TalentStoreData {
     watchHistoryByUid: {},
     favoritesByUid: {},
     stories: [],
+    artistSounds: [],
+    soundSubmissions: [],
   };
 
   let state = bootstrapSession(

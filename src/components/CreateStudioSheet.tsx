@@ -8,6 +8,8 @@ import {
   Globe,
   Hash,
   MessageCircle,
+  Music2,
+  Pause,
   Play,
   Radio,
   RotateCcw,
@@ -18,12 +20,23 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import type { PostDraft } from '../data/store';
 import type { AppStrings } from '../i18n/appStrings';
-import type { AudienceVisibility, MediaType } from '../types/talent';
-import { validateUploadFile } from '../utils/securityPolicy';
+import {
+  PLATFORM_FEE_RATE,
+  type ArtistSound,
+  type AudienceVisibility,
+  type MediaType,
+} from '../types/talent';
+import {
+  calculateFinancialSplit,
+  validateUploadFile,
+} from '../utils/securityPolicy';
 
 interface CreateStudioSheetProps {
   strings: AppStrings;
   drafts: PostDraft[];
+  availableSounds?: ArtistSound[];
+  preselectedSoundId?: string | null;
+  currentUserId?: string;
   onClose: () => void;
   onOpenLiveStudio: () => void;
   onSaveDraft: (draft: {
@@ -45,6 +58,8 @@ interface CreateStudioSheetProps {
     allowComments: boolean;
     allowDownloads: boolean;
     hashtags: string[];
+    soundId?: string | null;
+    soundTitle?: string | null;
   }) => void;
   onToast: (msg: string) => void;
 }
@@ -59,6 +74,9 @@ const AUDIENCE_LABEL: Record<AudienceVisibility, string> = {
 export function CreateStudioSheet({
   strings,
   drafts,
+  availableSounds = [],
+  preselectedSoundId = null,
+  currentUserId = '',
   onClose,
   onOpenLiveStudio,
   onSaveDraft,
@@ -74,6 +92,11 @@ export function CreateStudioSheet({
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [visibility, setVisibility] = useState<AudienceVisibility>('public');
+  const [selectedSoundId, setSelectedSoundId] = useState<string | null>(
+    preselectedSoundId ?? null,
+  );
+  const [showSoundPicker, setShowSoundPicker] = useState(false);
+  const [playingSoundId, setPlayingSoundId] = useState<string | null>(null);
   const [monetized, setMonetized] = useState(true);
   const [allowComments, setAllowComments] = useState(true);
   const [allowDownloads, setAllowDownloads] = useState(true);
@@ -87,6 +110,34 @@ export function CreateStudioSheet({
   const mediaFileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const stopPreviewAudio = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    setPlayingSoundId(null);
+  };
+
+  const togglePreviewSound = (sound: ArtistSound) => {
+    if (!sound.audioUrl) return;
+    if (playingSoundId === sound.id) {
+      stopPreviewAudio();
+      return;
+    }
+    if (!audioRef.current) {
+      audioRef.current = new Audio();
+      audioRef.current.onended = () => setPlayingSoundId(null);
+      audioRef.current.onerror = () => setPlayingSoundId(null);
+    }
+    audioRef.current.pause();
+    audioRef.current.src = sound.audioUrl;
+    audioRef.current
+      .play()
+      .then(() => setPlayingSoundId(sound.id))
+      .catch(() => setPlayingSoundId(null));
+  };
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -101,8 +152,19 @@ export function CreateStudioSheet({
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
       }
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.src = '';
+      }
     };
   }, []);
+
+  const activeSounds = availableSounds.filter((s) => s.status === 'ACTIVE');
+  const selectedSound = selectedSoundId
+    ? activeSounds.find((s) => s.id === selectedSoundId) ??
+      availableSounds.find((s) => s.id === selectedSoundId) ??
+      null
+    : null;
 
   const startCamera = async (mode: 'user' | 'environment') => {
     setCameraError(null);
@@ -176,8 +238,13 @@ export function CreateStudioSheet({
         allowComments,
         allowDownloads,
         hashtags: parsedTags.length > 0 ? parsedTags : ['#TalentUnbound'],
+        soundId: selectedSound?.id ?? null,
+        soundTitle: selectedSound
+          ? `${selectedSound.title} - ${selectedSound.artistName}`
+          : null,
       });
       stopCamera();
+      stopPreviewAudio();
       setPublishingPct(null);
       onClose();
     }, 360);
@@ -427,6 +494,148 @@ export function CreateStudioSheet({
               }`}
             />
           </button>
+        </div>
+
+        {/* Sound Picker Row (Work With Artists Paid Sounds) */}
+        <div className="overflow-hidden rounded-2xl border border-[#a855f7]/25 bg-[#12091e]">
+          <button
+            type="button"
+            onClick={() => {
+              if (showSoundPicker) stopPreviewAudio();
+              setShowSoundPicker((v) => !v);
+            }}
+            className="flex w-full items-center justify-between gap-2 px-4 py-3.5 text-left hover:bg-white/5 cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5 text-sm font-semibold text-white min-w-0">
+              <Music2 className="h-4.5 w-4.5 shrink-0 text-[#ff79c6]" />
+              <span className="shrink-0">Sound</span>
+            </span>
+            <span className="flex items-center gap-1.5 min-w-0">
+              {selectedSound ? (
+                <>
+                  <span className="max-w-[140px] truncate text-xs font-bold text-white">
+                    {selectedSound.title}
+                  </span>
+                  {selectedSound.artistId !== currentUserId &&
+                    selectedSound.status === 'ACTIVE' && (
+                      <span className="shrink-0 rounded-full bg-[#10d981]/20 px-2 py-0.5 text-[10px] font-extrabold text-[#6ee7b7] tabular-nums">
+                        +$
+                        {calculateFinancialSplit(
+                          selectedSound.payoutPerUseUsd,
+                          PLATFORM_FEE_RATE,
+                        ).netAmountUsd.toFixed(2)}
+                      </span>
+                    )}
+                </>
+              ) : (
+                <span className="text-xs font-semibold text-[#c4b5d8]">
+                  Original Sound
+                </span>
+              )}
+              {showSoundPicker ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-[#a89bb8]" />
+              ) : (
+                <ChevronRight className="h-4 w-4 shrink-0 text-[#a89bb8]" />
+              )}
+            </span>
+          </button>
+
+          {showSoundPicker && (
+            <div className="space-y-2 border-t border-white/8 bg-[#0e0717] p-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSoundId(null);
+                  stopPreviewAudio();
+                  setShowSoundPicker(false);
+                }}
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold cursor-pointer ${
+                  !selectedSoundId
+                    ? 'bg-[#ec008c]/20 text-white border border-[#ec008c]/50'
+                    : 'bg-[#1a1029] text-[#c4b5d8]'
+                }`}
+              >
+                <span>Original Sound</span>
+                {!selectedSoundId && (
+                  <span className="text-[10px] font-bold text-[#ff79c6]">Selected</span>
+                )}
+              </button>
+
+              {activeSounds.length === 0 ? (
+                <p className="rounded-xl bg-[#1a1029] px-3 py-3 text-center text-[11px] text-[#a89bb8]">
+                  No active artist sounds yet. Artists can post paid sounds in Creator Studio → Artists.
+                </p>
+              ) : (
+                <div className="max-h-48 space-y-1.5 overflow-y-auto no-scrollbar">
+                  {activeSounds.map((sound) => {
+                    const split = calculateFinancialSplit(
+                      sound.payoutPerUseUsd,
+                      PLATFORM_FEE_RATE,
+                    );
+                    const isSelected = selectedSoundId === sound.id;
+                    const isPlaying = playingSoundId === sound.id;
+                    const isOwn = sound.artistId === currentUserId;
+                    return (
+                      <div
+                        key={sound.id}
+                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 ${
+                          isSelected
+                            ? 'border-[#ec008c]/60 bg-[#ec008c]/15'
+                            : 'border-white/8 bg-[#1a1029]'
+                        }`}
+                      >
+                        {sound.audioUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => togglePreviewSound(sound)}
+                            aria-label={isPlaying ? 'Pause sound' : 'Preview sound'}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#9333ea]/30 text-white cursor-pointer"
+                          >
+                            {isPlaying ? (
+                              <Pause className="h-3.5 w-3.5" />
+                            ) : (
+                              <Play className="h-3.5 w-3.5 ml-0.5" />
+                            )}
+                          </button>
+                        ) : (
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#9333ea]/20 text-[#d8b4fe]">
+                            <Music2 className="h-3.5 w-3.5" />
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSoundId(sound.id);
+                            stopPreviewAudio();
+                            setShowSoundPicker(false);
+                          }}
+                          className="flex flex-1 items-center justify-between gap-2 min-w-0 text-left cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-white">
+                              {sound.title}
+                            </p>
+                            <p className="truncate text-[10px] text-[#a89bb8]">
+                              {sound.artistHandle} • {sound.genre}
+                            </p>
+                          </div>
+                          {!isOwn ? (
+                            <span className="shrink-0 rounded-full bg-[#10d981]/20 px-2 py-0.5 text-[10px] font-extrabold text-[#6ee7b7] tabular-nums">
+                              +${split.netAmountUsd.toFixed(2)}
+                            </span>
+                          ) : (
+                            <span className="shrink-0 text-[10px] text-[#a89bb8]">
+                              Yours
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Expandable More Options (Category, Downloads, Monetized, Drafts) */}

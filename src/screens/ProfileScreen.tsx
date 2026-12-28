@@ -69,6 +69,7 @@ import { formatCompactCount, verifyPin } from '../utils/securityUtils';
 
 export type StudioLaunchTab =
   | 'dashboard'
+  | 'artists'
   | 'wallet'
   | 'tools'
   | 'account_check'

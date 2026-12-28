@@ -19,6 +19,7 @@ import {
   addStoryData,
   authenticateAccountData,
   buildUserDataExport,
+  claimSoundUseRewardData,
   createPostData,
   deleteDraftData,
   endLiveStreamData,
@@ -30,6 +31,7 @@ import {
   markAllNotificationsReadData,
   markConversationReadData,
   markNotInterestedData,
+  publishArtistSoundData,
   recordWatchHistoryData,
   registerAccountData,
   saveDraftData,
@@ -39,6 +41,7 @@ import {
   sendVirtualGiftData,
   sharePostData,
   startLiveStreamData,
+  toggleArtistSoundStatusData,
   toggleCommentLikeData,
   toggleDeactivateAccountData,
   toggleFavoritePostData,
@@ -120,6 +123,7 @@ export function App() {
   const [liveStudioTitle, setLiveStudioTitle] = useState<string | undefined>(undefined);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [showCreateSheet, setShowCreateSheet] = useState(false);
+  const [preselectedSoundId, setPreselectedSoundId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [twoFactorUnlocked, setTwoFactorUnlocked] = useState(true);
   const [pinInput, setPinInput] = useState('');
@@ -995,6 +999,8 @@ export function App() {
               transactions={transactions}
               reports={visibleReports}
               auditLogs={store.auditLogs}
+              artistSounds={store.artistSounds}
+              soundSubmissions={store.soundSubmissions}
               initialTab={studioInitialTab}
               onDeletePost={(postId) => {
                 setStore((prev) => {
@@ -1007,7 +1013,25 @@ export function App() {
                 setStore((prev) => deleteDraftData(prev, uid, draftId));
                 setToast('Draft deleted');
               }}
-              onOpenCreate={() => setShowCreateSheet(true)}
+              onOpenCreate={() => {
+                setPreselectedSoundId(null);
+                setShowCreateSheet(true);
+              }}
+              onPublishArtistSound={(params) => {
+                const res = publishArtistSoundData(store, uid, params);
+                if (res.error) return { error: res.error };
+                setStore(res.next);
+                setToast('Sound published & campaign funded!');
+                return {};
+              }}
+              onToggleArtistSound={(soundId) => {
+                setStore((prev) => toggleArtistSoundStatusData(prev, uid, soundId));
+                setToast('Sound campaign status updated');
+              }}
+              onUseSoundForVideo={(soundId) => {
+                setPreselectedSoundId(soundId);
+                setShowCreateSheet(true);
+              }}
               onDepositCard={(cardNumber, expiry, cvv, amount, toAds) => {
                 const digits = cardNumber.replace(/\D/g, '');
                 if (!validateCardLuhn(digits)) {
@@ -1408,9 +1432,16 @@ export function App() {
         {/* Upgraded Creation Studio Sheet */}
         {showCreateSheet && !isGuest && (
           <CreateStudioSheet
+            key={preselectedSoundId ?? 'default'}
             strings={strings}
             drafts={store.drafts[uid] ?? []}
-            onClose={() => setShowCreateSheet(false)}
+            availableSounds={store.artistSounds}
+            preselectedSoundId={preselectedSoundId}
+            currentUserId={uid}
+            onClose={() => {
+              setShowCreateSheet(false);
+              setPreselectedSoundId(null);
+            }}
             onOpenLiveStudio={() => setShowLiveStudio(true)}
             onSaveDraft={(dft) =>
               setStore((prev) => saveDraftData(prev, uid, dft))
@@ -1419,9 +1450,33 @@ export function App() {
               setStore((prev) => deleteDraftData(prev, uid, draftId))
             }
             onPublish={(post) => {
-              setStore((prev) => createPostData(prev, uid, post));
+              let earnedNet = 0;
+              setStore((prev) => {
+                const withPost = createPostData(prev, uid, post);
+                const newPostId = withPost.posts[0]?.id;
+                if (post.soundId && newPostId && withPost.posts.length > prev.posts.length) {
+                  const reward = claimSoundUseRewardData(
+                    withPost,
+                    uid,
+                    post.soundId,
+                    newPostId,
+                  );
+                  if (reward.rewarded) {
+                    earnedNet = reward.netUsd;
+                  }
+                  return reward.next;
+                }
+                return withPost;
+              });
+              setPreselectedSoundId(null);
               setActiveTab('home');
-              setToast('Published to Talent Unbound!');
+              setTimeout(() => {
+                setToast(
+                  earnedNet > 0
+                    ? `Published! You earned +$${earnedNet.toFixed(2)} net from sound!`
+                    : 'Published to Talent Unbound!',
+                );
+              }, 0);
             }}
             onToast={setToast}
           />
