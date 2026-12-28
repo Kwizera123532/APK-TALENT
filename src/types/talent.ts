@@ -137,6 +137,7 @@ export type NotificationType =
   | 'LIKE'
   | 'COMMENT'
   | 'FOLLOW'
+  | 'MESSAGE'
   | 'MENTION'
   | 'REPOST'
   | 'LIVE'
