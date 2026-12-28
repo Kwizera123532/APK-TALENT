@@ -278,11 +278,15 @@ export function App() {
               updatedAt: now,
             };
           });
+          const refreshedProfiles = nextState.profiles.map((profile) => ({
+            ...profile,
+            avatarUrl: signedAvatarUrls[profile.userId] ?? profile.avatarUrl,
+          }));
           const cloudIds = new Set(cloudProfiles.map((profile) => profile.userId));
           return {
             ...nextState,
             profiles: [
-              ...nextState.profiles.filter((profile) => !cloudIds.has(profile.userId)),
+              ...refreshedProfiles.filter((profile) => !cloudIds.has(profile.userId)),
               ...cloudProfiles,
             ],
             posts: hydratedPosts,
