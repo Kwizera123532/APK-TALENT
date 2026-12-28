@@ -395,6 +395,25 @@ export function subscribeToTalentMessages(
     .subscribe();
 }
 
+export function subscribeToTalentNotifications(
+  recipientId: string,
+  onInsert: () => void,
+) {
+  return requireSupabase()
+    .channel(`tu-notifications-${recipientId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'tu_notifications',
+        filter: `recipient_id=eq.${recipientId}`,
+      },
+      () => onInsert(),
+    )
+    .subscribe();
+}
+
 export async function createTalentStory(input: {
   body?: string;
   mediaPath?: string | null;
