@@ -11,6 +11,7 @@ interface AuthPromptModalProps {
   pendingAction: PendingAction | null;
   onCreateAccount: () => void;
   onLogIn: () => void;
+  onForgotPassword: () => void;
   onDismiss: () => void;
 }
 
@@ -19,6 +20,7 @@ export function AuthPromptModal({
   pendingAction,
   onCreateAccount,
   onLogIn,
+  onForgotPassword,
   onDismiss,
 }: AuthPromptModalProps) {
   const [view, setView] = useState<'prompt' | 'forgot'>('prompt');
@@ -173,7 +175,7 @@ export function AuthPromptModal({
 
               <button
                 type="button"
-                onClick={() => setView('forgot')}
+                onClick={() => { setView('prompt'); onForgotPassword(); }}
                 className="w-full py-1 text-xs font-medium text-[#d8b4fe] hover:text-white hover:underline cursor-pointer"
               >
                 Forgot password?
