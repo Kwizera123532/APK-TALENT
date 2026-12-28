@@ -49,7 +49,6 @@ import {
   type TalentStoreData,
 } from './data/store';
 import {
-  activateMonetizationData,
   adminResolveReportData,
   adminVerifyCreatorData,
   createAdCampaignData,
@@ -1177,8 +1176,7 @@ export function App() {
                 }
               }}
               onActivateMonetization={() => {
-                setStore((prev) => activateMonetizationData(prev, uid));
-                setToast('Worldwide Monetization Activated!');
+                setToast('Monetization is not active yet. Eligibility checks and verified server-side revenue integration must be completed first.');
               }}
               onAdminVerifyCreator={(targetUid, verified) => {
                 setStore((prev) =>
