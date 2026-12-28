@@ -196,7 +196,7 @@ export async function fetchTalentFeed(limit = 50): Promise<TalentCloudPost[]> {
   const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
   const { data: posts, error } = await client
     .from('tu_posts')
-    .select('id, author_id, caption, media_path, media_type, visibility, created_at')
+    .select('id, author_id, caption, media_path, media_type, visibility, category, hashtags, monetized_ad, allow_comments, allow_downloads, created_at')
     .order('created_at', { ascending: false })
     .limit(safeLimit);
   if (error) throw new Error(`Could not load Talent Unbound feed: ${error.message}`);
