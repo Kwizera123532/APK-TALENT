@@ -25,7 +25,7 @@ Deno.serve(async (request: Request) => {
   }
 
   const authorization = request.headers.get('authorization');
-  const token = authorization?.replace(/^Bearer\\s+/i, '').trim();
+  const token = authorization?.replace(/^Bearer\s+/i, '').trim();
   if (!token) return Response.json({ error: 'Authentication required' }, { status: 401, headers });
 
   const url = Deno.env.get('SUPABASE_URL');
