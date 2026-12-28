@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, deleteTalentPost, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, subscribeToTalentNotifications, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPinnedComment, toggleTalentPostLike, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, blockTalentUser, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, deleteTalentPost, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, subscribeToTalentNotifications, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPinnedComment, toggleTalentPostLike, unblockTalentUser, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -211,6 +211,7 @@ export function App() {
           followedUids: [] as string[],
           savedPostIds: [] as string[],
           likedCommentIds: [] as string[],
+          blockedUids: [] as string[],
           comments: {} as TalentStoreData['comments'],
         };
         let cloudStories: TalentStoreData['stories'] = [];
@@ -286,6 +287,13 @@ export function App() {
             followedUids: { ...nextState.followedUids, [user.id]: cloudSocial.followedUids },
             favoritesByUid: { ...nextState.favoritesByUid, [user.id]: cloudSocial.savedPostIds },
             likedCommentIds: { ...nextState.likedCommentIds, [user.id]: cloudSocial.likedCommentIds },
+            privateAccounts: {
+              ...nextState.privateAccounts,
+              [user.id]: {
+                ...nextState.privateAccounts[user.id],
+                blockedUids: cloudSocial.blockedUids,
+              },
+            },
             comments: cloudSocial.comments,
             notifications: { ...nextState.notifications, [user.id]: cloudNotifications },
           };
@@ -1020,14 +1028,17 @@ export function App() {
                   setToast(error instanceof Error ? error.message : 'Could not update follow.');
                 }
               }}
-              onBlockUser={(targetUid) => {
+              onBlockUser={async (targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId: targetUid, reason: 'Block user' })) return;
-                setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
-                setToast(
-                  blockedUids.includes(targetUid)
-                    ? 'User unblocked'
-                    : 'User blocked',
-                );
+                try {
+                  const wasBlocked = blockedUids.includes(targetUid);
+                  if (wasBlocked) await unblockTalentUser(targetUid);
+                  else await blockTalentUser(targetUid);
+                  setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
+                  setToast(wasBlocked ? 'User unblocked' : 'User blocked');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update block.');
+                }
               }}
               onReportPost={async (postId, reason) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId, reason })) return;
@@ -1592,9 +1603,14 @@ export function App() {
                 setToast(`Account deleted (${record.referenceId})`);
                 return record;
               }}
-              onUnblockUser={(targetUid) => {
-                setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
-                setToast('User unblocked');
+              onUnblockUser={async (targetUid) => {
+                try {
+                  await unblockTalentUser(targetUid);
+                  setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
+                  setToast('User unblocked');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not unblock user.');
+                }
               }}
               onUnmuteUser={(targetUid) => {
                 setStore((prev) => toggleMuteUserData(prev, uid, targetUid));
