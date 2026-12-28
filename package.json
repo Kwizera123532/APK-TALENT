@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "lint": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "cap": "cap"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
