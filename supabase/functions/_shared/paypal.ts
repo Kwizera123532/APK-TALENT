@@ -2,7 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 // Fail closed: production must configure the exact web origin. Native clients
 // can call the endpoint without browser CORS enforcement.
-const allowedOrigin = Deno.env.get("APP_ALLOWED_ORIGIN");
+const allowedOrigin = Deno.env.get("TU_APP_ALLOWED_ORIGIN");
 export const corsHeaders = {
   "Access-Control-Allow-Origin": allowedOrigin ?? "null",
   "Vary": "Origin",
@@ -31,13 +31,13 @@ export async function requireUser(req: Request) {
   return { client, user: data.user };
 }
 function paypalBase() {
-  return Deno.env.get("PAYPAL_ENV") === "live"
+  return Deno.env.get("TU_PAYPAL_ENV") === "live"
     ? "https://api-m.paypal.com"
     : "https://api-m.sandbox.paypal.com";
 }
 export async function paypalAccessToken() {
-  const id = Deno.env.get("PAYPAL_CLIENT_ID");
-  const secret = Deno.env.get("PAYPAL_CLIENT_SECRET");
+  const id = Deno.env.get("TU_PAYPAL_CLIENT_ID");
+  const secret = Deno.env.get("TU_PAYPAL_CLIENT_SECRET");
   if (!id || !secret) throw new Error("PayPal server credentials are not configured");
   const credentials = btoa(`${id}:${secret}`);
   const response = await fetch(`${paypalBase()}/v1/oauth2/token`, {
@@ -64,7 +64,7 @@ export async function paypalRequest(path: string, init: RequestInit = {}) {
   return body;
 }
 export function parseCoinPacks(): Record<string, { coins: number; amountCents: number }> {
-  const raw = Deno.env.get("TALENT_UNBOUND_COIN_PACKS_JSON");
+  const raw = Deno.env.get("TU_TALENT_UNBOUND_COIN_PACKS_JSON");
   if (!raw) throw new Error("Coin pack catalog is not configured");
   const packs = JSON.parse(raw);
   if (!packs || typeof packs !== "object" || Array.isArray(packs)) throw new Error("Invalid coin pack catalog");
