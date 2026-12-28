@@ -125,7 +125,7 @@ after insert on public.tu_messages
 for each row execute function public.tu_notify_message_and_bump_conversation();
 
 -- Enable realtime delivery for notifications when Supabase Realtime is available.
-do $
+do $$
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
      and not exists (
@@ -137,6 +137,6 @@ begin
     alter publication supabase_realtime add table public.tu_notifications;
   end if;
 end;
-$;
+$$;
 
 commit;
