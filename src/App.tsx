@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -717,7 +717,7 @@ export function App() {
         initialEmail={session.email}
         initialPhotoUrl={myProfile?.avatarUrl ?? session.photoUrl}
         onCheckHandle={(handle) => isHandleAvailable(store, uid, handle)}
-        onComplete={(data) => {
+        onComplete={async (data) => {
           const actionToResume = pendingAction;
           setStore((prev) => {
             const { next, error } = updateProfileData(prev, uid, {
@@ -759,6 +759,15 @@ export function App() {
             }
             return completed;
           });
+          try {
+            await updateTalentCloudProfile({
+              displayName: data.displayName,
+              handle: data.handle,
+              bio: data.bio,
+            });
+          } catch {
+            setToast('Profile saved on this device; cloud profile sync will retry after the database is deployed.');
+          }
           setToast('Akaunti yako imekamilika! Karibu Talent Unbound.');
         }}
         onSkip={() => {
@@ -1436,12 +1445,21 @@ export function App() {
               onToggleDarkTheme={(dark) =>
                 setStore((prev) => ({ ...prev, darkTheme: dark }))
               }
-              onUpdateProfile={(data) => {
+              onUpdateProfile={async (data) => {
                 setStore((prev) => {
                   const { next, error } = updateProfileData(prev, uid, data);
                   setToast(error ?? 'Profile updated');
                   return next;
                 });
+                try {
+                  await updateTalentCloudProfile({
+                    displayName: data.displayName,
+                    handle: data.handle,
+                    bio: data.bio,
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Cloud profile sync failed.');
+                }
               }}
               onEnable2FA={async (pin, phone) => {
                 const hash = await hashPin(pin);
