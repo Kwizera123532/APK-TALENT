@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { createTalentPost, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, signOutFromSupabase, supabase, supabaseConfigured, uploadTalentMedia } from './lib/supabase';
+import { createTalentPost, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, signOutFromSupabase, supabase, supabaseConfigured, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -86,6 +86,7 @@ import {
   GIFT_CATALOG,
   type AppLanguage,
   type DeletionRequestRecord,
+  type PublicProfile,
   type SocialPost,
 } from './types/talent';
 import {
@@ -152,9 +153,53 @@ export function App() {
         }
         const trustedRole = await getTrustedRoleForUser(user.id);
         if (!active) return;
+        let cloudPosts: Awaited<ReturnType<typeof fetchTalentFeed>> = [];
+        try {
+          cloudPosts = await fetchTalentFeed(30);
+        } catch {
+          if (active) setToast('Signed in. Cloud feed is waiting for the Talent Unbound database migrations.');
+        }
+        if (!active) return;
+        const hydratedPosts: SocialPost[] = await Promise.all(cloudPosts.map(async (post) => {
+          let mediaUrl: string | null = null;
+          if (post.media_path) {
+            try {
+              mediaUrl = await getSignedTalentPostMediaUrl(post.id);
+            } catch {
+              // Keep the post metadata visible; private media remains inaccessible
+              // until the signed-URL Edge Function is deployed.
+            }
+          }
+          const createdAt = Date.parse(post.created_at) || Date.now();
+          return {
+            id: post.id,
+            authorId: post.author_id,
+            authorName: post.author?.display_name || 'Creator',
+            authorHandle: post.author?.handle || '@creator',
+            authorAvatar: null,
+            caption: post.caption,
+            hashtags: post.hashtags ?? [],
+            mediaType: post.media_type === 'IMAGE' ? 'PHOTO' : post.media_type,
+            mediaUrl,
+            localDrawableKey: null,
+            category: post.category || 'Talent',
+            visibility: post.visibility,
+            allowComments: post.allow_comments,
+            allowDownloads: post.allow_downloads,
+            likesCount: 0,
+            commentsCount: 0,
+            viewsCount: 0,
+            sharesCount: 0,
+            boosted: false,
+            sponsored: false,
+            monetizedAd: post.monetized_ad,
+            createdAt,
+            updatedAt: createdAt,
+          };
+        }));
         const now = Date.now();
         setStore((prev) => {
-          const next = bootstrapSession(prev, {
+          const nextState = bootstrapSession(prev, {
             uid: user.id,
             email: (user.email ?? '').toLowerCase(),
             displayName,
@@ -163,11 +208,43 @@ export function App() {
             issuedAt: now,
             expiresAt: (data.session.expires_at ?? Math.floor(now / 1000) + 3600) * 1000,
           }, false);
+          const authors = new Map<string, NonNullable<(typeof cloudPosts)[number]['author']>>();
+          for (const post of cloudPosts) {
+            if (post.author) authors.set(post.author_id, post.author);
+          }
+          const cloudProfiles: PublicProfile[] = [...authors.entries()].map(([authorId, author]) => {
+            const existing = nextState.profiles.find((profile) => profile.userId === authorId);
+            return {
+              id: existing?.id ?? authorId,
+              userId: authorId,
+              displayName: author.display_name || 'Creator',
+              handle: author.handle || '@creator',
+              bio: author.bio || null,
+              websiteUrl: existing?.websiteUrl ?? null,
+              avatarUrl: existing?.avatarUrl ?? null,
+              category: existing?.category ?? 'Talent',
+              visibility: existing?.visibility ?? 'public',
+              role: authorId === user.id ? trustedRole : existing?.role ?? 'CREATOR',
+              suspended: existing?.suspended ?? false,
+              isAdultVerified: existing?.isAdultVerified ?? false,
+              followersCount: existing?.followersCount ?? 0,
+              followingCount: existing?.followingCount ?? 0,
+              totalLikes: existing?.totalLikes ?? 0,
+              totalViews: existing?.totalViews ?? 0,
+              verified: existing?.verified ?? false,
+              monetized: existing?.monetized ?? false,
+              createdAt: existing?.createdAt ?? now,
+              updatedAt: now,
+            };
+          });
+          const cloudIds = new Set(cloudProfiles.map((profile) => profile.userId));
           return {
-            ...next,
-            profiles: next.profiles.map((profile) =>
-              profile.userId === user.id ? { ...profile, role: trustedRole } : profile,
-            ),
+            ...nextState,
+            profiles: [
+              ...nextState.profiles.filter((profile) => !cloudIds.has(profile.userId)),
+              ...cloudProfiles,
+            ],
+            posts: hydratedPosts,
           };
         });
       })
