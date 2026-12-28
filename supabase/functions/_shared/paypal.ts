@@ -7,7 +7,7 @@ export const corsHeaders = {
   "Access-Control-Allow-Origin": allowedOrigin ?? "null",
   "Vary": "Origin",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
 export function json(data: unknown, status = 200) {
