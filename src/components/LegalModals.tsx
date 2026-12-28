@@ -1,5 +1,4 @@
-import { CheckCircle2, ExternalLink, ShieldAlert, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { ExternalLink, ShieldAlert, X } from 'lucide-react';
 import {
   DEVELOPER_BRAND,
   OFFICIAL_APP_ICON,
@@ -25,16 +24,8 @@ interface LegalModalProps {
 
 export function LegalModal({
   doc,
-  recentDeletions = [],
-  onSubmitPublicDeletion,
   onClose,
 }: LegalModalProps) {
-  const [email, setEmail] = useState('');
-  const [confirmText, setConfirmText] = useState('');
-  const [acknowledged, setAcknowledged] = useState(false);
-  const [receipt, setReceipt] = useState<DeletionRequestRecord | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
   if (!doc) return null;
 
   return (
