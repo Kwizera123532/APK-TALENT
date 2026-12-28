@@ -1216,13 +1216,22 @@ export function App() {
                   setToast(error instanceof Error ? error.message : 'Could not update notifications.');
                 }
               }}
-              onAddStory={async (text) => {
+              onAddStory={async (text, file) => {
                 try {
-                  await createTalentStory({ body: text, mediaType: 'TEXT' });
-                  setStore((prev) => addStoryData(prev, uid, text));
-                  setToast('Story published.');
+                  if (!supabaseConfigured) throw new Error('Secure cloud story publishing is not configured.');
+                  const mediaPath = file ? await uploadTalentMedia(file) : null;
+                  await createTalentStory({
+                    body: text,
+                    mediaPath,
+                    mediaType: file ? (file.type.startsWith('video/') ? 'VIDEO' : 'IMAGE') : 'TEXT',
+                  });
+                  const refreshedStories = await fetchTalentStories();
+                  setStore((prev) => ({ ...prev, stories: refreshedStories }));
+                  setToast('Story published securely for 24 hours.');
+                  return true;
                 } catch (error) {
                   setToast(error instanceof Error ? error.message : 'Could not publish story.');
+                  return false;
                 }
               }}
               onSelectConversation={(convId) => {
