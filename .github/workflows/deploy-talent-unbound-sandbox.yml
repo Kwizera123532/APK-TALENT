@@ -55,7 +55,7 @@ jobs:
         run: supabase link --project-ref sppegdlvstfbhovhparh
 
       - name: Apply isolated Talent Unbound migrations
-        run: supabase db push --yes
+        run: supabase db push --remote --yes
 
       - name: Configure server-only PayPal and app secrets
         shell: bash
