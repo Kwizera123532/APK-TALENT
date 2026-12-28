@@ -515,9 +515,13 @@ export function loadStore(): TalentStoreData {
     const seed = createInitialSeed();
     const now = Date.now();
     // Enforce session expiry on startup — never keep expired sessions active
+    // Reject legacy demo sessions. A real Supabase session must contain
+    // both provider-issued tokens and a non-expired access-token timestamp.
     const validSession =
-      parsed.session &&
-      (!parsed.session.expiresAt || parsed.session.expiresAt > now)
+      parsed.session?.sessionToken &&
+      parsed.session?.refreshToken &&
+      parsed.session.expiresAt &&
+      parsed.session.expiresAt > now
         ? parsed.session
         : null;
     return {
@@ -643,7 +647,16 @@ export function bootstrapSession(
   };
 
   const profiles = hasProfile
-    ? state.profiles
+    ? state.profiles.map((profile) =>
+        profile.userId === session.uid
+          ? {
+              ...profile,
+              // These flags are not user-editable or locally verifiable.
+              isAdultVerified: false,
+              monetized: false,
+            }
+          : profile,
+      )
     : [
         {
           id: session.uid,
@@ -657,13 +670,14 @@ export function bootstrapSession(
           visibility: 'public' as const,
           role: initialRole,
           suspended: false,
-          isAdultVerified: true,
-          followersCount: 2,
+          // New accounts start unverified; age and monetization must never be assumed.
+          isAdultVerified: false,
+          followersCount: 0,
           followingCount: 0,
           totalLikes: 0,
           totalViews: 0,
-          verified: isAdmin,
-          monetized: true,
+          verified: false,
+          monetized: false,
           createdAt: now,
           updatedAt: now,
         },
@@ -672,7 +686,17 @@ export function bootstrapSession(
 
   const hasPrivate = Boolean(state.privateAccounts[session.uid]);
   const privateAccounts = hasPrivate
-    ? state.privateAccounts
+    ? {
+        ...state.privateAccounts,
+        [session.uid]: {
+          ...state.privateAccounts[session.uid],
+          // Legacy browser balances are not financial truth. Clear them on
+          // every authenticated bootstrap; the server-backed tu_* ledger is authoritative.
+          walletBalanceUsd: 0,
+          adCreditUsd: 0,
+          totalEarningsUsd: 0,
+        },
+      }
     : {
         ...state.privateAccounts,
         [session.uid]: {
@@ -680,12 +704,13 @@ export function bootstrapSession(
           userId: session.uid,
           email: session.email,
           phone: null,
-          birthYear: 1999,
+          // No fabricated age, wallet funds, ad credits, or creator earnings.
+          birthYear: 0,
           twoFactorEnabled: false,
           twoFactorPinHash: null,
-          walletBalanceUsd: 248.5,
-          adCreditUsd: 50.0,
-          totalEarningsUsd: 248.5,
+          walletBalanceUsd: 0,
+          adCreditUsd: 0,
+          totalEarningsUsd: 0,
           cardLast4: null,
           cardBrand: null,
           payoutMethod: null,

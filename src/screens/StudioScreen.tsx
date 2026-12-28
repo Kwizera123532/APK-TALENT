@@ -49,6 +49,7 @@ import {
   canViewAuditLogs,
 } from '../utils/securityPolicy';
 import { formatCompactCount } from '../utils/securityUtils';
+import type { CoinPack, CreatorPayoutRequest, CreatorWalletBalance, SubscriptionPlan } from '../services/paypalClient';
 import {
   computeRealStudioMetrics,
   type AnalyticsWindow,
@@ -66,6 +67,15 @@ interface StudioScreenProps {
   allProfiles: PublicProfile[];
   campaigns: AdCampaign[];
   transactions: WalletTransaction[];
+  coinBalance: number;
+  creatorWallet: CreatorWalletBalance;
+  coinPacks: CoinPack[];
+  coinLoading: boolean;
+  onBuyCoins: (sku: string) => void;
+  subscriptionPlans: SubscriptionPlan[];
+  onSubscribe: (planCode: string) => void;
+  payoutRequests: CreatorPayoutRequest[];
+  onReviewPayout: (payoutRequestId: string, action: 'approve' | 'reject' | 'settle') => void;
   reports: ModerationReport[];
   auditLogs?: AuditLogEntry[];
   initialTab?: StudioTab;
@@ -84,7 +94,7 @@ interface StudioScreenProps {
     postId: string | null,
   ) => void;
   onToggleCampaign: (campaignId: string) => void;
-  onRequestPayout: (amountUsd: number, method: string) => void;
+  onRequestPayout: (amountUsd: number, method: 'PAYPAL' | 'MOBILE_MONEY', recipient: string) => Promise<boolean> | boolean;
   onActivateMonetization: () => void;
   onDeletePost?: (postId: string) => void;
   onDeleteDraft?: (draftId: string) => void;
@@ -162,6 +172,15 @@ export function StudioScreen({
   allProfiles,
   campaigns,
   transactions,
+  coinBalance,
+  creatorWallet,
+  coinPacks,
+  coinLoading,
+  onBuyCoins,
+  subscriptionPlans,
+  onSubscribe,
+  payoutRequests,
+  onReviewPayout,
   reports,
   auditLogs = [],
   initialTab = 'dashboard',
@@ -204,7 +223,8 @@ export function StudioScreen({
 
   // Payout form
   const [payoutAmt, setPayoutAmt] = useState('20');
-  const [payoutMethod, setPayoutMethod] = useState('M-Pesa / Mobile Money');
+  const [payoutMethod, setPayoutMethod] = useState<'PAYPAL' | 'MOBILE_MONEY'>('PAYPAL');
+  const [payoutRecipient, setPayoutRecipient] = useState('');
 
   const metrics = computeRealStudioMetrics({
     myPosts,
@@ -285,7 +305,7 @@ export function StudioScreen({
                 </button>
               </div>
               <p className="rounded-xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3 py-2 text-[11px] text-[#fde68a]">
-                Preview mode: card checks run locally (Luhn check). Connect a live payment gateway before processing real funds.
+Card deposits are currently disabled. No card details are collected or stored.
               </p>
               <input
                 value={cardNumber}
@@ -447,7 +467,7 @@ export function StudioScreen({
                 </button>
               </div>
               <p className="text-xs text-[#a89bb8]">
-                Available: ${metrics.walletBalanceUsd.toFixed(2)}
+                Available: ${(creatorWallet.availableCents / 100).toFixed(2)}
               </p>
               <input
                 type="number"
@@ -483,16 +503,25 @@ export function StudioScreen({
                   </div>
                 </div>
               )}
-              <input
+              <select
                 value={payoutMethod}
-                onChange={(e) => setPayoutMethod(e.target.value)}
+                onChange={(e) => setPayoutMethod(e.target.value as 'PAYPAL' | 'MOBILE_MONEY')}
+                className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
+              >
+                <option value="PAYPAL">PayPal</option>
+                <option value="MOBILE_MONEY">Mobile Money (manual owner settlement)</option>
+              </select>
+              <input
+                value={payoutRecipient}
+                onChange={(e) => setPayoutRecipient(e.target.value)}
+                placeholder={payoutMethod === 'PAYPAL' ? 'PayPal recipient email' : 'Mobile money phone number'}
                 className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
               />
               <button
                 type="button"
-                onClick={() => {
-                  onRequestPayout(Number(payoutAmt) || 0, payoutMethod);
-                  setShowWithdraw(false);
+                onClick={async () => {
+                  const submitted = await onRequestPayout(Number(payoutAmt) || 0, payoutMethod, payoutRecipient);
+                  if (submitted) setShowWithdraw(false);
                 }}
                 className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white cursor-pointer"
               >
@@ -689,7 +718,7 @@ export function StudioScreen({
               type="button"
               onClick={() => {
                 setToAds(true);
-                setShowDeposit(true);
+                onDepositCard('', '', '', 0, false);
               }}
               className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#d8b4fe] hover:underline cursor-pointer"
             >
@@ -1173,7 +1202,7 @@ export function StudioScreen({
                 <div>
                   <p className="text-xs font-medium text-[#a89bb8]">My Wallet</p>
                   <p className="font-display text-2xl font-extrabold text-white tabular-nums">
-                    ${metrics.walletBalanceUsd.toFixed(2)}
+                    ${(creatorWallet.availableCents / 100).toFixed(2)}
                   </p>
                 </div>
               </div>
@@ -1188,21 +1217,103 @@ export function StudioScreen({
             <div className="grid grid-cols-3 gap-2 border-t border-white/10 pt-2.5 text-[11px]">
               <div>
                 <p className="text-[#a89bb8]">Earnings</p>
-                <p className="font-bold text-white tabular-nums">${metrics.totalEarningsUsd.toFixed(2)}</p>
+                <p className="font-bold text-white tabular-nums">${(creatorWallet.lifetimeEarnedCents / 100).toFixed(2)}</p>
               </div>
               <div>
-                <p className="text-[#a89bb8]">Gifts (Net)</p>
-                <p className="font-bold text-[#10d981] tabular-nums">${metrics.giftsEarnedUsd.toFixed(2)}</p>
+                <p className="text-[#a89bb8]">Pending Payout</p>
+                <p className="font-bold text-[#10d981] tabular-nums">${(creatorWallet.pendingCents / 100).toFixed(2)}</p>
               </div>
               <div>
                 <p className="text-[#a89bb8]">Ad Credit</p>
-                <p className="font-bold text-[#d8b4fe] tabular-nums">${metrics.adCreditUsd.toFixed(2)}</p>
+                <p className="font-bold text-[#d8b4fe]">Not live yet</p>
               </div>
             </div>
             <p className="text-[10px] text-[#a89bb8]">
               15% platform service fee applies to gifts and payouts. Payment-provider fees are separate.
             </p>
           </div>
+
+          {/* Server-backed PayPal Coin Wallet */}
+          <div className="rounded-2xl border border-[#a855f7]/35 bg-[#12091e] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-[#ff79c6]">Talent Unbound Coins</p>
+                <p className="font-display text-2xl font-extrabold text-white tabular-nums">{coinBalance.toLocaleString()} coins</p>
+                <p className="text-[10px] text-[#a89bb8]">Purchases are verified by PayPal before coins are credited.</p>
+              </div>
+              <span className="rounded-xl bg-[#ec008c]/15 px-3 py-2 text-xs font-bold text-[#ff79c6]">PAYPAL</span>
+            </div>
+            {coinPacks.length === 0 ? (
+              <p className="text-xs text-[#a89bb8]">Coin packs will appear after the server catalog is configured.</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {coinPacks.map((pack) => (
+                  <button key={pack.sku} type="button" disabled={coinLoading} onClick={() => onBuyCoins(pack.sku)} className="rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3 py-3 text-left transition hover:border-[#ec008c]/70 disabled:opacity-50">
+                    <span className="block text-sm font-extrabold text-white">{pack.coins.toLocaleString()} coins</span>
+                    <span className="mt-1 block text-xs font-bold text-[#ff79c6]">${(pack.amountCents / 100).toFixed(2)} USD</span>
+                    <span className="mt-2 block text-[10px] text-[#a89bb8]">{coinLoading ? 'Opening PayPal…' : 'Buy securely'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* PayPal Recurring Memberships */}
+          <div className="rounded-2xl border border-[#a855f7]/35 bg-[#12091e] p-4 space-y-3">
+            <div>
+              <p className="text-xs font-semibold text-[#c084fc]">Talent Unbound Subscriptions</p>
+              <p className="mt-1 text-[10px] text-[#a89bb8]">Recurring billing is managed by PayPal. Activation follows PayPal confirmation; creator revenue attribution is not enabled until a creator share is configured.</p>
+            </div>
+            {subscriptionPlans.length === 0 ? (
+              <p className="text-xs text-[#a89bb8]">Subscription plans will appear after PayPal Billing Plans are configured on the server.</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {subscriptionPlans.map((plan) => (
+                  <button key={plan.code} type="button" disabled={coinLoading} onClick={() => onSubscribe(plan.code)} className="rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3 py-3 text-left transition hover:border-[#ec008c]/70 disabled:opacity-50">
+                    <span className="block text-sm font-extrabold text-white">{plan.name}</span>
+                    <span className="mt-1 block text-xs font-bold text-[#ff79c6]">${(plan.amountCents / 100).toFixed(2)} / {plan.interval}</span>
+                    <span className="mt-2 block text-[10px] text-[#a89bb8]">{coinLoading ? 'Opening PayPal…' : 'Subscribe securely'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {isAdminUser && (
+            <div className="rounded-2xl border border-[#ffb800]/30 bg-[#171020] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#fde68a]">Owner Payout Approval</p>
+                <span className="text-[10px] text-[#a89bb8]">{payoutRequests.length} open</span>
+              </div>
+              {payoutRequests.length === 0 ? (
+                <p className="text-xs text-[#a89bb8]">No pending creator payout requests.</p>
+              ) : payoutRequests.map((payout) => (
+                <div key={payout.id} className="rounded-xl border border-white/10 bg-black/25 p-3 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-white">{payout.payout_method === 'PAYPAL' ? 'PayPal' : 'Mobile Money'} · {payout.status}</p>
+                      <p className="mt-1 break-all text-[10px] text-[#a89bb8]">{payout.recipient_reference}</p>
+                      <p className="mt-1 text-[10px] text-[#a89bb8]">Creator: {payout.creator_user_id.slice(0, 8)}…</p>
+                    </div>
+                    <div className="text-right text-[10px] tabular-nums">
+                      <p className="font-bold text-white">${(payout.gross_amount_cents / 100).toFixed(2)} gross</p>
+                      <p className="text-[#ff79c6]">15% fee: ${(payout.platform_fee_cents / 100).toFixed(2)}</p>
+                      <p className="font-bold text-[#10d981]">Net: ${(payout.creator_net_cents / 100).toFixed(2)}</p>
+                    </div>
+                  </div>
+                  {payout.status === 'PENDING_OWNER_APPROVAL' && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" onClick={() => onReviewPayout(payout.id, 'approve')} className="rounded-lg bg-[#ec008c] px-3 py-2 text-[11px] font-bold text-white">Approve payout</button>
+                      <button type="button" onClick={() => onReviewPayout(payout.id, 'reject')} className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-[11px] font-bold text-red-200">Reject & refund hold</button>
+                    </div>
+                  )}
+                  {payout.status === 'APPROVED' && payout.payout_method === 'MOBILE_MONEY' && (
+                    <button type="button" onClick={() => onReviewPayout(payout.id, 'settle')} className="w-full rounded-lg bg-[#10b981] px-3 py-2 text-[11px] font-bold text-black">Mark mobile money as paid</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Quick Actions */}
           <div className="grid grid-cols-2 gap-3">

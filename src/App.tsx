@@ -8,7 +8,10 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { AuthPromptModal } from './components/AuthPromptModal';
+import { SupabaseAuthModal } from './components/SupabaseAuthModal';
+import { refreshSupabaseSession, signOutSupabase, type SupabaseAuthSession } from './services/supabaseAuth';
+import { buildUserCloudState, loadUserCloudState, mergeUserCloudState, saveUserCloudState } from './services/userStateSync';
+import { captureCoinCheckout, loadAdminPayoutRequests, loadCoinBalance, loadCoinCatalog, loadCreatorWallet, loadSubscriptionCatalog, requestCreatorPayout, reviewCreatorPayout, startCoinCheckout, startSubscriptionCheckout, type CoinPack, type CreatorPayoutRequest, type CreatorWalletBalance, type SubscriptionPlan } from './services/paypalClient';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -34,7 +37,6 @@ import {
   saveStore,
   sendDirectMessageData,
   sendLiveMessageData,
-  sendVirtualGiftData,
   sharePostData,
   startLiveStreamData,
   toggleCommentLikeData,
@@ -47,13 +49,10 @@ import {
   type TalentStoreData,
 } from './data/store';
 import {
-  activateMonetizationData,
   adminResolveReportData,
   adminVerifyCreatorData,
   createAdCampaignData,
-  depositWithCardData,
   markNotificationReadData,
-  requestPayoutData,
   submitReportData,
   toggleBlockUserData,
   toggleCampaignData,
@@ -83,7 +82,6 @@ import type {
 import {
   ADMIN_EMAIL,
   GIFT_CATALOG,
-  OFFICIAL_APP_ICON,
   type AppLanguage,
   type DeletionRequestRecord,
   type SocialPost,
@@ -94,9 +92,7 @@ import {
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
 import {
-  detectCardBrand,
   hashPin,
-  validateCardLuhn,
   verifyPin,
 } from './utils/securityUtils';
 
@@ -122,11 +118,61 @@ export function App() {
   const [pinInput, setPinInput] = useState('');
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
+  const [authIntent, setAuthIntent] = useState<'signup' | 'login'>('signup');
   const [showSplash, setShowSplash] = useState(true);
+  const [coinBalance, setCoinBalance] = useState(0);
+  const [creatorWallet, setCreatorWallet] = useState<CreatorWalletBalance>({ availableCents: 0, pendingCents: 0, lifetimeEarnedCents: 0 });
+  const [coinPacks, setCoinPacks] = useState<CoinPack[]>([]);
+  const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>([]);
+  const [payoutRequests, setPayoutRequests] = useState<CreatorPayoutRequest[]>([]);
+  const [coinLoading, setCoinLoading] = useState(false);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
+  const cloudReadyUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     saveStore(store);
+  }, [store]);
+
+  // Load the authenticated user's isolated cloud state before syncing changes.
+  useEffect(() => {
+    const current = store.session;
+    if (!current?.sessionToken) {
+      cloudReadyUidRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    cloudReadyUidRef.current = null;
+    loadUserCloudState(current.uid, current.sessionToken)
+      .then((cloudState) => {
+        if (cancelled) return;
+        if (cloudState) {
+          setStore((prev) => mergeUserCloudState(prev, current.uid, cloudState));
+        } else {
+          return saveUserCloudState(
+            current.uid,
+            current.sessionToken!,
+            buildUserCloudState(store, current.uid),
+          );
+        }
+      })
+      .then(() => {
+        if (!cancelled) cloudReadyUidRef.current = current.uid;
+      })
+      .catch((cause) => {
+        if (!cancelled) setToast(cause instanceof Error ? cause.message : 'Cloud sync is unavailable.');
+      });
+    return () => { cancelled = true; };
+  }, [store.session?.uid, store.session?.sessionToken]);
+
+  // Only user-owned, non-financial state is synchronized to tu_user_state.
+  useEffect(() => {
+    const current = store.session;
+    if (!current?.sessionToken || cloudReadyUidRef.current !== current.uid) return;
+    const timer = window.setTimeout(() => {
+      saveUserCloudState(current.uid, current.sessionToken!, buildUserCloudState(store, current.uid))
+        .catch((cause) => setToast(cause instanceof Error ? cause.message : 'Could not sync your data.'));
+    }, 900);
+    return () => window.clearTimeout(timer);
   }, [store]);
 
   useEffect(() => {
@@ -154,25 +200,158 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Periodically revoke expired sessions and return cleanly to guest feed
+  // Refresh Supabase sessions before expiry; never revive a local demo session.
   useEffect(() => {
-    if (!store.session?.expiresAt) return;
-    const check = () => {
-      if (store.session?.expiresAt && store.session.expiresAt <= Date.now()) {
-        setStore((prev) => ({ ...prev, session: null }));
+    const current = store.session;
+    if (!current?.expiresAt || !current.refreshToken) return;
+    let active = true;
+    const check = async () => {
+      if (!current.expiresAt || current.expiresAt > Date.now() + 120_000) return;
+      try {
+        const refreshed = await refreshSupabaseSession(current.refreshToken!);
+        if (!active) return;
+        setStore((prev) => prev.session?.uid === current.uid
+          ? { ...prev, session: { ...prev.session, ...refreshed } }
+          : prev);
+      } catch {
+        if (!active) return;
+        setStore((prev) => prev.session?.uid === current.uid ? { ...prev, session: null } : prev);
         setPendingAction(null);
         setAuthPromptOpen(false);
         setActiveTab('home');
-        setToast('Session expired — continue watching as guest or sign in');
+        setToast('Session expired — please sign in again.');
       }
     };
-    check();
-    const timer = setInterval(check, 60_000);
-    return () => clearInterval(timer);
-  }, [store.session?.expiresAt]);
+    void check();
+    const timer = window.setInterval(() => { void check(); }, 60_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [store.session?.uid, store.session?.expiresAt, store.session?.refreshToken]);
 
   const strings = stringsFor(store.language);
   const session = store.session;
+
+  useEffect(() => {
+    const current = store.session;
+    if (!current?.sessionToken) {
+      setCoinBalance(0);
+      setCreatorWallet({ availableCents: 0, pendingCents: 0, lifetimeEarnedCents: 0 });
+      setCoinPacks([]);
+      setSubscriptionPlans([]);
+      return;
+    }
+    let active = true;
+    const refreshWallet = async () => {
+      const [balance, packs, plans, creator] = await Promise.all([
+        loadCoinBalance(current.uid, current.sessionToken!),
+        loadCoinCatalog(current.sessionToken!),
+        loadSubscriptionCatalog(current.sessionToken!),
+        loadCreatorWallet(current.uid, current.sessionToken!),
+      ]);
+      if (!active) return;
+      setCoinBalance(balance);
+      setCoinPacks(packs);
+      setSubscriptionPlans(plans);
+      setCreatorWallet(creator);
+    };
+    void refreshWallet().catch((cause) => {
+      if (active) setToast(cause instanceof Error ? cause.message : 'Could not load coin wallet.');
+    });
+    const walletTimer = window.setInterval(() => {
+      void refreshWallet().catch((cause) => {
+        if (active) setToast(cause instanceof Error ? cause.message : 'Could not refresh wallet.');
+      });
+    }, 30_000);
+
+    const params = new URLSearchParams(window.location.search);
+    const paypalResult = params.get('paypal');
+    const orderId = params.get('token');
+    const subscriptionResult = params.get('subscription');
+    if (paypalResult === 'cancel' || subscriptionResult === 'cancel') {
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+      setToast('PayPal checkout was cancelled. No purchase or subscription was activated.');
+    } else if (paypalResult === 'success' && orderId) {
+      setCoinLoading(true);
+      void captureCoinCheckout(orderId, current.sessionToken!)
+        .then(async () => {
+          const balance = await loadCoinBalance(current.uid, current.sessionToken!);
+          if (active) {
+            setCoinBalance(balance);
+            setToast('PayPal payment verified. Coins have been added to your wallet.');
+          }
+        })
+        .catch((cause) => {
+          if (active) setToast(cause instanceof Error ? cause.message : 'Payment capture is pending verification.');
+        })
+        .finally(() => {
+          window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+          if (active) setCoinLoading(false);
+        });
+    } else if (subscriptionResult === 'success') {
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+      setToast('PayPal subscription approval returned. Activation is pending verified PayPal confirmation.');
+    }
+    return () => { active = false; window.clearInterval(walletTimer); };
+  }, [store.session?.uid, store.session?.sessionToken]);
+
+  const handleBuyCoins = async (sku: string) => {
+    const token = store.session?.sessionToken;
+    if (!token) {
+      setToast('Please sign in before buying coins.');
+      return;
+    }
+    setCoinLoading(true);
+    try {
+      await startCoinCheckout(sku, token);
+    } catch (cause) {
+      setToast(cause instanceof Error ? cause.message : 'Could not start PayPal checkout.');
+      setCoinLoading(false);
+    }
+  };
+
+  const handleSubscribe = async (planCode: string) => {
+    const token = store.session?.sessionToken;
+    if (!token) {
+      setToast('Please sign in before subscribing.');
+      return;
+    }
+    setCoinLoading(true);
+    try {
+      await startSubscriptionCheckout(planCode, token);
+    } catch (cause) {
+      setToast(cause instanceof Error ? cause.message : 'Could not start subscription checkout.');
+      setCoinLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const current = store.session;
+    if (!current?.sessionToken || current.email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      setPayoutRequests([]);
+      return;
+    }
+    let active = true;
+    const refreshPayoutQueue = () => loadAdminPayoutRequests(current.sessionToken!)
+      .then((requests) => { if (active) setPayoutRequests(requests); })
+      .catch((cause) => { if (active) setToast(cause instanceof Error ? cause.message : 'Could not load payout approvals.'); });
+    void refreshPayoutQueue();
+    const payoutTimer = window.setInterval(() => { void refreshPayoutQueue(); }, 30_000);
+    return () => { active = false; window.clearInterval(payoutTimer); };
+  }, [store.session?.uid, store.session?.sessionToken, store.session?.email]);
+
+  const handlePayoutReview = async (payoutRequestId: string, action: 'approve' | 'reject' | 'settle') => {
+    const token = store.session?.sessionToken;
+    if (!token) return;
+    try {
+      const result = await reviewCreatorPayout(payoutRequestId, action, token);
+      const requests = await loadAdminPayoutRequests(token);
+      setPayoutRequests(requests);
+      setToast(action === 'approve'
+        ? (result.status === 'PROCESSING' ? 'PayPal payout sent for processing.' : 'Mobile money payout approved. Send funds manually, then mark it paid.')
+        : action === 'reject' ? 'Payout rejected and creator balance released.' : 'Mobile money payout marked as paid.');
+    } catch (cause) {
+      setToast(cause instanceof Error ? cause.message : 'Payout review failed.');
+    }
+  };
 
   const setLanguage = (lang: AppLanguage) => {
     setStore((prev) => {
@@ -267,20 +446,8 @@ export function App() {
         return next;
       }
       case 'SEND_GIFT': {
-        const stream = baseState.liveStreams.find((s) => s.id === claimed.streamId);
-        const gift = GIFT_CATALOG.find((g) => g.id === claimed.giftId);
-        if (!stream || !gift) return baseState;
-        const { next, error } = sendVirtualGiftData(
-          baseState,
-          authedUid,
-          stream,
-          gift,
-          `gift_${crypto.randomUUID()}`,
-        );
-        setToast(
-          error ?? `Sent ${gift.emoji} ${gift.name}! (15% platform fee applied)`,
-        );
-        return next;
+        setToast('Gift sending is paused until server-verified coin spending is enabled.');
+        return baseState;
       }
       case 'OPEN_CREATE_SHEET':
         setShowCreateSheet(true);
@@ -347,33 +514,45 @@ export function App() {
   };
 
   const handleAuth = (forceOnboarding: boolean) => {
-    const defaultSession = {
-      uid: 'local_creator_01',
-      email: 'creator@talentunbound.app',
-      displayName: 'MUSIC',
-      photoUrl: OFFICIAL_APP_ICON,
-    };
+    setAuthIntent(forceOnboarding ? 'signup' : 'login');
+    setAuthPromptOpen(true);
+  };
+
+  const handleSupabaseAuthenticated = (authenticated: SupabaseAuthSession) => {
     const actionToResume = pendingAction;
+    const authSession = {
+      uid: authenticated.uid,
+      email: authenticated.email,
+      displayName: authenticated.displayName,
+      photoUrl: authenticated.photoUrl,
+      sessionToken: authenticated.sessionToken,
+      refreshToken: authenticated.refreshToken,
+      issuedAt: authenticated.issuedAt,
+      expiresAt: authenticated.expiresAt,
+    };
     setAuthPromptOpen(false);
+    setTwoFactorUnlocked(true);
     setStore((prev) => {
-      const next = bootstrapSession(prev, defaultSession, forceOnboarding);
-      const acct = next.privateAccounts[defaultSession.uid];
-      const needs2FA =
-        !forceOnboarding && Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
-      if (needs2FA) {
-        setTwoFactorUnlocked(false);
-        return next;
-      }
-      setTwoFactorUnlocked(true);
-      const isDoneOnboarding = next.onboardingDoneByUid[defaultSession.uid] ?? false;
+      const next = bootstrapSession(prev, authSession, authIntent === 'signup');
+      const isDoneOnboarding = next.onboardingDoneByUid[authenticated.uid] ?? false;
       if (isDoneOnboarding && actionToResume) {
-        return executePendingAction(actionToResume, next, defaultSession.uid);
+        return executePendingAction(actionToResume, next, authenticated.uid);
       }
       return next;
     });
+    setActiveTab('home');
+    setToast('Signed in securely with Supabase.');
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    const token = store.session?.sessionToken;
+    if (token) {
+      try {
+        await signOutSupabase(token);
+      } catch {
+        // Clear the local session even if the network is unavailable.
+      }
+    }
     setStore((prev) => ({ ...prev, session: null }));
     setPendingAction(null);
     setAuthPromptOpen(false);
@@ -784,21 +963,7 @@ export function App() {
                 if (!requireAuthOrPrompt({ type: 'SEND_GIFT', streamId: stream.id, giftId: gift.id })) {
                   return;
                 }
-                const idemKey = `gift_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error } = sendVirtualGiftData(
-                    prev,
-                    uid,
-                    stream,
-                    gift,
-                    idemKey,
-                  );
-                  setToast(
-                    error ??
-                      `Sent ${gift.emoji} ${gift.name}! (15% platform fee applied)`,
-                  );
-                  return next;
-                });
+                setToast('Gift sending is paused until server-verified coin spending is enabled.');
               }}
               onViewCreatorProfile={openCreatorProfile}
               onOpenFeed={() => setActiveTab('home')}
@@ -943,6 +1108,15 @@ export function App() {
               allProfiles={store.profiles}
               campaigns={myCampaigns}
               transactions={transactions}
+              coinBalance={coinBalance}
+              creatorWallet={creatorWallet}
+              coinPacks={coinPacks}
+              coinLoading={coinLoading}
+              onBuyCoins={handleBuyCoins}
+              subscriptionPlans={subscriptionPlans}
+              onSubscribe={handleSubscribe}
+              payoutRequests={payoutRequests}
+              onReviewPayout={handlePayoutReview}
               reports={visibleReports}
               auditLogs={store.auditLogs}
               initialTab={studioInitialTab}
@@ -958,30 +1132,8 @@ export function App() {
                 setToast('Draft deleted');
               }}
               onOpenCreate={() => setShowCreateSheet(true)}
-              onDepositCard={(cardNumber, expiry, cvv, amount, toAds) => {
-                const digits = cardNumber.replace(/\D/g, '');
-                if (!validateCardLuhn(digits)) {
-                  setToast('Namba ya kadi si sahihi / Invalid card number');
-                  return;
-                }
-                if (expiry.length < 4 || cvv.length < 3 || cvv.length > 4) {
-                  setToast('Tarehe au CVV si sahihi / Invalid expiry or CVV');
-                  return;
-                }
-                const idemKey = `dep_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error } = depositWithCardData(prev, uid, {
-                    amountUsd: amount,
-                    cardLast4: digits.slice(-4),
-                    cardBrand: detectCardBrand(digits),
-                    allocateToAds: toAds,
-                    idempotencyKey: idemKey,
-                  });
-                  setToast(
-                    error ?? `Deposit $${amount.toFixed(2)} imefanikiwa!`,
-                  );
-                  return next;
-                });
+              onDepositCard={() => {
+                setToast('Card deposits are disabled until a real card processor is connected. Use PayPal coin checkout instead.');
               }}
               onCreateAdCampaign={(title, region, format, budget, postId) => {
                 const idemKey = `ad_${crypto.randomUUID()}`;
@@ -1001,26 +1153,30 @@ export function App() {
               onToggleCampaign={(campaignId) =>
                 setStore((prev) => toggleCampaignData(prev, uid, campaignId))
               }
-              onRequestPayout={(amount, method) => {
-                const idemKey = `pay_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error, netUsd } = requestPayoutData(
-                    prev,
-                    uid,
-                    amount,
+              onRequestPayout={async (amount, method, recipient) => {
+                const token = store.session?.sessionToken;
+                if (!token) {
+                  setToast('Please sign in before requesting a payout.');
+                  return false;
+                }
+                try {
+                  await requestCreatorPayout(
+                    Math.round(amount * 100),
                     method,
-                    idemKey,
+                    recipient,
+                    token,
                   );
-                  setToast(
-                    error ??
-                      `Payout requested! Net $${(netUsd ?? amount).toFixed(2)} after 15% fee.`,
-                  );
-                  return next;
-                });
+                  const wallet = await loadCreatorWallet(uid, token);
+                  setCreatorWallet(wallet);
+                  setToast(`Payout request submitted. Owner approval required; 15% platform fee applied.`);
+                  return true;
+                } catch (cause) {
+                  setToast(cause instanceof Error ? cause.message : 'Payout request failed.');
+                  return false;
+                }
               }}
               onActivateMonetization={() => {
-                setStore((prev) => activateMonetizationData(prev, uid));
-                setToast('Worldwide Monetization Activated!');
+                setToast('Monetization is not active yet. Eligibility checks and verified server-side revenue integration must be completed first.');
               }}
               onAdminVerifyCreator={(targetUid, verified) => {
                 setStore((prev) =>
@@ -1377,11 +1533,11 @@ export function App() {
       {showSplash && <StartupSplash onFinish={() => setShowSplash(false)} />}
 
       {/* Guest Action Auth Prompt Modal */}
-      <AuthPromptModal
+      <SupabaseAuthModal
         open={authPromptOpen}
         pendingAction={pendingAction}
-        onCreateAccount={() => handleAuth(true)}
-        onLogIn={() => handleAuth(false)}
+        initialMode={authIntent}
+        onAuthenticated={handleSupabaseAuthenticated}
         onDismiss={() => {
           setAuthPromptOpen(false);
           setPendingAction(null);

@@ -75,9 +75,16 @@ function makeTestStore() {
     },
     false,
   );
-  // Add a suspended user
+  // Legacy local-ledger unit tests use explicit fixtures. Production accounts
+  // are initialized with zero balances; these values are never granted to users.
   state = {
     ...state,
+    privateAccounts: Object.fromEntries(
+      Object.entries(state.privateAccounts).map(([uid, account]) => [
+        uid,
+        { ...account, walletBalanceUsd: 248.5, adCreditUsd: 50, totalEarningsUsd: 248.5 },
+      ]),
+    ),
     profiles: state.profiles.map((p) =>
       p.userId === 'user_bob' ? { ...p, role: 'USER', suspended: true } : p,
     ),

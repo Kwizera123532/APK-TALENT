@@ -26,6 +26,52 @@ function makeAuthedStore() {
 }
 
 describe('Complete App Experience — real analytics, inbox, settings & export', () => {
+  it('starts new accounts with zero unverified funds and no assumed trust or monetization', () => {
+    const store = makeAuthedStore();
+    const profile = store.profiles.find((item) => item.userId === TEST_SESSION.uid);
+    const account = store.privateAccounts[TEST_SESSION.uid];
+
+    expect(profile?.isAdultVerified).toBe(false);
+    expect(profile?.verified).toBe(false);
+    expect(profile?.monetized).toBe(false);
+    expect(profile?.followersCount).toBe(0);
+    expect(account?.walletBalanceUsd).toBe(0);
+    expect(account?.adCreditUsd).toBe(0);
+    expect(account?.totalEarningsUsd).toBe(0);
+    expect(account?.birthYear).toBe(0);
+  });
+
+  it('clears stale browser-only financial balances when an existing user signs in again', () => {
+    const initial = makeAuthedStore();
+    const account = initial.privateAccounts[TEST_SESSION.uid]!;
+    const profile = initial.profiles.find((item) => item.userId === TEST_SESSION.uid)!;
+    const withStaleLocalFunds = {
+      ...initial,
+      profiles: initial.profiles.map((item) =>
+        item.userId === TEST_SESSION.uid
+          ? { ...item, isAdultVerified: true, monetized: true }
+          : item,
+      ),
+      privateAccounts: {
+        ...initial.privateAccounts,
+        [TEST_SESSION.uid]: {
+          ...account,
+          walletBalanceUsd: 999,
+          adCreditUsd: 500,
+          totalEarningsUsd: 1200,
+        },
+      },
+    };
+
+    const refreshed = bootstrapSession(withStaleLocalFunds, TEST_SESSION, false);
+    expect(refreshed.privateAccounts[TEST_SESSION.uid]?.walletBalanceUsd).toBe(0);
+    expect(refreshed.privateAccounts[TEST_SESSION.uid]?.adCreditUsd).toBe(0);
+    expect(refreshed.privateAccounts[TEST_SESSION.uid]?.totalEarningsUsd).toBe(0);
+    expect(refreshed.profiles.find((item) => item.userId === TEST_SESSION.uid)?.isAdultVerified).toBe(false);
+    expect(refreshed.profiles.find((item) => item.userId === TEST_SESSION.uid)?.monetized).toBe(false);
+    expect(profile.isAdultVerified).toBe(false);
+  });
+
   it('computes honest zero analytics when creator has no posts (no fake hardcoded numbers)', () => {
     const store = makeAuthedStore();
     const myProfile = store.profiles.find((p) => p.userId === TEST_SESSION.uid) ?? null;

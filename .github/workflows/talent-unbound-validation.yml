@@ -1,0 +1,35 @@
+name: Talent Unbound Validation
+run-name: Talent Unbound validation for ${{ github.sha }}
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feat/talent-unbound-paypal-backend]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install dependencies
+        run: bun install
+      - name: Report build tool versions
+        run: |
+          bun --version
+          echo "Validating Talent Unbound Supabase and PayPal integration"
+      - name: TypeScript check
+        run: bun run lint
+      - name: Unit tests
+        run: bun run test
+      - name: Production web build
+        run: bun run build
