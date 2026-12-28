@@ -57,11 +57,15 @@ function makeTestStore() {
   // Production sign-in must never infer this role from an email address.
   state = {
     ...state,
-    profiles: state.profiles.map((profile) =>
-      profile.userId === 'user_admin'
-        ? { ...profile, role: 'SUPER_ADMIN', verified: true }
-        : profile,
-    ),
+    profiles: state.profiles.map((profile) => {
+      if (profile.userId === 'user_admin') {
+        return { ...profile, role: 'SUPER_ADMIN', verified: true };
+      }
+      if (profile.userId === 'user_bob') {
+        return { ...profile, role: 'USER', suspended: true };
+      }
+      return profile;
+    }),
     privateAccounts: {
       ...state.privateAccounts,
       user_alice: {
@@ -74,9 +78,6 @@ function makeTestStore() {
     notifications: { ...state.notifications, user_alice: [] },
     conversations: [],
     chatMessages: {},
-    profiles: state.profiles.map((p) =>
-      p.userId === 'user_bob' ? { ...p, role: 'USER', suspended: true } : p,
-    ),
   };
 
   state = createPostData(state, 'creator_amani', {
