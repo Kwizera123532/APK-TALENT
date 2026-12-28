@@ -746,7 +746,7 @@ export async function fetchTalentNotifications(): Promise<AppNotification[]> {
 
   return (data ?? []).map((row) => {
     const kind = String(row.kind).toUpperCase();
-    const type: AppNotification['type'] = kind === 'LIKE' || kind === 'COMMENT' || kind === 'FOLLOW' || kind === 'MESSAGE'
+    const type: AppNotification['type'] = kind === 'LIKE' || kind === 'COMMENT' || kind === 'FOLLOW'
       ? kind
       : 'SYSTEM';
     const payload = row.payload && typeof row.payload === 'object' ? row.payload as Record<string, unknown> : {};
