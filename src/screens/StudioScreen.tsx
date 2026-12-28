@@ -1261,8 +1261,8 @@ Card deposits are currently disabled. No card details are collected or stored.
           {/* PayPal Recurring Memberships */}
           <div className="rounded-2xl border border-[#a855f7]/35 bg-[#12091e] p-4 space-y-3">
             <div>
-              <p className="text-xs font-semibold text-[#c084fc]">Creator Memberships</p>
-              <p className="mt-1 text-[10px] text-[#a89bb8]">Recurring plans are managed by PayPal. Membership activates only after PayPal confirms it.</p>
+              <p className="text-xs font-semibold text-[#c084fc]">Talent Unbound Subscriptions</p>
+              <p className="mt-1 text-[10px] text-[#a89bb8]">Recurring billing is managed by PayPal. Activation follows PayPal confirmation; creator revenue attribution is not enabled until a creator share is configured.</p>
             </div>
             {subscriptionPlans.length === 0 ? (
               <p className="text-xs text-[#a89bb8]">Subscription plans will appear after PayPal Billing Plans are configured on the server.</p>
