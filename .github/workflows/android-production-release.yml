@@ -69,6 +69,11 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Setup Node.js for Capacitor 9
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
       - name: Install dependencies
         run: bun install
 
