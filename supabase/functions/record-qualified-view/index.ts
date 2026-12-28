@@ -137,8 +137,15 @@ Deno.serve(async (req: Request) => {
       });
       if (incrementError) {
         console.error('Qualified-view counter increment failed:', incrementError);
+        // Keep the event ledger and qualification counter consistent: downgrade this event
+        // rather than leaving an uncounted event labelled QUALIFIED.
+        const { error: downgradeError } = await admin
+          .from('tu_qualified_view_events')
+          .update({ view_classification: 'ORDINARY', fraud_score: 0 })
+          .eq('dedup_key', dedupKey);
+        if (downgradeError) console.error('Could not downgrade uncounted qualified-view event:', downgradeError);
         return jsonResponse(req, 503, {
-          error: 'The view was recorded, but qualification totals are temporarily delayed.',
+          error: 'The view was recorded as ordinary because qualification totals are temporarily unavailable.',
           counted: false,
           revenueCreditedUsd: 0,
         });
