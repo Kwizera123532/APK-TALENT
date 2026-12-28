@@ -33,7 +33,7 @@ Deno.serve(async (request: Request) => {
     return Response.json({ error: 'Authentication required' }, { status: 401, headers });
   }
 
-  let body: { post_id?: unknown; profile_ids?: unknown };
+  let body: { post_id?: unknown; profile_ids?: unknown; story_ids?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -42,8 +42,11 @@ Deno.serve(async (request: Request) => {
   const profileIds = Array.isArray(body.profile_ids)
     ? [...new Set(body.profile_ids.filter((id): id is string => typeof id === 'string' && id.length <= 64))].slice(0, 100)
     : null;
+  const storyIds = Array.isArray(body.story_ids)
+    ? [...new Set(body.story_ids.filter((id): id is string => typeof id === 'string' && id.length <= 64))].slice(0, 100)
+    : null;
   const postId = typeof body.post_id === 'string' ? body.post_id.trim() : '';
-  if ((!profileIds || profileIds.length === 0) && (!postId || postId.length > 64)) {
+  if ((!profileIds || profileIds.length === 0) && (!storyIds || storyIds.length === 0) && (!postId || postId.length > 64)) {
     return Response.json({ error: 'A valid post_id or profile_ids list is required' }, { status: 400, headers });
   }
 
@@ -81,6 +84,22 @@ Deno.serve(async (request: Request) => {
       if (signed?.signedUrl) avatarUrls[userId] = signed.signedUrl;
     }
     return Response.json({ avatar_urls: avatarUrls, expires_in: 3600 }, { status: 200, headers: { ...headers, 'Cache-Control': 'no-store' } });
+  }
+
+  if (storyIds && storyIds.length > 0) {
+    const { data: stories, error: storiesError } = await userClient
+      .from('tu_stories').select('id, author_id, media_path').in('id', storyIds);
+    if (storiesError) return Response.json({ error: 'Story media is not accessible' }, { status: 404, headers });
+    const mediaUrls: Record<string, string> = {};
+    for (const story of stories ?? []) {
+      const storyId = typeof story.id === 'string' ? story.id : '';
+      const authorId = typeof story.author_id === 'string' ? story.author_id : '';
+      const mediaPath = typeof story.media_path === 'string' ? story.media_path : '';
+      if (!storyId || !authorId || !mediaPath || !mediaPath.startsWith(`${authorId}/`) || mediaPath.includes('..')) continue;
+      const { data: signed } = await adminClient.storage.from('talent-unbound-media').createSignedUrl(mediaPath, 3600);
+      if (signed?.signedUrl) mediaUrls[storyId] = signed.signedUrl;
+    }
+    return Response.json({ media_urls: mediaUrls, expires_in: 3600 }, { status: 200, headers: { ...headers, 'Cache-Control': 'no-store' } });
   }
 
   // Query through the caller's JWT so tu_posts RLS remains authoritative for visibility.
