@@ -53,8 +53,15 @@ function makeTestStore() {
     state = bootstrapSession(state, user, false);
   }
 
+  // Explicit trusted role fixture for authorization unit tests.
+  // Production sign-in must never infer this role from an email address.
   state = {
     ...state,
+    profiles: state.profiles.map((profile) =>
+      profile.userId === 'user_admin'
+        ? { ...profile, role: 'SUPER_ADMIN', verified: true }
+        : profile,
+    ),
     privateAccounts: {
       ...state.privateAccounts,
       user_alice: {
