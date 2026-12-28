@@ -16,7 +16,7 @@ create or replace function public.tu_create_profile_for_new_user()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 begin
   insert into public.tu_profiles (user_id, display_name)
