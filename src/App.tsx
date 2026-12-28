@@ -1514,7 +1514,7 @@ export function App() {
               onUpdateProfile={async (data) => {
                 try {
                   let avatarPath: string | null | undefined;
-                  if (data.avatarUrl?.startsWith('data:image/')) {
+                  if (supabaseConfigured && data.avatarUrl?.startsWith('data:image/')) {
                     const response = await fetch(data.avatarUrl);
                     const blob = await response.blob();
                     const extension = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : blob.type === 'image/gif' ? 'gif' : 'jpg';
@@ -1537,7 +1537,7 @@ export function App() {
                   }
                   setStore((prev) => {
                     const { next, error } = updateProfileData(prev, uid, { ...data, avatarUrl: resolvedAvatarUrl });
-                    setToast(error ?? 'Profile updated and synced to cloud');
+                    setToast(error ?? (supabaseConfigured ? 'Profile updated and synced to cloud' : 'Profile updated on this device'));
                     return next;
                   });
                 } catch (error) {
