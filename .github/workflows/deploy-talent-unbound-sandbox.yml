@@ -117,7 +117,18 @@ jobs:
           TOKEN_RESPONSE="$(curl --fail --silent --show-error -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" -d "grant_type=client_credentials" "$PAYPAL_BASE/v1/oauth2/token")"
           ACCESS_TOKEN="$(echo "$TOKEN_RESPONSE" | jq -r '.access_token')"
           test -n "$ACCESS_TOKEN" && test "$ACCESS_TOKEN" != "null"
-          EVENTS='["PAYMENT.CAPTURE.COMPLETED","PAYMENT.CAPTURE.REFUNDED","PAYMENT.CAPTURE.DENIED","BILLING.SUBSCRIPTION.ACTIVATED","BILLING.SUBSCRIPTION.CANCELLED","BILLING.SUBSCRIPTION.SUSPENDED","BILLING.SUBSCRIPTION.EXPIRED","BILLING.SUBSCRIPTION.PAYMENT.FAILED","PAYMENT.PAYOUTSBATCH.SUCCESS","PAYMENT.PAYOUTSBATCH.DENIED"]'
+          # Ask PayPal which event names this Sandbox REST app supports.
+          REQUESTED_EVENTS='["PAYMENT.CAPTURE.COMPLETED","PAYMENT.CAPTURE.REFUNDED","PAYMENT.CAPTURE.DENIED","PAYMENT.SALE.COMPLETED","BILLING.SUBSCRIPTION.ACTIVATED","BILLING.SUBSCRIPTION.CANCELLED","BILLING.SUBSCRIPTION.SUSPENDED","BILLING.SUBSCRIPTION.EXPIRED","BILLING.SUBSCRIPTION.PAYMENT.FAILED","PAYMENT.PAYOUTSBATCH.SUCCESS","PAYMENT.PAYOUTSBATCH.DENIED"]'
+          AVAILABLE_EVENTS="$(request_paypal GET "$PAYPAL_BASE/v1/notifications/webhooks-event-types")"
+          EVENTS="$(jq -cn --argjson wanted "$REQUESTED_EVENTS" --argjson available "$AVAILABLE_EVENTS" '$wanted | map(select(. as $name | any($available.event_types[]?; .name == $name)))')"
+          MISSING_EVENTS="$(jq -cn --argjson wanted "$REQUESTED_EVENTS" --argjson selected "$EVENTS" '$wanted - $selected')"
+          if [ "$EVENTS" = "[]" ]; then
+            echo "::error::PayPal Sandbox returned no supported event types for this app."
+            exit 1
+          fi
+          if [ "$MISSING_EVENTS" != "[]" ]; then
+            echo "::warning::Some requested PayPal event types are not supported by this Sandbox app and were excluded: $MISSING_EVENTS"
+          fi
           WEBHOOKS="$(request_paypal GET "$PAYPAL_BASE/v1/notifications/webhooks")"
           WEBHOOK_ID="$(echo "$WEBHOOKS" | jq -r --arg url "$WEBHOOK_URL" '.webhooks[]? | select(.url == $url) | .id' | head -n 1)"
           if [ -z "$WEBHOOK_ID" ]; then
