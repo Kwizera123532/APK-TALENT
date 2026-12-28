@@ -15,5 +15,16 @@
 .cxx
 local.properties
 .env
+.env.*
+!.env.example
 debug.keystore
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
 *-debug.log
+android/local.properties
+supabase/.temp
+

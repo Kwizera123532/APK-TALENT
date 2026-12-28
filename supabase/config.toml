@@ -1,0 +1,46 @@
+# Dedicated Talent Unbound Supabase Configuration
+# NEVER link this directory to the GRSEI Supabase project.
+project_id = "zrrswraouvjceoacrkhw"
+
+[auth]
+enabled = true
+site_url = "https://www.grseirefugeesports.org/talent-unbound"
+additional_redirect_urls = [
+  "https://www.grseirefugeesports.org/**",
+  "talentunbound://auth/callback"
+]
+jwt_expiry = 3600
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+double_confirm_changes = true
+
+[functions.delete-account]
+verify_jwt = true
+
+[functions.admin-action]
+verify_jwt = true
+
+[functions.live-token]
+verify_jwt = true
+
+[functions.cleanup-expired-stories]
+verify_jwt = false # Protected internally by timing-safe TU_CRON_SECRET or SUPER_ADMIN JWT
+
+[functions.payment-webhook]
+verify_jwt = false # Protected internally by HMAC-SHA256 webhook signature verification
+
+[functions.partner-program]
+verify_jwt = true
+
+[functions.record-qualified-view]
+verify_jwt = false # Accepts public guest video playback with server-side dedup & bot filtering
+
+[functions.chat-with-tu]
+verify_jwt = true
+
+[functions.support-ticket]
+verify_jwt = true
+

@@ -23,6 +23,7 @@ import {
   PostMediaGraphic,
 } from '../components/MediaHelpers';
 import type { AppStrings } from '../i18n/appStrings';
+import { getFeatureGates } from '../lib/supabaseConfig';
 import {
   GIFT_CATALOG,
   type LiveMessage,
@@ -170,6 +171,8 @@ export function LiveScreen({
     ? activeStreams.find((s) => s.id === activeStreamId) ?? null
     : null;
 
+  const featureGates = getFeatureGates();
+
   // --- FULL-SCREEN ACTIVE LIVE ROOM (Matches Showcase Panel 6) ---
   if (activeStream) {
     const messages = liveMessagesByStream[activeStream.id] ?? [];
@@ -245,6 +248,12 @@ export function LiveScreen({
             </div>
           </button>
         </div>
+
+        {!featureGates.liveStreamingEnabled && (
+          <div className="relative z-10 mx-4 mt-2 rounded-xl border border-[#ffb800]/35 bg-black/70 px-3 py-1.5 text-[10px] text-[#fde68a] backdrop-blur-md">
+            Live streaming server not connected — local room preview only. Paid gifts stay paused until providers are verified.
+          </div>
+        )}
 
         {/* Bottom Overlay: Scrolling Comments Left + Floating Hearts Right */}
         <div className="relative z-10 mt-auto flex flex-col gap-3 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
@@ -536,6 +545,12 @@ export function LiveScreen({
             Connect with your audience in real-time
           </p>
         </div>
+
+        {!featureGates.liveStreamingEnabled && (
+          <div className="mx-5 mt-3 rounded-2xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3.5 py-2 text-[11px] text-[#fde68a]">
+            LiveKit broadcast server is not configured yet. Going live runs local camera/studio preview only.
+          </div>
+        )}
 
         {/* Optional Stream Title Input */}
         <div className="mt-4 px-5">

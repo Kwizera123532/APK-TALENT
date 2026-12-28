@@ -69,6 +69,7 @@ import { formatCompactCount, verifyPin } from '../utils/securityUtils';
 
 export type StudioLaunchTab =
   | 'dashboard'
+  | 'partner'
   | 'artists'
   | 'wallet'
   | 'tools'
@@ -125,7 +126,8 @@ interface ProfileScreenProps {
   onUpdatePrivacy: (patch: Partial<PrivacySettings>) => void;
   onFreeUpCache: () => void;
   onDeletePost: (postId: string) => void;
-  onDeleteAccount: () => DeletionRequestRecord;
+  onVerifyPassword?: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteAccount: (password?: string) => Promise<DeletionRequestRecord> | DeletionRequestRecord;
   onUnblockUser: (targetUid: string) => void;
   onUnmuteUser?: (targetUid: string) => void;
   onToggleDeactivate?: (deactivated: boolean) => void;
@@ -133,6 +135,7 @@ interface ProfileScreenProps {
   onSubmitProblemReport?: (reason: string) => void;
   onOpenStudioTab?: (tab: StudioLaunchTab) => void;
   onOpenLiveStudio?: () => void;
+  onOpenSupport?: (mode: 'ai' | 'human') => void;
   onToggleFollow: (targetUid: string) => void;
   onMessageCreator: (creator: PublicProfile) => void;
   onBack?: () => void;
@@ -167,6 +170,7 @@ export function ProfileScreen({
   onUpdatePrivacy,
   onFreeUpCache,
   onDeletePost,
+  onVerifyPassword,
   onDeleteAccount,
   onUnblockUser,
   onUnmuteUser,
@@ -175,6 +179,7 @@ export function ProfileScreen({
   onSubmitProblemReport,
   onOpenStudioTab,
   onOpenLiveStudio,
+  onOpenSupport,
   onToggleFollow,
   onMessageCreator,
   onBack,
@@ -290,12 +295,14 @@ export function ProfileScreen({
   const [pin, setPin] = useState('');
   const [phone, setPhone] = useState(privateAccount?.phone ?? '');
 
-  // Delete account 4-step workflow state
+  // Delete account verified workflow state
   const [delChecked, setDelChecked] = useState(false);
   const [delEmailInput, setDelEmailInput] = useState('');
+  const [delPasswordInput, setDelPasswordInput] = useState('');
   const [delPinInput, setDelPinInput] = useState('');
   const [delPhrase, setDelPhrase] = useState('');
   const [delError, setDelError] = useState<string | null>(null);
+  const [delSubmitting, setDelSubmitting] = useState(false);
 
   const shareOrigin =
     typeof window !== 'undefined' ? window.location.origin : 'https://talentunbound.app';
@@ -581,6 +588,17 @@ export function ProfileScreen({
         setDelError('Email confirmation does not match your active account.');
         return;
       }
+      if (!delPasswordInput) {
+        setDelError('Enter your current account password to confirm deletion.');
+        return;
+      }
+      if (onVerifyPassword) {
+        const pwCheck = await onVerifyPassword(delPasswordInput);
+        if (!pwCheck.ok) {
+          setDelError(pwCheck.error ?? 'Password confirmation failed.');
+          return;
+        }
+      }
       if (has2FA) {
         const ok = await verifyPin(delPinInput, privateAccount?.twoFactorPinHash);
         if (!ok) {
@@ -592,8 +610,15 @@ export function ProfileScreen({
         setDelError('Please type DELETE to complete final confirmation.');
         return;
       }
-      const receipt = onDeleteAccount();
-      onToast(`Account deleted (${receipt.referenceId}). Session revoked.`);
+      setDelSubmitting(true);
+      try {
+        const receipt = await onDeleteAccount(delPasswordInput);
+        onToast(`Account deleted (${receipt.referenceId}). Session revoked.`);
+      } catch (err) {
+        setDelError(err instanceof Error ? err.message : 'Account deletion could not be completed.');
+      } finally {
+        setDelSubmitting(false);
+      }
     };
 
     return (
@@ -649,6 +674,14 @@ export function ProfileScreen({
               placeholder={`Confirm email (${privateAccount?.email || 'your email'})`}
               className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#ec008c]"
             />
+            <input
+              type="password"
+              value={delPasswordInput}
+              onChange={(e) => setDelPasswordInput(e.target.value)}
+              placeholder="Re-enter your current password"
+              autoComplete="current-password"
+              className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#ec008c]"
+            />
             {has2FA && (
               <input
                 type="password"
@@ -685,11 +718,12 @@ export function ProfileScreen({
 
             <button
               type="button"
+              disabled={delSubmitting}
               onClick={handleConfirmDeleteAccount}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#e11d48] font-display text-sm font-bold text-white hover:bg-[#be123c] cursor-pointer"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#e11d48] font-display text-sm font-bold text-white hover:bg-[#be123c] disabled:opacity-50 cursor-pointer"
             >
               <Trash2 className="h-4 w-4" />
-              <span>Permanently Delete My Account</span>
+              <span>{delSubmitting ? 'Deleting Account...' : 'Permanently Delete My Account'}</span>
             </button>
           </div>
         </div>
@@ -1168,6 +1202,33 @@ export function ProfileScreen({
               Support &amp; About
             </p>
             <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
+              <button
+                type="button"
+                onClick={() => onOpenSupport?.('ai')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
+              >
+                <Sparkles className="h-4 w-4 text-[#ff79c6]" />
+                <span className="flex-1 text-sm font-bold text-white">CHAT WITH TU (AI Support)</span>
+                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenSupport?.('human')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
+              >
+                <ShieldCheck className="h-4 w-4 text-[#10d981]" />
+                <span className="flex-1 text-sm font-bold text-white">CHAT TO HUMAN (Live Team)</span>
+                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenStudioTab?.('partner')}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-white/5 cursor-pointer"
+              >
+                <ShieldCheck className="h-4 w-4 text-[#fde047]" />
+                <span className="flex-1 text-sm font-medium">Partner Program, Premium &amp; Verify</span>
+                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+              </button>
               <button
                 type="button"
                 onClick={() => openDetail('help_centre')}

@@ -1,0 +1,29 @@
+name: Talent Unbound Story Cleanup Fallback
+
+on:
+  schedule:
+    # Runs every hour at minute 20 (fallback if pg_cron / pg_net is unavailable)
+    - cron: "20 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup-stories:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Invoke cleanup-expired-stories Edge Function
+        env:
+          TU_CRON_SECRET: ${{ secrets.TU_CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TU_CRON_SECRET}" ]; then
+            echo "::warning::TU_CRON_SECRET is not configured. Skipping fallback Story cleanup run."
+            exit 0
+          fi
+          curl --fail --silent --show-error -X POST \
+            -H "Content-Type: application/json" \
+            -H "x-tu-cron-secret: ${TU_CRON_SECRET}" \
+            -d '{"batchSize": 50}' \
+            "https://zrrswraouvjceoacrkhw.supabase.co/functions/v1/cleanup-expired-stories"

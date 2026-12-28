@@ -19,7 +19,6 @@ import {
   Radio,
   ReceiptText,
   Settings,
-  Shield,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -33,29 +32,52 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
+import { AdminModerationPanel } from '../components/AdminModerationPanel';
+import { CoinBankWalletPanel } from '../components/CoinBankWalletPanel';
 import { CreatorAvatar } from '../components/MediaHelpers';
+import { PartnerProgramPanel } from '../components/PartnerProgramPanel';
 import { WorkWithArtistsView } from '../components/WorkWithArtistsView';
 import type { PostDraft } from '../data/store';
 import type { AppStrings } from '../i18n/appStrings';
+import { getFeatureGates } from '../lib/supabaseConfig';
 import {
   OFFICIAL_APP_ICON,
   type AdCampaign,
   type ArtistSound,
   type AuditLogEntry,
+  type CreatorStory,
+  type LiveStream,
   type ModerationReport,
   type PrivateAccount,
   type PublicProfile,
   type SocialPost,
   type SoundSubmission,
+  type StoryCleanupLog,
   type UserRole,
   type WalletTransaction,
 } from '../types/talent';
+import { computeWalletLedgerSummary } from '../utils/ledgerUtils';
 import {
-  ROLE_LABELS,
-  canAccessAdminConsole,
-  canManageRoles,
-  canViewAuditLogs,
-} from '../utils/securityPolicy';
+  DEFAULT_PLATFORM_CONFIG,
+  type AgeIdentityVerification,
+  type AiSupportMessage,
+  type AppealRecord,
+  type BankPayoutRequest,
+  type BankPayoutStatus,
+  type CoinLedgerEntry,
+  type CoinWallet,
+  type HumanSupportAssignment,
+  type HumanSupportTicket,
+  type PartnerApplication,
+  type PartnerApplicationStatus,
+  type PlatformConfiguration,
+  type PremiumSubscription,
+  type QualificationPeriod,
+  type QualifiedViewEvent,
+  type VerificationApplication,
+  type VerificationApplicationStatus,
+} from '../utils/monetizationUtils';
+import { canAccessAdminConsole } from '../utils/securityPolicy';
 import { formatCompactCount } from '../utils/securityUtils';
 import {
   computeRealStudioMetrics,
@@ -64,6 +86,7 @@ import {
 
 export type StudioTab =
   | 'dashboard'
+  | 'partner'
   | 'artists'
   | 'wallet'
   | 'tools'
@@ -79,10 +102,14 @@ interface StudioScreenProps {
   myPosts: SocialPost[];
   drafts?: PostDraft[];
   allProfiles: PublicProfile[];
+  allPosts?: SocialPost[];
+  allStories?: CreatorStory[];
+  liveStreams?: LiveStream[];
   campaigns: AdCampaign[];
   transactions: WalletTransaction[];
   reports: ModerationReport[];
   auditLogs?: AuditLogEntry[];
+  storyCleanupLogs?: StoryCleanupLog[];
   artistSounds?: ArtistSound[];
   soundSubmissions?: SoundSubmission[];
   initialTab?: StudioTab;
@@ -117,11 +144,83 @@ interface StudioScreenProps {
   onToggleArtistSound?: (soundId: string) => void;
   onUseSoundForVideo?: (soundId: string) => void;
   onAdminVerifyCreator: (targetUid: string, verified: boolean) => void;
-  onAdminResolveReport: (reportId: string) => void;
+  onAdminResolveReport: (
+    reportId: string,
+    options?: { status?: 'RESOLVED' | 'DISMISSED'; resolutionNotes?: string },
+  ) => void;
   onAdminChangeRole?: (targetUid: string, role: UserRole) => void;
   onAdminToggleSuspend?: (targetUid: string) => void;
+  onAdminModerateContent?: (
+    targetType: 'POST' | 'STORY',
+    targetId: string,
+    action: 'REMOVE' | 'RESTORE',
+    reason: string,
+  ) => void;
   onOpenLiveStudio: () => void;
   onOpenSettings: () => void;
+  allTransactions?: WalletTransaction[];
+  ageVerifications?: Record<string, AgeIdentityVerification>;
+  activeQualificationPeriod?: QualificationPeriod | null;
+  qualificationHistory?: QualificationPeriod[];
+  partnerApplications?: PartnerApplication[];
+  qualifiedViewEvents?: QualifiedViewEvent[];
+  premiumSubscriptions?: Record<string, PremiumSubscription>;
+  verificationApplications?: VerificationApplication[];
+  coinWallet?: CoinWallet | null;
+  coinLedger?: CoinLedgerEntry[];
+  bankWithdrawals?: BankPayoutRequest[];
+  appeals?: AppealRecord[];
+  aiSupportMessages?: Record<string, AiSupportMessage[]>;
+  supportTickets?: HumanSupportTicket[];
+  supportAssignments?: HumanSupportAssignment[];
+  platformConfig?: PlatformConfiguration;
+  onSubmitAgeIdentity?: (params: { birthDate: string; documentCountry: string }) => { error?: string };
+  onApplyPartner?: () => { error?: string };
+  onRequestPremium?: (termsAccepted: boolean) => { error?: string };
+  onSubmitVerificationApp?: (params: {
+    category: string;
+    legalName: string;
+    notabilitySummary: string;
+    documentRef: string;
+  }) => { error?: string };
+  onRequestBankWithdrawal?: (params: {
+    grossAmountUsd: number;
+    providerFeeUsd?: number;
+    currency: string;
+    beneficiaryName: string;
+    bankName: string;
+    bankCountry: string;
+    accountNumber: string;
+    swiftBic?: string;
+    idempotencyKey: string;
+  }) => { error?: string };
+  onAdminReviewPartnerApp?: (
+    applicationId: string,
+    decision: Extract<PartnerApplicationStatus, 'APPROVED' | 'REJECTED' | 'INFO_REQUESTED' | 'SUSPENDED'>,
+    reason: string,
+  ) => void;
+  onAdminReviewVerificationApp?: (
+    applicationId: string,
+    decision: Extract<VerificationApplicationStatus, 'APPROVED' | 'REJECTED' | 'DOCS_REQUESTED' | 'REVOKED'>,
+    reason: string,
+  ) => void;
+  onAdminTransitionBankWithdrawal?: (
+    payoutId: string,
+    nextStatus: BankPayoutStatus,
+    note: string,
+  ) => void;
+  onAdminReviewAppeal?: (
+    appealId: string,
+    decision: Extract<AppealRecord['status'], 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED'>,
+    note: string,
+  ) => void;
+  onAdminAssignSupportTicket?: (
+    ticketId: string,
+    agentName: string,
+    action: 'ASSIGNED' | 'TRANSFERRED' | 'CLOSED',
+  ) => void;
+  onAdminUpdatePlatformConfig?: (patch: Partial<PlatformConfiguration>) => void;
+  onToast?: (msg: string) => void;
 }
 
 const ACADEMY_LESSONS = [
@@ -187,10 +286,14 @@ export function StudioScreen({
   myPosts,
   drafts = [],
   allProfiles,
+  allPosts,
+  allStories = [],
+  liveStreams = [],
   campaigns,
   transactions,
   reports,
   auditLogs = [],
+  storyCleanupLogs = [],
   artistSounds = [],
   soundSubmissions = [],
   initialTab = 'dashboard',
@@ -209,9 +312,40 @@ export function StudioScreen({
   onAdminResolveReport,
   onAdminChangeRole,
   onAdminToggleSuspend,
+  onAdminModerateContent,
   onOpenLiveStudio,
   onOpenSettings,
+  allTransactions = [],
+  ageVerifications = {},
+  activeQualificationPeriod = null,
+  qualificationHistory = [],
+  partnerApplications = [],
+  qualifiedViewEvents = [],
+  premiumSubscriptions = {},
+  verificationApplications = [],
+  coinWallet = null,
+  coinLedger = [],
+  bankWithdrawals = [],
+  appeals = [],
+  aiSupportMessages = {},
+  supportTickets = [],
+  supportAssignments = [],
+  platformConfig = DEFAULT_PLATFORM_CONFIG,
+  onSubmitAgeIdentity,
+  onApplyPartner,
+  onRequestPremium,
+  onSubmitVerificationApp,
+  onRequestBankWithdrawal,
+  onAdminReviewPartnerApp,
+  onAdminReviewVerificationApp,
+  onAdminTransitionBankWithdrawal,
+  onAdminReviewAppeal,
+  onAdminAssignSupportTicket,
+  onAdminUpdatePlatformConfig,
+  onToast,
 }: StudioScreenProps) {
+  const featureGates = getFeatureGates();
+  const ledgerSummary = computeWalletLedgerSummary(transactions);
   const [view, setView] = useState<StudioTab>(initialTab);
   const [walletTab, setWalletTab] = useState<'transactions' | 'withdrawals'>('transactions');
   const [range, setRange] = useState<AnalyticsWindow>('30D');
@@ -271,6 +405,7 @@ export function StudioScreen({
   function renderTopTabs() {
     const tabs: { id: StudioTab; label: string }[] = [
       { id: 'dashboard', label: 'Dashboard' },
+      { id: 'partner', label: 'Partner' },
       { id: 'artists', label: 'Artists' },
       { id: 'wallet', label: 'Wallet' },
       { id: 'tools', label: 'Tools' },
@@ -320,7 +455,9 @@ export function StudioScreen({
                 </button>
               </div>
               <p className="rounded-xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3 py-2 text-[11px] text-[#fde68a]">
-                Preview mode: card checks run locally (Luhn check). Connect a live payment gateway before processing real funds.
+                {featureGates.livePaymentsEnabled
+                  ? 'Live payment processing is active. Card details are tokenized by the payment provider.'
+                  : 'Live money movement is disabled. Preview mode validates card format locally without charging real funds.'}
               </p>
               <input
                 value={cardNumber}
@@ -481,8 +618,13 @@ export function StudioScreen({
                   <X className="h-4 w-4" />
                 </button>
               </div>
+              {!featureGates.livePayoutsEnabled && (
+                <p className="rounded-xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3 py-2 text-[11px] text-[#fde68a]">
+                  Live payouts are currently disabled until a verified payment provider is configured. Requests are recorded as pending preview entries only.
+                </p>
+              )}
               <p className="text-xs text-[#a89bb8]">
-                Available: ${metrics.walletBalanceUsd.toFixed(2)}
+                Available earnings: ${(privateAccount?.totalEarningsUsd ?? 0).toFixed(2)} • Wallet balance: ${metrics.walletBalanceUsd.toFixed(2)}
               </p>
               <input
                 type="number"
@@ -704,7 +846,33 @@ export function StudioScreen({
 
       {renderTopTabs()}
 
-      {view === 'artists' ? (
+      {view === 'partner' ? (
+        <PartnerProgramPanel
+          myProfile={myProfile}
+          privateAccount={privateAccount}
+          activePeriod={activeQualificationPeriod}
+          qualificationHistory={qualificationHistory}
+          partnerApplications={partnerApplications}
+          qualifiedViewEvents={qualifiedViewEvents}
+          ageVerification={myProfile ? (ageVerifications[myProfile.userId] ?? null) : null}
+          premiumSubscription={myProfile ? (premiumSubscriptions[myProfile.userId] ?? null) : null}
+          verificationApplications={verificationApplications}
+          platformConfig={platformConfig}
+          onSubmitAgeIdentity={(p) =>
+            onSubmitAgeIdentity ? onSubmitAgeIdentity(p) : { error: 'Unavailable' }
+          }
+          onApplyPartner={() =>
+            onApplyPartner ? onApplyPartner() : { error: 'Unavailable' }
+          }
+          onRequestPremium={(accepted) =>
+            onRequestPremium ? onRequestPremium(accepted) : { error: 'Unavailable' }
+          }
+          onSubmitVerificationApp={(p) =>
+            onSubmitVerificationApp ? onSubmitVerificationApp(p) : { error: 'Unavailable' }
+          }
+          onToast={(msg) => onToast?.(msg)}
+        />
+      ) : view === 'artists' ? (
         <WorkWithArtistsView
           myUserId={myProfile?.userId ?? ''}
           walletBalanceUsd={metrics.walletBalanceUsd}
@@ -789,6 +957,27 @@ export function StudioScreen({
               </p>
             </div>
           </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="rounded-2xl border border-[#a855f7]/20 bg-[#12091e] px-3.5 py-2.5 flex items-center justify-between">
+              <span className="text-[#a89bb8]">Pending Payouts</span>
+              <span className="font-bold text-[#ffb800] tabular-nums">
+                ${ledgerSummary.pendingWithdrawalsUsd.toFixed(2)}
+              </span>
+            </div>
+            <div className="rounded-2xl border border-[#a855f7]/20 bg-[#12091e] px-3.5 py-2.5 flex items-center justify-between">
+              <span className="text-[#a89bb8]">Platform Fees (15%)</span>
+              <span className="font-bold text-[#fda4af] tabular-nums">
+                ${ledgerSummary.platformFeesUsd.toFixed(2)}
+              </span>
+            </div>
+          </div>
+
+          {!featureGates.livePaymentsEnabled && (
+            <div className="rounded-2xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3.5 py-2.5 text-[11px] text-[#fde68a]">
+              Live money movement is disabled in this build. Real deposits, paid gifts, and payouts stay paused until payment provider credentials and webhooks are verified.
+            </div>
+          )}
 
           <button
             type="button"
@@ -900,6 +1089,20 @@ export function StudioScreen({
               </div>
             );
           })()}
+
+          <CoinBankWalletPanel
+            myUserId={myProfile?.userId ?? ''}
+            coinWallet={coinWallet}
+            coinLedger={coinLedger}
+            bankWithdrawals={bankWithdrawals}
+            platformConfig={platformConfig}
+            onRequestBankWithdrawal={(params) =>
+              onRequestBankWithdrawal
+                ? onRequestBankWithdrawal(params)
+                : { error: 'Bank withdrawal service unavailable.' }
+            }
+            onToast={(msg) => onToast?.(msg)}
+          />
         </div>
       ) : view === 'advertise' ? (
         <div className="space-y-4 px-4">
@@ -1570,128 +1773,42 @@ export function StudioScreen({
             </p>
           </div>
 
-          {/* Admin Console (RBAC) */}
+          {/* Role-Gated Global Admin & Operations Console (24 sections) */}
           {(isAdminUser || canAccessAdminConsole(myProfile?.role)) && (
-            <div className="rounded-2xl border border-[#2da8ff]/35 bg-[#0e0717] p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-1.5 font-display text-sm font-bold text-[#2da8ff]">
-                  <Shield className="h-4 w-4" />
-                  Talent Unbound Administration (RBAC)
-                </h3>
-                <span className="rounded-full bg-[#2da8ff]/20 px-2 py-0.5 text-[9px] font-bold text-[#2da8ff]">
-                  {ROLE_LABELS[myProfile?.role ?? 'SUPER_ADMIN']}
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                {allProfiles.slice(0, 6).map((p) => (
-                  <div
-                    key={p.userId}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#170e26] px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-bold">
-                        {p.displayName}{' '}
-                        {p.suspended && (
-                          <span className="text-[9px] text-[#f43f5e]">(SUSPENDED)</span>
-                        )}
-                      </p>
-                      <p className="text-[10px] text-[#a89bb8]">
-                        {ROLE_LABELS[p.role ?? 'USER']}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {canManageRoles(myProfile?.role) && onAdminChangeRole && (
-                        <select
-                          value={p.role ?? 'CREATOR'}
-                          onChange={(e) =>
-                            onAdminChangeRole(p.userId, e.target.value as UserRole)
-                          }
-                          className="rounded-lg bg-[#241539] px-1.5 py-1 text-[10px] text-white outline-none"
-                        >
-                          <option value="USER">User</option>
-                          <option value="CREATOR">Creator</option>
-                          <option value="MODERATOR">Mod</option>
-                          <option value="GRSEI_ADMIN">Admin</option>
-                          <option value="SUPER_ADMIN">Super</option>
-                        </select>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onAdminVerifyCreator(p.userId, !p.verified)}
-                        className="rounded-full bg-[#2da8ff]/20 px-2 py-1 text-[10px] font-bold text-[#2da8ff] cursor-pointer"
-                      >
-                        {p.verified ? 'Verified' : 'Verify'}
-                      </button>
-                      {onAdminToggleSuspend && p.userId !== myProfile?.userId && (
-                        <button
-                          type="button"
-                          onClick={() => onAdminToggleSuspend(p.userId)}
-                          className="rounded-full bg-[#f43f5e]/20 px-2 py-1 text-[10px] font-bold text-[#fda4af] cursor-pointer"
-                        >
-                          {p.suspended ? 'Restore' : 'Suspend'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {reports.filter((r) => r.status !== 'RESOLVED').length > 0 && (
-                <div className="space-y-1.5 border-t border-white/10 pt-2">
-                  <p className="text-[10px] font-bold uppercase text-[#a89bb8]">
-                    Open Moderation Reports
-                  </p>
-                  {reports
-                    .filter((r) => r.status !== 'RESOLVED')
-                    .map((r) => (
-                      <div key={r.id} className="flex items-center justify-between text-xs">
-                        <span className="truncate text-[#ff79c6]">{r.reason}</span>
-                        <button
-                          type="button"
-                          onClick={() => onAdminResolveReport(r.id)}
-                          className="rounded-full bg-[#10d981]/20 px-2.5 py-1 text-[10px] font-bold text-[#10d981] cursor-pointer"
-                        >
-                          Resolve
-                        </button>
-                      </div>
-                    ))}
-                </div>
-              )}
-
-              {(isAdminUser || canViewAuditLogs(myProfile?.role)) &&
-                auditLogs.length > 0 && (
-                  <div className="space-y-1.5 border-t border-white/10 pt-2">
-                    <p className="text-[10px] font-bold uppercase text-[#a89bb8]">
-                      Security Audit Log ({auditLogs.length})
-                    </p>
-                    <div className="max-h-36 space-y-1 overflow-y-auto pr-1 no-scrollbar">
-                      {auditLogs.slice(0, 10).map((log) => (
-                        <div
-                          key={log.id}
-                          className="rounded-lg bg-black/50 px-2.5 py-1.5 text-[10px]"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-mono font-bold text-white/90">
-                              {log.action}
-                            </span>
-                            <span
-                              className={`font-bold ${
-                                log.outcome === 'ALLOWED'
-                                  ? 'text-[#10d981]'
-                                  : 'text-[#f43f5e]'
-                              }`}
-                            >
-                              {log.outcome}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 text-[#a89bb8]">{log.note}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-            </div>
+            <AdminModerationPanel
+              myProfile={myProfile}
+              allProfiles={allProfiles}
+              allPosts={allPosts ?? myPosts}
+              allStories={allStories}
+              liveStreams={liveStreams}
+              reports={reports}
+              auditLogs={auditLogs}
+              storyCleanupLogs={storyCleanupLogs}
+              allTransactions={allTransactions}
+              ageVerifications={ageVerifications}
+              partnerApplications={partnerApplications}
+              qualifiedViewEvents={qualifiedViewEvents}
+              premiumSubscriptions={premiumSubscriptions}
+              verificationApplications={verificationApplications}
+              coinLedger={coinLedger}
+              bankWithdrawals={bankWithdrawals}
+              appeals={appeals}
+              aiSupportMessages={aiSupportMessages}
+              supportTickets={supportTickets}
+              supportAssignments={supportAssignments}
+              platformConfig={platformConfig}
+              onVerifyCreator={onAdminVerifyCreator}
+              onChangeRole={onAdminChangeRole}
+              onToggleSuspend={onAdminToggleSuspend}
+              onModerateContent={onAdminModerateContent}
+              onResolveReport={onAdminResolveReport}
+              onReviewPartnerApp={onAdminReviewPartnerApp}
+              onReviewVerificationApp={onAdminReviewVerificationApp}
+              onTransitionBankWithdrawal={onAdminTransitionBankWithdrawal}
+              onReviewAppeal={onAdminReviewAppeal}
+              onAssignSupportTicket={onAdminAssignSupportTicket}
+              onUpdatePlatformConfig={onAdminUpdatePlatformConfig}
+            />
           )}
         </div>
       )}

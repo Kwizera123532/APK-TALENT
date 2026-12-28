@@ -27,12 +27,14 @@ import {
   type PublicProfile,
   type SocialPost,
   type SoundSubmission,
+  type StoryCleanupLog,
   type TransactionType,
   type UserRole,
   type VirtualGift,
   type WalletTransaction,
 } from '../types/talent';
 import { normalizeHandle } from '../utils/authValidators';
+import { isValidStoryStoragePath, STORY_TTL_MS } from '../utils/ledgerUtils';
 import {
   calculateFinancialSplit,
   generateSessionToken,
@@ -40,6 +42,24 @@ import {
   isSafeHttpUrl,
 } from '../utils/securityPolicy';
 import { hashPin, verifyPin } from '../utils/securityUtils';
+import {
+  DEFAULT_PLATFORM_CONFIG,
+  type AgeIdentityVerification,
+  type AiSupportMessage,
+  type AppealRecord,
+  type BankPayoutRequest,
+  type CoinLedgerEntry,
+  type CoinWallet,
+  type HumanSupportAssignment,
+  type HumanSupportMessage,
+  type HumanSupportTicket,
+  type PartnerApplication,
+  type PlatformConfiguration,
+  type PremiumSubscription,
+  type QualificationPeriod,
+  type QualifiedViewEvent,
+  type VerificationApplication,
+} from '../utils/monetizationUtils';
 
 export interface PostDraft {
   id: string;
@@ -87,8 +107,25 @@ export interface TalentStoreData {
   watchHistoryByUid: Record<string, string[]>;
   favoritesByUid: Record<string, string[]>;
   stories: CreatorStory[];
+  storyCleanupLogs: StoryCleanupLog[];
   artistSounds: ArtistSound[];
   soundSubmissions: SoundSubmission[];
+  ageVerifications?: Record<string, AgeIdentityVerification>;
+  qualificationPeriods?: Record<string, QualificationPeriod>;
+  qualificationHistory?: QualificationPeriod[];
+  partnerApplications?: PartnerApplication[];
+  qualifiedViewEvents?: QualifiedViewEvent[];
+  premiumSubscriptions?: Record<string, PremiumSubscription>;
+  verificationApplications?: VerificationApplication[];
+  coinWallets?: Record<string, CoinWallet>;
+  coinLedger?: CoinLedgerEntry[];
+  bankWithdrawals?: BankPayoutRequest[];
+  appeals?: AppealRecord[];
+  aiSupportMessages?: Record<string, AiSupportMessage[]>;
+  supportTickets?: HumanSupportTicket[];
+  supportMessages?: Record<string, HumanSupportMessage[]>;
+  supportAssignments?: HumanSupportAssignment[];
+  platformConfig?: PlatformConfiguration;
 }
 
 const STORAGE_KEY = 'talent_unbound_store_v3';
@@ -138,8 +175,25 @@ export function createInitialSeed(): TalentStoreData {
     watchHistoryByUid: {},
     favoritesByUid: {},
     stories: [],
+    storyCleanupLogs: [],
     artistSounds: [],
     soundSubmissions: [],
+    ageVerifications: {},
+    qualificationPeriods: {},
+    qualificationHistory: [],
+    partnerApplications: [],
+    qualifiedViewEvents: [],
+    premiumSubscriptions: {},
+    verificationApplications: [],
+    coinWallets: {},
+    coinLedger: [],
+    bankWithdrawals: [],
+    appeals: [],
+    aiSupportMessages: {},
+    supportTickets: [],
+    supportMessages: {},
+    supportAssignments: [],
+    platformConfig: { ...DEFAULT_PLATFORM_CONFIG },
   };
 }
 
@@ -162,7 +216,7 @@ export function loadStore(): TalentStoreData {
       (!parsed.session.expiresAt || parsed.session.expiresAt > now)
         ? parsed.session
         : null;
-    return {
+    const hydrated: TalentStoreData = {
       ...seed,
       ...parsed,
       session: validSession,
@@ -180,9 +234,29 @@ export function loadStore(): TalentStoreData {
       watchHistoryByUid: parsed.watchHistoryByUid ?? {},
       favoritesByUid: parsed.favoritesByUid ?? {},
       stories: Array.isArray(parsed.stories) ? parsed.stories : [],
+      storyCleanupLogs: Array.isArray(parsed.storyCleanupLogs) ? parsed.storyCleanupLogs : [],
       artistSounds: Array.isArray(parsed.artistSounds) ? parsed.artistSounds : [],
       soundSubmissions: Array.isArray(parsed.soundSubmissions) ? parsed.soundSubmissions : [],
+      ageVerifications: parsed.ageVerifications ?? {},
+      qualificationPeriods: parsed.qualificationPeriods ?? {},
+      qualificationHistory: Array.isArray(parsed.qualificationHistory) ? parsed.qualificationHistory : [],
+      partnerApplications: Array.isArray(parsed.partnerApplications) ? parsed.partnerApplications : [],
+      qualifiedViewEvents: Array.isArray(parsed.qualifiedViewEvents) ? parsed.qualifiedViewEvents : [],
+      premiumSubscriptions: parsed.premiumSubscriptions ?? {},
+      verificationApplications: Array.isArray(parsed.verificationApplications) ? parsed.verificationApplications : [],
+      coinWallets: parsed.coinWallets ?? {},
+      coinLedger: Array.isArray(parsed.coinLedger) ? parsed.coinLedger : [],
+      bankWithdrawals: Array.isArray(parsed.bankWithdrawals) ? parsed.bankWithdrawals : [],
+      appeals: Array.isArray(parsed.appeals) ? parsed.appeals : [],
+      aiSupportMessages: parsed.aiSupportMessages ?? {},
+      supportTickets: Array.isArray(parsed.supportTickets) ? parsed.supportTickets : [],
+      supportMessages: parsed.supportMessages ?? {},
+      supportAssignments: Array.isArray(parsed.supportAssignments) ? parsed.supportAssignments : [],
+      platformConfig: parsed.platformConfig
+        ? { ...DEFAULT_PLATFORM_CONFIG, ...parsed.platformConfig }
+        : { ...DEFAULT_PLATFORM_CONFIG },
     };
+    return pruneExpiredStoriesData(hydrated, now).next;
   } catch {
     return createInitialSeed();
   }
@@ -1327,6 +1401,51 @@ export function toggleFavoritePostData(
   };
 }
 
+export function pruneExpiredStoriesData(
+  state: TalentStoreData,
+  now = Date.now(),
+): { next: TalentStoreData; removedCount: number; rejectedPathsCount: number } {
+  const active: CreatorStory[] = [];
+  let removedCount = 0;
+  let rejectedPathsCount = 0;
+
+  for (const story of state.stories) {
+    const expired = !Number.isFinite(story.expiresAt) || story.expiresAt <= now;
+    if (expired) {
+      removedCount += 1;
+      if (story.storagePath && !isValidStoryStoragePath(story.storagePath, story.authorId)) {
+        rejectedPathsCount += 1;
+      }
+      continue;
+    }
+    active.push(story);
+  }
+
+  if (removedCount === 0) {
+    return { next: state, removedCount: 0, rejectedPathsCount: 0 };
+  }
+
+  const cleanupLog: StoryCleanupLog = {
+    id: makeId('scl'),
+    expiredFound: removedCount,
+    storiesRemoved: removedCount,
+    storagePathsRejected: rejectedPathsCount,
+    errorsCount: rejectedPathsCount,
+    note: `Removed ${removedCount} expired stor${removedCount === 1 ? 'y' : 'ies'} (>24h TTL).`,
+    ranAt: now,
+  };
+
+  return {
+    removedCount,
+    rejectedPathsCount,
+    next: {
+      ...state,
+      stories: active,
+      storyCleanupLogs: [cleanupLog, ...(state.storyCleanupLogs ?? [])].slice(0, 50),
+    },
+  };
+}
+
 export function addStoryData(
   state: TalentStoreData,
   uid: string,
@@ -1337,6 +1456,7 @@ export function addStoryData(
   const author = state.profiles.find((p) => p.userId === uid);
   if (author?.suspended) return state;
   const now = Date.now();
+  const cleaned = pruneExpiredStoriesData(state, now).next;
   const story: CreatorStory = {
     id: makeId('sty'),
     authorId: uid,
@@ -1345,11 +1465,11 @@ export function addStoryData(
     authorAvatar: author?.avatarUrl || state.session?.photoUrl || OFFICIAL_APP_ICON,
     text: clean,
     createdAt: now,
-    expiresAt: now + 86_400_000,
+    expiresAt: now + STORY_TTL_MS,
   };
   return {
-    ...state,
-    stories: [story, ...state.stories.filter((s) => s.expiresAt > now)].slice(0, 30),
+    ...cleaned,
+    stories: [story, ...cleaned.stories].slice(0, 30),
   };
 }
 

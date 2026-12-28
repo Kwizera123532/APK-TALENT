@@ -3,6 +3,7 @@ import {
   type AdCampaign,
   type AppNotification,
   type ModerationReport,
+  type ReportCategory,
   type UserRole,
   type WalletTransaction,
 } from '../types/talent';
@@ -533,6 +534,8 @@ export function submitReportData(
   targetType: 'POST' | 'USER' | 'LIVE',
   targetId: string,
   reason: string,
+  category: ReportCategory = 'OTHER',
+  evidenceRefs?: string[],
 ): TalentStoreData {
   if (!uid || !state.privateAccounts[uid]) return state;
   const now = Date.now();
@@ -541,8 +544,12 @@ export function submitReportData(
     reporterId: uid,
     targetType,
     targetId,
+    category,
     reason: reason.trim().slice(0, 300),
     status: 'OPEN',
+    assignedModeratorId: null,
+    resolutionNotes: null,
+    evidenceRefs: (evidenceRefs ?? []).slice(0, 5),
     createdAt: now,
     updatedAt: now,
   };
@@ -595,6 +602,7 @@ export function adminResolveReportData(
   state: TalentStoreData,
   actorUid: string,
   reportId: string,
+  options?: { status?: 'RESOLVED' | 'DISMISSED'; resolutionNotes?: string },
 ): TalentStoreData {
   const actorProfile = state.profiles.find((p) => p.userId === actorUid);
   const actorRole: UserRole = actorProfile?.role ?? 'USER';
@@ -612,11 +620,21 @@ export function adminResolveReportData(
       }),
     };
   }
+  const nextStatus = options?.status ?? 'RESOLVED';
+  const cleanNotes = options?.resolutionNotes?.trim().slice(0, 300) || null;
   const now = Date.now();
   return {
     ...state,
     reports: state.reports.map((r) =>
-      r.id === reportId ? { ...r, status: 'RESOLVED', updatedAt: now } : r,
+      r.id === reportId
+        ? {
+            ...r,
+            status: nextStatus,
+            assignedModeratorId: actorUid,
+            resolutionNotes: cleanNotes ?? r.resolutionNotes ?? null,
+            updatedAt: now,
+          }
+        : r,
     ),
     auditLogs: appendAuditLog(state.auditLogs, {
       action: 'REPORT_RESOLVED',
@@ -625,7 +643,7 @@ export function adminResolveReportData(
       targetType: 'REPORT',
       targetId: reportId,
       outcome: 'ALLOWED',
-      note: 'Moderation report marked resolved.',
+      note: `Moderation report marked ${nextStatus}${cleanNotes ? `: ${cleanNotes.slice(0, 100)}` : '.'}`,
     }),
   };
 }

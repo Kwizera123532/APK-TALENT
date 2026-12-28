@@ -71,6 +71,7 @@ function buildFixtureStore(): TalentStoreData {
     watchHistoryByUid: {},
     favoritesByUid: {},
     stories: [],
+    storyCleanupLogs: [],
     artistSounds: [],
     soundSubmissions: [],
   };

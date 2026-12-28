@@ -15,6 +15,7 @@ import {
   canModerate,
   canSuspendUser,
 } from '../utils/securityPolicy';
+import { verifyPin } from '../utils/securityUtils';
 import type { TalentStoreData } from './store';
 
 function makeId(prefix: string): string {
@@ -459,6 +460,24 @@ export function adminChangeRoleData(
       error: 'Only Super Administrators can assign roles.',
     };
   }
+  if (actorUid === targetUid) {
+    return {
+      next: {
+        ...state,
+        auditLogs: appendAuditLog(state.auditLogs, {
+          action: 'ROLE_CHANGED',
+          actorUid,
+          actorRole,
+          targetType: 'USER',
+          targetId: anonymizeActorId(targetUid),
+          outcome: 'DENIED',
+          note: 'Blocked self-role modification to prevent privilege escalation or lockout.',
+        }),
+      },
+      ok: false,
+      error: 'You cannot change your own role.',
+    };
+  }
   return {
     ok: true,
     next: {
@@ -474,6 +493,119 @@ export function adminChangeRoleData(
         targetId: anonymizeActorId(targetUid),
         outcome: 'ALLOWED',
         note: `Role updated to ${newRole}.`,
+      }),
+    },
+  };
+}
+
+export async function verifyAccountPasswordData(
+  state: TalentStoreData,
+  uid: string,
+  password: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!uid || !password) {
+    return { ok: false, error: 'Enter your current password to confirm.' };
+  }
+  const credEntry = Object.values(state.authCredentialsByEmail ?? {}).find(
+    (c) => c.uid === uid,
+  );
+  if (!credEntry) {
+    return {
+      ok: false,
+      error: 'No local password record found for this account.',
+    };
+  }
+  const matches = await verifyPin(password, credEntry.passwordHash);
+  if (!matches) {
+    return { ok: false, error: 'Password does not match your account.' };
+  }
+  return { ok: true };
+}
+
+export function adminModerateContentData(
+  state: TalentStoreData,
+  actorUid: string,
+  targetType: 'POST' | 'STORY',
+  targetId: string,
+  action: 'REMOVE' | 'RESTORE',
+  reason: string,
+): { next: TalentStoreData; ok: boolean; error?: string } {
+  const actorProfile = state.profiles.find((p) => p.userId === actorUid);
+  const actorRole: UserRole = actorProfile?.role ?? 'USER';
+  if (actorProfile?.suspended || !canModerate(actorRole)) {
+    return {
+      next: {
+        ...state,
+        auditLogs: appendAuditLog(state.auditLogs, {
+          action: action === 'REMOVE' ? 'CONTENT_REMOVED' : 'CONTENT_RESTORED',
+          actorUid,
+          actorRole,
+          targetType,
+          targetId,
+          outcome: 'DENIED',
+          note: 'Moderator privileges required to moderate content.',
+        }),
+      },
+      ok: false,
+      error: 'Moderator privileges required.',
+    };
+  }
+  const cleanReason = reason.trim().slice(0, 200) || (action === 'REMOVE' ? 'Community guidelines violation' : 'Restored by moderator');
+  const now = Date.now();
+
+  if (targetType === 'POST') {
+    const exists = state.posts.some((p) => p.id === targetId);
+    if (!exists) return { next: state, ok: false, error: 'Post not found.' };
+    return {
+      ok: true,
+      next: {
+        ...state,
+        posts: state.posts.map((p) =>
+          p.id === targetId
+            ? {
+                ...p,
+                removedByModeration: action === 'REMOVE',
+                removalReason: action === 'REMOVE' ? cleanReason : null,
+                updatedAt: now,
+              }
+            : p,
+        ),
+        auditLogs: appendAuditLog(state.auditLogs, {
+          action: action === 'REMOVE' ? 'CONTENT_REMOVED' : 'CONTENT_RESTORED',
+          actorUid,
+          actorRole,
+          targetType: 'POST',
+          targetId,
+          outcome: 'ALLOWED',
+          note: `${action === 'REMOVE' ? 'Removed' : 'Restored'} post: ${cleanReason}`,
+        }),
+      },
+    };
+  }
+
+  const exists = state.stories.some((s) => s.id === targetId);
+  if (!exists) return { next: state, ok: false, error: 'Story not found.' };
+  return {
+    ok: true,
+    next: {
+      ...state,
+      stories: state.stories.map((s) =>
+        s.id === targetId
+          ? {
+              ...s,
+              removedByModeration: action === 'REMOVE',
+              removalReason: action === 'REMOVE' ? cleanReason : null,
+            }
+          : s,
+      ),
+      auditLogs: appendAuditLog(state.auditLogs, {
+        action: action === 'REMOVE' ? 'CONTENT_REMOVED' : 'CONTENT_RESTORED',
+        actorUid,
+        actorRole,
+        targetType: 'STORY',
+        targetId,
+        outcome: 'ALLOWED',
+        note: `${action === 'REMOVE' ? 'Removed' : 'Restored'} story: ${cleanReason}`,
       }),
     },
   };

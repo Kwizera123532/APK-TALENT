@@ -14,6 +14,7 @@ import { AuthScreen, type AuthScreenMode } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { StartupSplash } from './components/StartupSplash';
+import { SupportCenterView } from './components/SupportCenterView';
 import {
   addCommentData,
   addStoryData,
@@ -31,6 +32,7 @@ import {
   markAllNotificationsReadData,
   markConversationReadData,
   markNotInterestedData,
+  pruneExpiredStoriesData,
   publishArtistSoundData,
   recordWatchHistoryData,
   registerAccountData,
@@ -65,6 +67,7 @@ import {
 } from './data/storeStudio';
 import {
   adminChangeRoleData,
+  adminModerateContentData,
   adminToggleSuspendData,
   deleteAccountData,
   deleteCommentData,
@@ -73,7 +76,25 @@ import {
   inviteGuestToStreamData,
   updateGuestStatusData,
   updatePrivacySettingsData,
+  verifyAccountPasswordData,
 } from './data/storeSecurity';
+import {
+  adminAssignSupportTicketData,
+  adminReviewAppealData,
+  adminReviewPartnerApplicationData,
+  adminReviewVerificationData,
+  adminTransitionBankWithdrawalData,
+  adminUpdatePlatformConfigData,
+  appendAiSupportMessageData,
+  applyPartnerProgramData,
+  createSupportTicketData,
+  ensureQualificationPeriodData,
+  replySupportTicketData,
+  requestBankWithdrawalData,
+  requestPremiumSubscriptionData,
+  submitAgeIdentityData,
+  submitVerificationApplicationData,
+} from './data/storePlatform';
 import { stringsFor } from './i18n/appStrings';
 import { ChatScreen } from './screens/ChatScreen';
 import { FeedScreen } from './screens/FeedScreen';
@@ -124,6 +145,7 @@ export function App() {
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [showCreateSheet, setShowCreateSheet] = useState(false);
   const [preselectedSoundId, setPreselectedSoundId] = useState<string | null>(null);
+  const [showSupportMode, setShowSupportMode] = useState<'ai' | 'human' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [twoFactorUnlocked, setTwoFactorUnlocked] = useState(true);
   const [pinInput, setPinInput] = useState('');
@@ -178,6 +200,19 @@ export function App() {
     const timer = setInterval(check, 60_000);
     return () => clearInterval(timer);
   }, [store.session?.expiresAt]);
+
+  // Periodically remove expired (>24h) stories and record cleanup log
+  useEffect(() => {
+    const runCleanup = () => {
+      setStore((prev) => {
+        const res = pruneExpiredStoriesData(prev, Date.now());
+        return res.removedCount > 0 ? res.next : prev;
+      });
+    };
+    runCleanup();
+    const timer = setInterval(runCleanup, 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const strings = stringsFor(store.language);
   const session = store.session;
@@ -452,6 +487,10 @@ export function App() {
         .reduce((acc, c) => acc + (c.unreadCount ?? 0), 0)
     : 0;
   const transactions = uid ? store.transactions[uid] ?? [] : [];
+  const visiblePublicPosts = store.posts.filter((p) => !p.removedByModeration);
+  const visibleStories = store.stories.filter(
+    (s) => !s.removedByModeration && s.expiresAt > Date.now(),
+  );
   const myPosts = uid ? store.posts.filter((p) => p.authorId === uid) : [];
   const savedOfflinePosts = isGuest
     ? []
@@ -657,7 +696,7 @@ export function App() {
               isOnline={isOnline}
               preferredLanguage={store.language}
               userInterests={uid ? (store.interestsByUid[uid] ?? []) : []}
-              posts={store.posts}
+              posts={visiblePublicPosts}
               cachedOfflinePosts={savedOfflinePosts}
               liveStreams={store.liveStreams}
               profiles={store.profiles}
@@ -785,7 +824,7 @@ export function App() {
               isGuest={isGuest}
               liveStreams={store.liveStreams}
               profiles={store.profiles}
-              posts={store.posts}
+              posts={visiblePublicPosts}
               activeStreamId={activeLiveId}
               liveMessagesByStream={store.liveMessages}
               privateAccount={privateAccount}
@@ -881,7 +920,7 @@ export function App() {
               initialSubTab={inboxSubTab}
               conversations={store.conversations}
               notifications={notifications}
-              stories={store.stories}
+              stories={visibleStories}
               profiles={store.profiles}
               blockedUids={blockedUids}
               activityStatus={privateAccount?.privacySettings?.activityStatus ?? true}
@@ -995,13 +1034,106 @@ export function App() {
               myPosts={myPosts}
               drafts={store.drafts[uid] ?? []}
               allProfiles={store.profiles}
+              allPosts={store.posts}
+              allStories={store.stories}
+              liveStreams={store.liveStreams}
               campaigns={myCampaigns}
               transactions={transactions}
               reports={visibleReports}
               auditLogs={store.auditLogs}
+              storyCleanupLogs={store.storyCleanupLogs}
               artistSounds={store.artistSounds}
               soundSubmissions={store.soundSubmissions}
+              allTransactions={Object.values(store.transactions).flat()}
+              ageVerifications={store.ageVerifications}
+              activeQualificationPeriod={uid ? (store.qualificationPeriods?.[uid] ?? null) : null}
+              qualificationHistory={store.qualificationHistory}
+              partnerApplications={store.partnerApplications}
+              qualifiedViewEvents={store.qualifiedViewEvents}
+              premiumSubscriptions={store.premiumSubscriptions}
+              verificationApplications={store.verificationApplications}
+              coinWallet={uid ? (store.coinWallets?.[uid] ?? null) : null}
+              coinLedger={store.coinLedger}
+              bankWithdrawals={store.bankWithdrawals}
+              appeals={store.appeals}
+              aiSupportMessages={store.aiSupportMessages}
+              supportTickets={store.supportTickets}
+              supportAssignments={store.supportAssignments}
+              platformConfig={store.platformConfig}
               initialTab={studioInitialTab}
+              onToast={setToast}
+              onSubmitAgeIdentity={(params) => {
+                const res = submitAgeIdentityData(store, uid, params);
+                if (res.error) return { error: res.error };
+                setStore(res.next);
+                return {};
+              }}
+              onApplyPartner={() => {
+                const res = applyPartnerProgramData(store, uid);
+                if (res.error) return { error: res.error };
+                setStore(res.next);
+                return {};
+              }}
+              onRequestPremium={(termsAccepted) => {
+                const res = requestPremiumSubscriptionData(store, uid, termsAccepted);
+                if (res.error) return { error: res.error };
+                setStore(res.next);
+                return {};
+              }}
+              onSubmitVerificationApp={(params) => {
+                const res = submitVerificationApplicationData(store, uid, params);
+                if (res.error) return { error: res.error };
+                setStore(res.next);
+                return {};
+              }}
+              onRequestBankWithdrawal={(params) => {
+                const res = requestBankWithdrawalData(store, uid, params);
+                if (res.error) return { error: res.error };
+                setStore(res.next);
+                return {};
+              }}
+              onAdminReviewPartnerApp={(appId, decision, reason) => {
+                setStore((prev) => {
+                  const res = adminReviewPartnerApplicationData(prev, uid, appId, decision, reason);
+                  setToast(res.ok ? `Partner application ${decision}` : res.error ?? 'Denied');
+                  return res.next;
+                });
+              }}
+              onAdminReviewVerificationApp={(appId, decision, reason) => {
+                setStore((prev) => {
+                  const res = adminReviewVerificationData(prev, uid, appId, decision, reason);
+                  setToast(res.ok ? `Verification ${decision}` : res.error ?? 'Denied');
+                  return res.next;
+                });
+              }}
+              onAdminTransitionBankWithdrawal={(payoutId, nextStatus, note) => {
+                setStore((prev) => {
+                  const res = adminTransitionBankWithdrawalData(prev, uid, payoutId, nextStatus, note);
+                  setToast(res.ok ? `Withdrawal moved to ${nextStatus}` : res.error ?? 'Denied');
+                  return res.next;
+                });
+              }}
+              onAdminReviewAppeal={(appealId, decision, note) => {
+                setStore((prev) => {
+                  const res = adminReviewAppealData(prev, uid, appealId, decision, note);
+                  setToast(res.ok ? `Appeal ${decision}` : res.error ?? 'Denied');
+                  return res.next;
+                });
+              }}
+              onAdminAssignSupportTicket={(ticketId, agentName, action) => {
+                setStore((prev) => {
+                  const res = adminAssignSupportTicketData(prev, uid, ticketId, agentName, action);
+                  setToast(res.ok ? `Ticket ${action}: ${agentName}` : res.error ?? 'Denied');
+                  return res.next;
+                });
+              }}
+              onAdminUpdatePlatformConfig={(patch) => {
+                setStore((prev) => {
+                  const res = adminUpdatePlatformConfigData(prev, uid, patch);
+                  setToast(res.ok ? 'Platform configuration updated' : res.error ?? 'Denied');
+                  return res.next;
+                });
+              }}
               onDeletePost={(postId) => {
                 setStore((prev) => {
                   const res = deletePostData(prev, uid, postId);
@@ -1102,9 +1234,11 @@ export function App() {
                 );
                 setToast('Creator verification processed');
               }}
-              onAdminResolveReport={(reportId) => {
-                setStore((prev) => adminResolveReportData(prev, uid, reportId));
-                setToast('Report resolution processed');
+              onAdminResolveReport={(reportId, options) => {
+                setStore((prev) =>
+                  adminResolveReportData(prev, uid, reportId, options),
+                );
+                setToast(`Report marked ${options?.status ?? 'RESOLVED'}`);
               }}
               onAdminChangeRole={(targetUid, role) => {
                 setStore((prev) => {
@@ -1117,6 +1251,24 @@ export function App() {
                 setStore((prev) => {
                   const res = adminToggleSuspendData(prev, uid, targetUid);
                   setToast(res.ok ? 'Account status updated' : res.error ?? 'Denied');
+                  return res.next;
+                });
+              }}
+              onAdminModerateContent={(targetType, targetId, action, reason) => {
+                setStore((prev) => {
+                  const res = adminModerateContentData(
+                    prev,
+                    uid,
+                    targetType,
+                    targetId,
+                    action,
+                    reason,
+                  );
+                  setToast(
+                    res.ok
+                      ? `${targetType === 'POST' ? 'Post' : 'Story'} ${action === 'REMOVE' ? 'removed' : 'restored'}`
+                      : res.error ?? 'Denied',
+                  );
                   return res.next;
                 });
               }}
@@ -1253,6 +1405,9 @@ export function App() {
                   return res.next;
                 });
               }}
+              onVerifyPassword={(password) =>
+                verifyAccountPasswordData(store, uid, password)
+              }
               onDeleteAccount={() => {
                 const { next, record } = deleteAccountData(
                   store,
@@ -1300,9 +1455,13 @@ export function App() {
                 );
               }}
               onOpenStudioTab={(tab) => {
+                if (tab === 'partner' && uid) {
+                  setStore((prev) => ensureQualificationPeriodData(prev, uid).next);
+                }
                 setStudioInitialTab(tab);
                 setActiveTab('studio');
               }}
+              onOpenSupport={(mode) => setShowSupportMode(mode)}
               onOpenLiveStudio={() => setShowLiveStudio(true)}
               onToggleFollow={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
@@ -1559,6 +1718,44 @@ export function App() {
             onClose={() => setShowLiveStudio(false)}
             onToast={setToast}
           />
+        </div>
+      )}
+
+      {/* CHAT WITH TU (AI Support) & CHAT TO HUMAN (Live Team) */}
+      {showSupportMode && !isGuest && (
+        <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/95">
+          <div className="h-full w-full max-w-[460px] bg-black sm:h-[94dvh] sm:max-h-[900px] sm:rounded-[36px] sm:border sm:border-[#a855f7]/30 overflow-hidden">
+            <SupportCenterView
+              initialMode={showSupportMode}
+              myUserId={uid}
+              aiMessages={store.aiSupportMessages?.[uid] ?? []}
+              tickets={store.supportTickets ?? []}
+              ticketMessages={store.supportMessages ?? {}}
+              aiContext={{
+                followersCount: myProfile?.followersCount ?? 0,
+                periodQualifiedViews: store.qualificationPeriods?.[uid]?.periodQualifiedViews ?? 0,
+                identityStatus: store.ageVerifications?.[uid]?.identityStatus ?? 'UNVERIFIED',
+                partnerStatus: myProfile?.monetized ? 'PARTNER' : 'QUALIFYING',
+              }}
+              onBack={() => setShowSupportMode(null)}
+              onAppendAiMessage={(role, content) =>
+                setStore((prev) => appendAiSupportMessageData(prev, uid, role, content))
+              }
+              onCreateTicket={(params) => {
+                const res = createSupportTicketData(store, uid, params);
+                if (res.error) return { error: res.error };
+                setStore(res.next);
+                return { ticketId: res.ticketId };
+              }}
+              onReplyTicket={(ticketId, body, attachmentName) => {
+                const res = replySupportTicketData(store, uid, ticketId, body, { attachmentName });
+                if (res.error) return { error: res.error };
+                setStore(res.next);
+                return {};
+              }}
+              onToast={setToast}
+            />
+          </div>
         </div>
       )}
     </div>

@@ -71,8 +71,21 @@ export interface CreatorStory {
   authorHandle: string;
   authorAvatar: string | null;
   text: string;
+  storagePath?: string | null;
+  removedByModeration?: boolean;
+  removalReason?: string | null;
   createdAt: number;
   expiresAt: number;
+}
+
+export interface StoryCleanupLog {
+  id: string;
+  expiredFound: number;
+  storiesRemoved: number;
+  storagePathsRejected: number;
+  errorsCount: number;
+  note: string;
+  ranAt: number;
 }
 
 export interface PublicProfile {
@@ -214,6 +227,8 @@ export interface SocialPost {
   boosted: boolean;
   sponsored: boolean;
   monetizedAd: boolean;
+  removedByModeration?: boolean;
+  removalReason?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -325,13 +340,27 @@ export interface AdCampaign {
   updatedAt: number;
 }
 
+export type ReportCategory =
+  | 'SPAM'
+  | 'HARASSMENT'
+  | 'HATE_SPEECH'
+  | 'NUDITY'
+  | 'SCAM_FRAUD'
+  | 'IMPERSONATION'
+  | 'COPYRIGHT'
+  | 'OTHER';
+
 export interface ModerationReport {
   id: string;
   reporterId: string;
   targetType: 'POST' | 'USER' | 'LIVE';
   targetId: string;
+  category?: ReportCategory;
   reason: string;
-  status: 'OPEN' | 'REVIEWED' | 'RESOLVED';
+  status: 'OPEN' | 'REVIEWED' | 'RESOLVED' | 'DISMISSED';
+  assignedModeratorId?: string | null;
+  resolutionNotes?: string | null;
+  evidenceRefs?: string[];
   createdAt: number;
   updatedAt: number;
 }
@@ -341,8 +370,12 @@ export interface AuditLogEntry {
   action:
     | 'POST_DELETED'
     | 'COMMENT_DELETED'
+    | 'CONTENT_REMOVED'
+    | 'CONTENT_RESTORED'
     | 'UNAUTHORIZED_DELETE_ATTEMPT'
     | 'ACCOUNT_DELETION_COMPLETED'
+    | 'ACCOUNT_DELETION_FAILED'
+    | 'STORY_CLEANUP'
     | 'ROLE_CHANGED'
     | 'USER_SUSPENDED'
     | 'USER_UNSUSPENDED'
@@ -352,10 +385,29 @@ export interface AuditLogEntry {
     | 'LIVE_ENDED'
     | 'GUEST_REMOVED'
     | 'CACHE_CLEARED'
-    | 'PRIVACY_UPDATED';
+    | 'PRIVACY_UPDATED'
+    | 'PARTNER_REVIEWED'
+    | 'IDENTITY_REVIEWED'
+    | 'VERIFICATION_REVIEWED'
+    | 'BANK_PAYOUT_REVIEWED'
+    | 'APPEAL_REVIEWED'
+    | 'SUPPORT_ASSIGNED'
+    | 'PLATFORM_CONFIG_UPDATED';
   actorHash: string;
   actorRole: UserRole;
-  targetType: 'POST' | 'COMMENT' | 'USER' | 'LIVE' | 'REPORT' | 'SYSTEM';
+  targetType:
+    | 'POST'
+    | 'COMMENT'
+    | 'STORY'
+    | 'USER'
+    | 'LIVE'
+    | 'REPORT'
+    | 'SYSTEM'
+    | 'PARTNER'
+    | 'PAYOUT'
+    | 'VERIFICATION'
+    | 'APPEAL'
+    | 'SUPPORT';
   targetId: string;
   outcome: 'ALLOWED' | 'DENIED';
   note: string;
