@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { createTalentPost, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, signOutFromSupabase, supabase, supabaseConfigured, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, createTalentPost, deleteTalentComment, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, signOutFromSupabase, supabase, supabaseConfigured, toggleTalentFollow, toggleTalentPostLike, unsaveTalentPost, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -778,26 +778,61 @@ export function App() {
               unreadMessagesCount={unreadMessagesCount}
               unreadNotifsCount={unreadNotifsCount}
               commentsByPost={store.comments}
-              onLikePost={(postId) => {
+              onLikePost={async (postId) => {
                 if (!requireAuthOrPrompt({ type: 'LIKE_POST', postId })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(likePostData(prev, uid, postId), uid, postId),
-                );
+                try {
+                  const liked = await toggleTalentPostLike(postId);
+                  setStore((prev) => {
+                    const current = prev.likedPostIds[uid] ?? [];
+                    const nextIds = liked
+                      ? (current.includes(postId) ? current : [...current, postId])
+                      : current.filter((id) => id !== postId);
+                    return recordWatchHistoryData({
+                      ...prev,
+                      likedPostIds: { ...prev.likedPostIds, [uid]: nextIds },
+                      posts: prev.posts.map((post) => post.id === postId
+                        ? { ...post, likesCount: Math.max(0, post.likesCount + (liked ? 1 : -1)) }
+                        : post),
+                    }, uid, postId);
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update like.');
+                }
               }}
               onSharePost={handleSharePost}
-              onAddComment={(postId, text) => {
+              onAddComment={async (postId, text) => {
                 if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId),
-                );
+                try {
+                  const saved = await addTalentComment(postId, text);
+                  setStore((prev) => {
+                    const next = addCommentData(prev, uid, postId, text);
+                    const list = next.comments[postId] ?? [];
+                    const lastIndex = list.length - 1;
+                    if (lastIndex < 0) return next;
+                    const createdAt = Date.parse(saved.created_at) || Date.now();
+                    const comments = [...list];
+                    comments[lastIndex] = { ...comments[lastIndex], id: saved.id, createdAt };
+                    return recordWatchHistoryData({
+                      ...next,
+                      comments: { ...next.comments, [postId]: comments },
+                    }, uid, postId);
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not publish comment.');
+                }
               }}
-              onDeleteComment={(postId, commentId) => {
+              onDeleteComment={async (postId, commentId) => {
                 if (isGuest) return;
-                setStore((prev) => {
-                  const res = deleteCommentData(prev, uid, postId, commentId);
-                  setToast(res.ok ? 'Comment deleted' : res.error ?? 'Denied');
-                  return res.next;
-                });
+                try {
+                  await deleteTalentComment(postId, commentId);
+                  setStore((prev) => {
+                    const res = deleteCommentData(prev, uid, postId, commentId);
+                    setToast(res.ok ? 'Comment deleted' : res.error ?? 'Denied');
+                    return res.next;
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not delete comment.');
+                }
               }}
               onToggleCommentLike={(commentId) => {
                 if (!requireAuthOrPrompt({ type: 'TOGGLE_COMMENT_LIKE', commentId })) return;
@@ -821,25 +856,41 @@ export function App() {
                   return res.next;
                 });
               }}
-              onSaveOffline={(post) => {
+              onSaveOffline={async (post) => {
                 if (!requireAuthOrPrompt({ type: 'SAVE_POST', postId: post.id })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(
-                    toggleFavoritePostData(
-                      toggleSaveOfflineData(prev, post, true),
+                try {
+                  await saveTalentPost(post.id);
+                  setStore((prev) =>
+                    recordWatchHistoryData(
+                      toggleFavoritePostData(
+                        toggleSaveOfflineData(prev, post, true),
+                        uid,
+                        post.id,
+                      ),
                       uid,
                       post.id,
                     ),
-                    uid,
-                    post.id,
-                  ),
-                );
-                setToast('Saved offline & added to Favorites');
+                  );
+                  setToast('Saved offline & added to Favorites');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not save post.');
+                }
               }}
-              onFollowCreator={(targetUid) => {
+              onFollowCreator={async (targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
-                setStore((prev) => followCreatorData(prev, uid, targetUid));
-                setToast('Follow updated!');
+                try {
+                  const following = await toggleTalentFollow(targetUid);
+                  setStore((prev) => {
+                    const current = prev.followedUids[uid] ?? [];
+                    const nextIds = following
+                      ? (current.includes(targetUid) ? current : [...current, targetUid])
+                      : current.filter((id) => id !== targetUid);
+                    return { ...prev, followedUids: { ...prev.followedUids, [uid]: nextIds } };
+                  });
+                  setToast(following ? 'Creator followed!' : 'Creator unfollowed.');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update follow.');
+                }
               }}
               onBlockUser={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId: targetUid, reason: 'Block user' })) return;
