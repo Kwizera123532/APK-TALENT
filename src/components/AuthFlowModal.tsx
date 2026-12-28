@@ -56,8 +56,8 @@ export function AuthFlowModal({
       displayName: name || (session.user.email ?? email).split('@')[0],
       photoUrl: null,
       sessionToken: session.access_token,
-      issuedAt: now,
-      expiresAt: session.expires_at ?? now + (session.expires_in ?? 3600),
+      issuedAt: Date.now(),
+      expiresAt: (session.expires_at ?? now + (session.expires_in ?? 3600)) * 1000,
     });
     onClose();
   };
