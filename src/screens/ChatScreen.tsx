@@ -46,7 +46,7 @@ interface ChatScreenProps {
   onTogglePush: (enabled: boolean) => void;
   onMarkNotificationRead: (notifId: string) => void;
   onMarkAllNotificationsRead?: () => void;
-  onAddStory?: (text: string) => void;
+  onAddStory?: (text: string, file?: File) => Promise<boolean>;
   onSelectConversation: (convId: string | null) => void;
   onStartChatWith: (creator: PublicProfile) => void;
   onSendMessage: (conv: Conversation, text: string) => void;
@@ -102,6 +102,8 @@ export function ChatScreen({
   const [showThreadMenu, setShowThreadMenu] = useState(false);
   const [showStoryComposer, setShowStoryComposer] = useState(false);
   const [storyText, setStoryText] = useState('');
+  const [storyFile, setStoryFile] = useState<File | null>(null);
+  const [storySubmitting, setStorySubmitting] = useState(false);
   const [viewingStory, setViewingStory] = useState<CreatorStory | null>(null);
 
   const myConvs = conversations.filter(
@@ -663,18 +665,30 @@ export function ChatScreen({
               placeholder="Share a quick update with your followers..."
               className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#ec008c]"
             />
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-[#a855f7]/40 bg-[#1c102d] px-3.5 py-3 text-xs text-[#e9d5ff]">
+              <ImageIcon className="h-4 w-4 text-[#ff79c6]" />
+              <span className="min-w-0 flex-1 truncate">{storyFile ? storyFile.name : 'Add a photo or video (optional)'}</span>
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => setStoryFile(e.target.files?.[0] ?? null)} />
+            </label>
+            {storyFile && <button type="button" onClick={() => setStoryFile(null)} className="text-left text-[10px] text-[#ff79c6]">Remove selected media</button>}
             <button
               type="button"
-              disabled={!storyText.trim()}
-              onClick={() => {
-                onAddStory?.(storyText);
-                setStoryText('');
-                setShowStoryComposer(false);
-                onToast?.('Story posted for 24 hours!');
+              disabled={storySubmitting || (!storyText.trim() && !storyFile)}
+              onClick={async () => {
+                if (!onAddStory || storySubmitting) return;
+                setStorySubmitting(true);
+                const success = await onAddStory(storyText, storyFile ?? undefined);
+                setStorySubmitting(false);
+                if (success) {
+                  setStoryText('');
+                  setStoryFile(null);
+                  setShowStoryComposer(false);
+                  onToast?.('Story posted for 24 hours!');
+                }
               }}
               className="h-11 w-full rounded-xl bg-[#ec008c] text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
             >
-              Post Story
+              {storySubmitting ? 'Uploading…' : 'Post Story'}
             </button>
           </div>
         </div>
@@ -707,9 +721,9 @@ export function ChatScreen({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="min-h-[90px] text-center font-display text-lg font-bold leading-relaxed text-white flex items-center justify-center">
-              {viewingStory.text}
-            </p>
+            {viewingStory.mediaUrl && viewingStory.mediaType === 'IMAGE' && <img src={viewingStory.mediaUrl} alt="Story media" className="max-h-[55vh] w-full rounded-2xl object-contain" />}
+            {viewingStory.mediaUrl && viewingStory.mediaType === 'VIDEO' && <video src={viewingStory.mediaUrl} controls playsInline className="max-h-[55vh] w-full rounded-2xl bg-black object-contain" />}
+            {viewingStory.text && <p className="min-h-[40px] text-center font-display text-lg font-bold leading-relaxed text-white flex items-center justify-center">{viewingStory.text}</p>}
             <button
               type="button"
               onClick={() => setViewingStory(null)}
