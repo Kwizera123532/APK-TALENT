@@ -1629,14 +1629,10 @@ export function App() {
                 });
               }}
               onDeleteAccount={() => {
-                const { next, record } = deleteAccountData(
-                  store,
-                  uid,
-                  'APP_SETTINGS',
-                );
-                setStore(next);
-                setToast(`Account deleted (${record.referenceId})`);
-                return record;
+                // Never simulate permanent deletion in local state. This action
+                // stays blocked until server-side identity re-authentication,
+                // storage cleanup, auth.users deletion, and audit handling exist.
+                throw new Error('Secure account deletion is not deployed yet. No account data has been deleted. Please contact support for assistance.');
               }}
               onUnblockUser={async (targetUid) => {
                 try {
