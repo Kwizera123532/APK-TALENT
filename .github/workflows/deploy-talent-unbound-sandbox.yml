@@ -1,0 +1,116 @@
+name: Deploy Talent Unbound Sandbox Backend
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_branch:
+        description: "Branch to deploy"
+        required: true
+        default: "feat/talent-unbound-paypal-backend"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: talent-unbound-supabase-sandbox
+  cancel-in-progress: false
+
+jobs:
+  deploy-sandbox:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PAYPAL_CLIENT_ID: ${{ secrets.PAYPAL_CLIENT_ID }}
+      PAYPAL_CLIENT_SECRET: ${{ secrets.PAYPAL_CLIENT_SECRET }}
+      TALENT_UNBOUND_COIN_PACKS_JSON: ${{ secrets.TALENT_UNBOUND_COIN_PACKS_JSON }}
+      TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON: ${{ secrets.TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON }}
+      APP_URL: ${{ secrets.APP_URL }}
+      APP_ALLOWED_ORIGIN: ${{ secrets.APP_ALLOWED_ORIGIN }}
+      TALENT_UNBOUND_OWNER_EMAIL: ${{ secrets.TALENT_UNBOUND_OWNER_EMAIL }}
+    steps:
+      - name: Checkout deployment branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_branch }}
+
+      - name: Validate Sandbox deployment secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD PAYPAL_CLIENT_ID PAYPAL_CLIENT_SECRET TALENT_UNBOUND_COIN_PACKS_JSON TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON APP_URL APP_ALLOWED_ORIGIN TALENT_UNBOUND_OWNER_EMAIL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Link existing Supabase project
+        run: supabase link --project-ref sppegdlvstfbhovhparh
+
+      - name: Apply isolated Talent Unbound migrations
+        run: supabase db push --yes
+
+      - name: Configure server-only PayPal and app secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase secrets set --project-ref sppegdlvstfbhovhparh \
+            PAYPAL_ENV=sandbox \
+            PAYPAL_CLIENT_ID="$PAYPAL_CLIENT_ID" \
+            PAYPAL_CLIENT_SECRET="$PAYPAL_CLIENT_SECRET" \
+            TALENT_UNBOUND_COIN_PACKS_JSON="$TALENT_UNBOUND_COIN_PACKS_JSON" \
+            TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON="$TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON" \
+            APP_URL="$APP_URL" \
+            APP_ALLOWED_ORIGIN="$APP_ALLOWED_ORIGIN" \
+            TALENT_UNBOUND_OWNER_EMAIL="$TALENT_UNBOUND_OWNER_EMAIL"
+
+      - name: Deploy authenticated Edge Functions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for fn in paypal-create-order paypal-capture-order paypal-coin-catalog paypal-subscription-catalog paypal-create-subscription paypal-request-payout paypal-approve-payout paypal-admin-payouts paypal-reject-payout paypal-settle-mobile-payout; do
+            supabase functions deploy "$fn" --project-ref sppegdlvstfbhovhparh
+          done
+
+      - name: Deploy public PayPal webhook listener
+        run: supabase functions deploy paypal-webhook --no-verify-jwt --project-ref sppegdlvstfbhovhparh
+
+      - name: Create or reuse PayPal Sandbox webhook
+        id: webhook
+        shell: bash
+        run: |
+          set -euo pipefail
+          PAYPAL_BASE="https://api-m.sandbox.paypal.com"
+          WEBHOOK_URL="https://sppegdlvstfbhovhparh.supabase.co/functions/v1/paypal-webhook"
+          ACCESS_TOKEN="$(curl --fail --silent --show-error -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" -d "grant_type=client_credentials" "$PAYPAL_BASE/v1/oauth2/token" | jq -r '.access_token')"
+          test -n "$ACCESS_TOKEN" && test "$ACCESS_TOKEN" != "null"
+          WEBHOOKS="$(curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS_TOKEN" "$PAYPAL_BASE/v1/notifications/webhooks")"
+          WEBHOOK_ID="$(echo "$WEBHOOKS" | jq -r --arg url "$WEBHOOK_URL" '.webhooks[]? | select(.url == $url) | .id' | head -n 1)"
+          if [ -z "$WEBHOOK_ID" ]; then
+            EVENTS='["PAYMENT.CAPTURE.COMPLETED","PAYMENT.CAPTURE.REFUNDED","PAYMENT.CAPTURE.DENIED","BILLING.SUBSCRIPTION.ACTIVATED","BILLING.SUBSCRIPTION.CANCELLED","BILLING.SUBSCRIPTION.SUSPENDED","BILLING.SUBSCRIPTION.EXPIRED","BILLING.SUBSCRIPTION.PAYMENT.FAILED","PAYMENT.PAYOUTSBATCH.SUCCESS","PAYMENT.PAYOUTSBATCH.DENIED"]'
+            PAYLOAD="$(jq -n --arg url "$WEBHOOK_URL" --argjson events "$EVENTS" '{url:$url,event_types:($events | map({name:.}))}')"
+            CREATED="$(curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS_TOKEN" -H "Content-Type: application/json" -d "$PAYLOAD" "$PAYPAL_BASE/v1/notifications/webhooks")"
+            WEBHOOK_ID="$(echo "$CREATED" | jq -r '.id')"
+          fi
+          test -n "$WEBHOOK_ID" && test "$WEBHOOK_ID" != "null"
+          echo "::add-mask::$WEBHOOK_ID"
+          echo "webhook_id=$WEBHOOK_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Store PayPal webhook ID in Supabase
+        shell: bash
+        env:
+          PAYPAL_WEBHOOK_ID: ${{ steps.webhook.outputs.webhook_id }}
+        run: supabase secrets set --project-ref sppegdlvstfbhovhparh PAYPAL_WEBHOOK_ID="$PAYPAL_WEBHOOK_ID"
+
+      - name: Deployment summary
+        run: |
+          echo "Talent Unbound Sandbox migrations and Edge Functions deployed."
+          echo "PayPal Sandbox webhook created or reused and its ID stored in Supabase."
+          echo "No Live PayPal credentials or GRSEI resources were changed."
