@@ -71,8 +71,8 @@ export interface CreatorStory {
   authorHandle: string;
   authorAvatar: string | null;
   text: string;
-  mediaType: 'TEXT' | 'IMAGE' | 'VIDEO';
-  mediaUrl: string | null;
+  mediaType?: 'TEXT' | 'IMAGE' | 'VIDEO';
+  mediaUrl?: string | null;
   createdAt: number;
   expiresAt: number;
 }
