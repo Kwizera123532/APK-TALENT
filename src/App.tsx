@@ -795,6 +795,7 @@ export function App() {
               displayName: data.displayName,
               handle: data.handle,
               bio: data.bio,
+              birthDate: data.birthDate,
             });
           } catch {
             cloudProfileSynced = false;
@@ -802,19 +803,6 @@ export function App() {
           setToast(cloudProfileSynced
             ? 'Akaunti yako imekamilika! Karibu Talent Unbound.'
             : 'Profile saved locally; cloud sync is waiting for the database deployment.');
-        }}
-        onSkip={() => {
-          const actionToResume = pendingAction;
-          setStore((prev) => {
-            const completed: TalentStoreData = {
-              ...prev,
-              onboardingDoneByUid: { ...prev.onboardingDoneByUid, [uid]: true },
-            };
-            if (actionToResume) {
-              return executePendingAction(actionToResume, completed, uid);
-            }
-            return completed;
-          });
         }}
       />
     );
