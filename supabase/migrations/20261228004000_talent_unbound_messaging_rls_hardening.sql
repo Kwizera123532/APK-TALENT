@@ -64,6 +64,10 @@ with check (
   and public.tu_is_conversation_member(conversation_id)
 );
 
+-- Only message text and its edit timestamp are client-editable.
+revoke update on public.tu_messages from anon, authenticated;
+grant update (body, edited_at) on public.tu_messages to authenticated;
+
 drop policy if exists "tu_messages_sender_delete" on public.tu_messages;
 create policy "tu_messages_sender_delete"
 on public.tu_messages
