@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, createTalentPost, deleteTalentComment, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, signOutFromSupabase, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -85,6 +85,7 @@ import type {
 import {
   GIFT_CATALOG,
   type AppLanguage,
+  type ChatMessage,
   type DeletionRequestRecord,
   type PublicProfile,
   type SocialPost,
