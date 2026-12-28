@@ -606,3 +606,23 @@ export async function fetchTalentConversations(): Promise<{
 
   return { conversations, chatMessages };
 }
+
+
+export async function submitTalentReport(
+  targetType: 'USER' | 'POST' | 'LIVE',
+  targetId: string,
+  reason: string,
+): Promise<void> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to submit a report.');
+  const cleanReason = reason.trim().slice(0, 2000);
+  if (cleanReason.length < 3) throw new Error('Please provide a little more detail for the report.');
+  const { error } = await client.from('tu_reports').insert({
+    reporter_id: userData.user.id,
+    target_type: targetType,
+    target_id: targetId,
+    reason: cleanReason,
+  });
+  if (error) throw new Error(`Could not submit report: ${error.message}`);
+}
