@@ -58,7 +58,7 @@ export async function signUpWithEmail(input: {
 export async function verifySignupEmailOtp(email: string, token: string) {
   return requireSupabase().auth.verifyOtp({
     email: email.trim().toLowerCase(),
-    token: token.replace(/\\D/g, ''),
+    token: token.replace(/\D/g, ''),
     type: 'signup',
   });
 }
