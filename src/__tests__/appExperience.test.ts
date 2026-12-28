@@ -26,6 +26,21 @@ function makeAuthedStore() {
 }
 
 describe('Complete App Experience — real analytics, inbox, settings & export', () => {
+  it('starts new accounts with zero unverified funds and no assumed trust or monetization', () => {
+    const store = makeAuthedStore();
+    const profile = store.profiles.find((item) => item.userId === TEST_SESSION.uid);
+    const account = store.privateAccounts[TEST_SESSION.uid];
+
+    expect(profile?.isAdultVerified).toBe(false);
+    expect(profile?.verified).toBe(false);
+    expect(profile?.monetized).toBe(false);
+    expect(profile?.followersCount).toBe(0);
+    expect(account?.walletBalanceUsd).toBe(0);
+    expect(account?.adCreditUsd).toBe(0);
+    expect(account?.totalEarningsUsd).toBe(0);
+    expect(account?.birthYear).toBe(0);
+  });
+
   it('computes honest zero analytics when creator has no posts (no fake hardcoded numbers)', () => {
     const store = makeAuthedStore();
     const myProfile = store.profiles.find((p) => p.userId === TEST_SESSION.uid) ?? null;
