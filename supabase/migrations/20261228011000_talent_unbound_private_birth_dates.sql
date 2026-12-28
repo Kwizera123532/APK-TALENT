@@ -27,7 +27,9 @@ begin
   new.updated_at = now();
   return new;
 end;
-$$;
+$;
+
+revoke all on function public.tu_validate_private_birth_date() from public, anon, authenticated;
 
 drop trigger if exists tu_private_profile_birth_date_guard on public.tu_private_profiles;
 create trigger tu_private_profile_birth_date_guard
