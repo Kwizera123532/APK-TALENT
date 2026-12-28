@@ -1,12 +1,17 @@
 name: Refresh Bun Lockfile
 
 on:
+  push:
+    branches:
+      - feat/talent-unbound-real-supabase-auth
+    paths:
+      - package.json
   workflow_dispatch:
     inputs:
       release_branch:
         description: "Branch whose package.json needs a matching bun.lock"
         required: true
-        default: "feat/supabase-backend-foundation"
+        default: "feat/talent-unbound-real-supabase-auth"
 
 permissions:
   contents: write
