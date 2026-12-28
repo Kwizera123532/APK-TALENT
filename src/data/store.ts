@@ -647,7 +647,16 @@ export function bootstrapSession(
   };
 
   const profiles = hasProfile
-    ? state.profiles
+    ? state.profiles.map((profile) =>
+        profile.userId === session.uid
+          ? {
+              ...profile,
+              // These flags are not user-editable or locally verifiable.
+              isAdultVerified: false,
+              monetized: false,
+            }
+          : profile,
+      )
     : [
         {
           id: session.uid,
