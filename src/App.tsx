@@ -475,11 +475,9 @@ export function App() {
     ? store.adCampaigns.filter((c) => c.userId === uid)
     : [];
   const myRole = myProfile?.role ?? 'USER';
-  const isAdminUser = Boolean(
-    session &&
-      (session.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() ||
-        canAccessAdminConsole(myRole)),
-  );
+  // Never grant admin UI access from a client-controlled email comparison.
+  // Privileged roles must come from a trusted server-side role lookup.
+  const isAdminUser = Boolean(session && canAccessAdminConsole(myRole));
   const visibleReports = isAdminUser
     ? store.reports
     : uid
