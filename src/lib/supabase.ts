@@ -492,3 +492,33 @@ export async function deleteTalentComment(postId: string, commentId: string): Pr
     .eq('author_id', userData.user.id);
   if (error) throw new Error(`Could not delete comment: ${error.message}`);
 }
+
+
+export async function toggleTalentCommentLike(commentId: string): Promise<boolean> {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in to like comments.');
+  const userId = userData.user.id;
+  const { data: existing, error: readError } = await client
+    .from('tu_comment_likes')
+    .select('comment_id')
+    .eq('comment_id', commentId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (readError) throw new Error(`Could not read comment reaction: ${readError.message}`);
+  if (existing) {
+    const { error } = await client
+      .from('tu_comment_likes')
+      .delete()
+      .eq('comment_id', commentId)
+      .eq('user_id', userId);
+    if (error) throw new Error(`Could not remove comment reaction: ${error.message}`);
+    return false;
+  }
+  const { error } = await client.from('tu_comment_likes').insert({
+    comment_id: commentId,
+    user_id: userId,
+  });
+  if (error) throw new Error(`Could not like comment: ${error.message}`);
+  return true;
+}
