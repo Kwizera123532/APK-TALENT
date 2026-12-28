@@ -759,6 +759,7 @@ export function App() {
             }
             return completed;
           });
+          let cloudProfileSynced = true;
           try {
             await updateTalentCloudProfile({
               displayName: data.displayName,
@@ -766,9 +767,11 @@ export function App() {
               bio: data.bio,
             });
           } catch {
-            setToast('Profile saved on this device; cloud profile sync will retry after the database is deployed.');
+            cloudProfileSynced = false;
           }
-          setToast('Akaunti yako imekamilika! Karibu Talent Unbound.');
+          setToast(cloudProfileSynced
+            ? 'Akaunti yako imekamilika! Karibu Talent Unbound.'
+            : 'Profile saved locally; cloud sync is waiting for the database deployment.');
         }}
         onSkip={() => {
           const actionToResume = pendingAction;
