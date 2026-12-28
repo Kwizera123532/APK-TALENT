@@ -70,3 +70,7 @@ export async function signOutFromSupabase() {
 export async function getCurrentSupabaseSession() {
   return requireSupabase().auth.getSession();
 }
+
+export async function updatePassword(newPassword: string) {
+  return requireSupabase().auth.updateUser({ password: newPassword });
+}
