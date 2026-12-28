@@ -22,7 +22,7 @@ Deno.serve(async (req) => {
     if (insertError || !purchase) throw new Error("Could not create purchase record");
     purchaseId = purchase.id;
 
-    const appUrl = Deno.env.get("APP_URL");
+    const appUrl = Deno.env.get("TU_APP_URL");
     if (!appUrl) throw new Error("APP_URL must be configured for PayPal return URLs");
     const appBaseUrl = appUrl.endsWith("/") ? appUrl.slice(0, -1) : appUrl;
     const order = await paypalRequest("/v2/checkout/orders", {
