@@ -230,12 +230,13 @@ export async function fetchTalentFeed(limit = 50): Promise<TalentCloudPost[]> {
   if (engagementResult.error) throw new Error(`Could not load post engagement: ${engagementResult.error.message}`);
 
   const profileById = new Map((profilesResult.data ?? []).map((profile) => [profile.user_id, profile]));
-  const engagementByPostId = new Map(
-    (engagementResult.data ?? []).map((row: { post_id: string; likes_count: number; comments_count: number }) => [
-      row.post_id,
-      row,
-    ]),
-  );
+  const engagementByPostId = new Map<string, { likes_count: number; comments_count: number }>();
+  for (const row of engagementResult.data ?? []) {
+    engagementByPostId.set(row.post_id, {
+      likes_count: Number(row.likes_count),
+      comments_count: Number(row.comments_count),
+    });
+  }
   return posts.map((post) => {
     const engagement = engagementByPostId.get(post.id);
     return {
