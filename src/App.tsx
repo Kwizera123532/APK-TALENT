@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -961,12 +961,15 @@ export function App() {
                     : 'User blocked',
                 );
               }}
-              onReportPost={(postId, reason) => {
+              onReportPost={async (postId, reason) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId, reason })) return;
-                setStore((prev) =>
-                  submitReportData(prev, uid, 'POST', postId, reason),
-                );
-                setToast('Report submitted to moderation');
+                try {
+                  await submitTalentReport('POST', postId, reason);
+                  setStore((prev) => submitReportData(prev, uid, 'POST', postId, reason));
+                  setToast('Report submitted to moderation');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not submit report.');
+                }
               }}
               onOpenLiveRoom={(streamId) => {
                 setActiveLiveId(streamId);
@@ -1192,11 +1195,15 @@ export function App() {
                 setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
                 setToast('User blocked');
               }}
-              onReportUser={(targetUid, reason) =>
-                setStore((prev) =>
-                  submitReportData(prev, uid, 'USER', targetUid, reason),
-                )
-              }
+              onReportUser={async (targetUid, reason) => {
+                try {
+                  await submitTalentReport('USER', targetUid, reason);
+                  setStore((prev) => submitReportData(prev, uid, 'USER', targetUid, reason));
+                  setToast('Report submitted to moderation');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not submit report.');
+                }
+              }}
               onToast={setToast}
               onBack={() => setActiveTab('home')}
             />
