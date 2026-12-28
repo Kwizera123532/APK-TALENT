@@ -252,7 +252,7 @@ export function bootstrapSession(
           userId: session.uid,
           email: session.email,
           phone: null,
-          birthYear: 1999,
+          birthYear: null,
           twoFactorEnabled: false,
           twoFactorPinHash: null,
           walletBalanceUsd: 0,
