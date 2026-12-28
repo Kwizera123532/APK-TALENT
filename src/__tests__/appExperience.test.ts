@@ -41,6 +41,28 @@ describe('Complete App Experience — real analytics, inbox, settings & export',
     expect(account?.birthYear).toBe(0);
   });
 
+  it('clears stale browser-only financial balances when an existing user signs in again', () => {
+    const initial = makeAuthedStore();
+    const account = initial.privateAccounts[TEST_SESSION.uid]!;
+    const withStaleLocalFunds = {
+      ...initial,
+      privateAccounts: {
+        ...initial.privateAccounts,
+        [TEST_SESSION.uid]: {
+          ...account,
+          walletBalanceUsd: 999,
+          adCreditUsd: 500,
+          totalEarningsUsd: 1200,
+        },
+      },
+    };
+
+    const refreshed = bootstrapSession(withStaleLocalFunds, TEST_SESSION, false);
+    expect(refreshed.privateAccounts[TEST_SESSION.uid]?.walletBalanceUsd).toBe(0);
+    expect(refreshed.privateAccounts[TEST_SESSION.uid]?.adCreditUsd).toBe(0);
+    expect(refreshed.privateAccounts[TEST_SESSION.uid]?.totalEarningsUsd).toBe(0);
+  });
+
   it('computes honest zero analytics when creator has no posts (no fake hardcoded numbers)', () => {
     const store = makeAuthedStore();
     const myProfile = store.profiles.find((p) => p.userId === TEST_SESSION.uid) ?? null;
