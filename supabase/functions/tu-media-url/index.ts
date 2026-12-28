@@ -47,7 +47,7 @@ Deno.serve(async (request: Request) => {
     : null;
   const postId = typeof body.post_id === 'string' ? body.post_id.trim() : '';
   if ((!profileIds || profileIds.length === 0) && (!storyIds || storyIds.length === 0) && (!postId || postId.length > 64)) {
-    return Response.json({ error: 'A valid post_id or profile_ids list is required' }, { status: 400, headers });
+    return Response.json({ error: 'A valid post_id, profile_ids list, or story_ids list is required' }, { status: 400, headers });
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
@@ -71,7 +71,7 @@ Deno.serve(async (request: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  if (profileIds) {
+  if (profileIds && profileIds.length > 0) {
     const { data: profiles, error: profilesError } = await userClient
       .from('tu_profiles').select('user_id, avatar_path').in('user_id', profileIds);
     if (profilesError) return Response.json({ error: 'Profile photos are not accessible' }, { status: 404, headers });
