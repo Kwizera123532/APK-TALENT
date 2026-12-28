@@ -310,7 +310,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!activeConvId || isGuest || !supabaseConfigured) return;
+    if (!activeConvId || !store.session || !supabaseConfigured) return;
     const channel = subscribeToTalentMessages(activeConvId, (message) => {
       setStore((prev) => {
         const existing = prev.chatMessages[activeConvId] ?? [];
@@ -320,7 +320,7 @@ export function App() {
         const mapped: ChatMessage = {
           id: message.id,
           conversationId: message.conversation_id,
-          memberUids: conversation?.memberUids ?? [uid],
+          memberUids: conversation?.memberUids ?? [store.session.uid],
           senderId: message.sender_id,
           senderName,
           text: message.body,
@@ -344,7 +344,7 @@ export function App() {
     return () => {
       if (supabase) void supabase.removeChannel(channel);
     };
-  }, [activeConvId, isGuest, uid]);
+  }, [activeConvId, store.session?.uid]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', store.darkTheme);
