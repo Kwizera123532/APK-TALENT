@@ -120,4 +120,19 @@ create trigger tu_message_notification_and_conversation_bump
 after insert on public.tu_messages
 for each row execute function public.tu_notify_message_and_bump_conversation();
 
+-- Enable realtime delivery for notifications when Supabase Realtime is available.
+do $
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (
+       select 1 from pg_publication_tables
+       where pubname = 'supabase_realtime'
+         and schemaname = 'public'
+         and tablename = 'tu_notifications'
+     ) then
+    alter publication supabase_realtime add table public.tu_notifications;
+  end if;
+end;
+$;
+
 commit;
