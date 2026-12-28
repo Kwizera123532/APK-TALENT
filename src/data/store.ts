@@ -677,7 +677,17 @@ export function bootstrapSession(
 
   const hasPrivate = Boolean(state.privateAccounts[session.uid]);
   const privateAccounts = hasPrivate
-    ? state.privateAccounts
+    ? {
+        ...state.privateAccounts,
+        [session.uid]: {
+          ...state.privateAccounts[session.uid],
+          // Legacy browser balances are not financial truth. Clear them on
+          // every authenticated bootstrap; the server-backed tu_* ledger is authoritative.
+          walletBalanceUsd: 0,
+          adCreditUsd: 0,
+          totalEarningsUsd: 0,
+        },
+      }
     : {
         ...state.privateAccounts,
         [session.uid]: {
