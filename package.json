@@ -9,7 +9,8 @@
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "lint": "tsc --noEmit",
     "test": "bun test",
-    "cap": "cap"
+    "cap": "cap",
+    "android:sync": "cap sync android"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
