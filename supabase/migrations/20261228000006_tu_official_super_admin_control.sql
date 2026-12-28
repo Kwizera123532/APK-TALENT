@@ -4,8 +4,6 @@
 -- must be migrated separately after its actual schema prerequisites are reconciled.
 -- Dedicated project: zrrswraouvjceoacrkhw.
 
-begin;
-
 alter table public.tu_user_roles
   drop constraint if exists tu_user_roles_role_check;
 alter table public.tu_user_roles
@@ -146,4 +144,3 @@ $$;
 revoke all on function public.tu_claim_super_admin_bootstrap(uuid,text,text) from public, anon, authenticated;
 grant execute on function public.tu_claim_super_admin_bootstrap(uuid,text,text) to service_role;
 
-commit;
