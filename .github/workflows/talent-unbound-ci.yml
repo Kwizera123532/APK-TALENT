@@ -31,6 +31,14 @@ jobs:
       - name: Install dependencies
         run: bun install --no-save
 
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Typecheck Supabase Edge Functions
+        run: deno check supabase/functions/tu-media-url/index.ts
+
       - name: Typecheck
         run: bun run lint
 
