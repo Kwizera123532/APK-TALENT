@@ -1,8 +1,6 @@
 import {
   DEFAULT_PRIVACY_SETTINGS,
-  GIFT_CATALOG,
   OFFICIAL_APP_ICON,
-  PLATFORM_FEE_RATE,
   type AdCampaign,
   type AppLanguage,
   type AppNotification,
@@ -23,14 +21,12 @@ import {
   type PrivateAccount,
   type PublicProfile,
   type SocialPost,
-  type TransactionType,
   type UserRole,
   type VirtualGift,
   type WalletTransaction,
 } from '../types/talent';
 import { normalizeHandle } from '../utils/authValidators';
 import {
-  calculateFinancialSplit,
   generateSessionToken,
   isSafeAvatarSrc,
   isSafeHttpUrl,
@@ -190,42 +186,6 @@ function appendNotification(
   return {
     ...state.notifications,
     [params.recipientId]: [next, ...existing],
-  };
-}
-
-function appendTransaction(
-  state: TalentStoreData,
-  params: {
-    userId: string;
-    type: TransactionType;
-    amountUsd: number;
-    platformFeeUsd?: number;
-    netAmountUsd?: number;
-    idempotencyKey?: string | null;
-    paymentReference?: string | null;
-    description: string;
-    referenceLast4?: string | null;
-    status?: 'COMPLETED' | 'PENDING' | 'FAILED' | 'REVERSED';
-  },
-): Record<string, WalletTransaction[]> {
-  const existing = state.transactions[params.userId] ?? [];
-  const next: WalletTransaction = {
-    id: makeId('tx'),
-    userId: params.userId,
-    type: params.type,
-    amountUsd: params.amountUsd,
-    platformFeeUsd: params.platformFeeUsd,
-    netAmountUsd: params.netAmountUsd,
-    idempotencyKey: params.idempotencyKey ?? null,
-    paymentReference: params.paymentReference ?? null,
-    description: params.description,
-    referenceLast4: params.referenceLast4 ?? null,
-    status: params.status ?? 'COMPLETED',
-    createdAt: Date.now(),
-  };
-  return {
-    ...state.transactions,
-    [params.userId]: [next, ...existing],
   };
 }
 
@@ -881,10 +841,10 @@ export function sendLiveMessageData(
 
 export function sendVirtualGiftData(
   state: TalentStoreData,
-  uid: string,
-  stream: LiveStream,
-  gift: VirtualGift,
-  idempotencyKey?: string,
+  _uid: string,
+  _stream: LiveStream,
+  _gift: VirtualGift,
+  _idempotencyKey?: string,
 ): { next: TalentStoreData; error?: string } {
   return { next: state, error: 'Wallet gifts are temporarily unavailable until server-authoritative wallet transactions are enabled.' };
 
