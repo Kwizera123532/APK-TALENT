@@ -5,129 +5,100 @@ It does not modify GRSEI tables, GRSEI policies, GRSEI credentials, or GRSEI app
 
 ## Important current status
 
-- The PayPal REST app created in the dashboard is currently **Sandbox**.
-- Do not create a PayPal webhook until the Edge Function is deployed and its URL is available.
-- Never commit or paste the PayPal Secret, Supabase service-role key, or webhook signing data.
-- The app now uses Supabase email/password Auth and sends provider-issued access tokens to the Edge Functions. Do not place PayPal secrets or service-role credentials in the APK.
-- Coin wallet and subscription checkout UI are connected to authenticated server endpoints. Creator payout requests and owner review are server-controlled.
-- Local card-deposit simulation and local-only gift credits are disabled. Creator payout balances remain zero until verified revenue events are wired to the server ledger; do not enable withdrawals before that.
+- PayPal is configured for Sandbox only. Live creator payouts remain disabled.
+- The Sandbox deployment workflow completed successfully on 2026-12-28 (run #8). This confirms the deployment job completed; it does not prove a successful checkout, webhook credit, refund, or subscription lifecycle test.
+- Never commit or paste the PayPal Secret, Supabase service-role key, Android signing credentials, or webhook signing data.
+- The app uses Supabase email/password Auth and sends provider-issued access tokens to Edge Functions. Do not place PayPal secrets or service-role credentials in the APK.
+- Coin checkout and subscription checkout UI call authenticated server endpoints. Creator payout requests and owner review are server-controlled.
+- Local card-deposit simulation and local-only gift credits are disabled. Creator balances remain zero until verified creator revenue is credited to the server ledger. Do not enable withdrawals before that.
+- Android signing workflow runs #11 and #12 succeeded on `main`, not the current feature branch. A successful signed build from `feat/talent-unbound-paypal-backend` is still required.
 
-## 1. Supabase migration
+## 1. Supabase migration and isolation
 
-Use the existing Supabase project only as hosting infrastructure. Apply:
-`supabase/migrations/202612270001_talent_unbound_payments.sql`, `supabase/migrations/202612270002_tu_user_state.sql`, `supabase/migrations/202612270003_tu_creator_payouts.sql`, and `supabase/migrations/202612270004_tu_payout_settlement.sql`
+Use the existing Supabase project only as hosting infrastructure. The deployment workflow applies:
+- `supabase/migrations/202612270001_talent_unbound_payments.sql`
+- `supabase/migrations/202612270002_tu_user_state.sql`
+- `supabase/migrations/202612270003_tu_creator_payouts.sql`
+- `supabase/migrations/202612270004_tu_payout_settlement.sql`
 
-All new tables are prefixed `tu_`, with RLS enabled. Authenticated users can read only their own records; client-side writes are revoked. Server Edge Functions use the service-role key. No GRSEI table is read or written.
+Talent Unbound tables and policies use the `tu_` namespace. Authenticated users can read only their own records; client-side writes are revoked. Edge Functions use the Supabase service-role key server-side. No GRSEI table, policy, storage bucket, or operational record should be changed by this integration.
 
-## 2. Edge Function secrets
+## 2. GitHub Actions secrets for Sandbox deployment
 
-Set these as Supabase Edge Function secrets (not Vite variables):
+The workflow **Deploy Talent Unbound Sandbox Backend** reads these GitHub Actions secrets:
+- `SUPABASE_ACCESS_TOKEN`
+- `SUPABASE_DB_PASSWORD`
+- `PAYPAL_CLIENT_ID` — Sandbox REST app Client ID
+- `PAYPAL_CLIENT_SECRET` — Sandbox REST app Secret
+- `TALENT_UNBOUND_COIN_PACKS_JSON` — owner-approved server catalog, for example `{"STARTER":{"coins":100,"amountCents":199}}`
+- `TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON` — server catalog containing real Sandbox Billing Plan IDs
+- `APP_URL` — exact HTTPS app return/cancel URL
+- `APP_ALLOWED_ORIGIN` — exact approved browser origin
+- `TALENT_UNBOUND_OWNER_EMAIL` — exact verified Supabase Auth email allowed to review payouts
 
-- `PAYPAL_ENV=sandbox`
-- `PAYPAL_CLIENT_ID` = Sandbox REST app Client ID
-- `PAYPAL_CLIENT_SECRET` = Sandbox REST app Secret
-- `PAYPAL_WEBHOOK_ID` = added after the webhook is created
-- `TALENT_UNBOUND_COIN_PACKS_JSON` = server-owned product catalog JSON, e.g. `{"STARTER":{"coins":100,"amountCents":199},"CREATOR":{"coins":550,"amountCents":899}}`
-- `APP_ALLOWED_ORIGIN` = **required** exact approved web origin (for example, the production HTTPS domain). The Edge Functions now fail closed instead of allowing every browser origin when this value is missing. Set the actual deployed web origin before testing browser checkout.
-- `APP_URL` = exact HTTPS app URL used for PayPal return/cancel URLs.
-- `TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON` = server-owned subscription mapping, e.g. `{"MONTHLY":{"planId":"P-...","name":"Monthly","amountCents":499,"interval":"month"}}`. Create PayPal Billing Plans first; the plan ID must be a real Sandbox plan.
-- `TALENT_UNBOUND_OWNER_EMAIL` = exact verified owner email allowed to approve/reject creator payouts. This must match the owner's Supabase Auth email.
+The workflow maps these values to server-only Supabase secrets with the `TU_` prefix, including `TU_PAYPAL_ENV=sandbox`, `TU_PAYPAL_CLIENT_ID`, `TU_PAYPAL_CLIENT_SECRET`, `TU_TALENT_UNBOUND_COIN_PACKS_JSON`, `TU_TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON`, `TU_APP_URL`, `TU_APP_ALLOWED_ORIGIN`, and `TU_TALENT_UNBOUND_OWNER_EMAIL`. It stores `TU_PAYPAL_WEBHOOK_ID` after creating or reusing the Sandbox webhook. Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to Edge Functions.
 
-The example pack amounts above are examples only. Replace them with the prices and coin quantities approved by the owner before deployment. Do not use example pricing in production.
+The example catalog is illustrative only. Do not use sample prices or plan IDs as real products. Configure owner-approved prices and actual PayPal Sandbox Billing Plan IDs before testing.
 
-Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to Edge Functions. Confirm they are present in the function environment.
+## 3. Manual deployment fallback
 
-## 3. Deploy
+The GitHub Actions workflow is the preferred deployment path. If an operator must deploy manually, use the Supabase CLI and the exact `TU_` secret names listed above. Never put secrets in Vite variables, source files, commits, or the Android package. Deploy authenticated functions with JWT verification enabled; deploy only `paypal-webhook` with `--no-verify-jwt`, because PayPal does not send a Supabase user JWT and the function verifies PayPal's transmission signature itself.
 
-Deploy functions from the repository root with the Supabase CLI after linking the existing project:
-```sh
-supabase login
-supabase link --project-ref sppegdlvstfbhovhparh
-supabase db push
-supabase secrets set PAYPAL_ENV=sandbox PAYPAL_CLIENT_ID='...' PAYPAL_CLIENT_SECRET='...' TALENT_UNBOUND_COIN_PACKS_JSON='...' TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON='...' APP_URL='https://YOUR-APP-DOMAIN' APP_ALLOWED_ORIGIN='https://YOUR-APP-DOMAIN' TALENT_UNBOUND_OWNER_EMAIL='OWNER_SUPABASE_EMAIL'
-supabase functions deploy paypal-create-order
-supabase functions deploy paypal-capture-order
-supabase functions deploy paypal-webhook --no-verify-jwt
-supabase functions deploy paypal-coin-catalog
-supabase functions deploy paypal-subscription-catalog
-supabase functions deploy paypal-create-subscription
-supabase functions deploy paypal-request-payout
-supabase functions deploy paypal-approve-payout
-supabase functions deploy paypal-admin-payouts
-supabase functions deploy paypal-reject-payout
-supabase functions deploy paypal-settle-mobile-payout
-``
+## 4. Sandbox webhook
 
-The webhook function verifies PayPal's signature itself. It must be deployed with JWT verification disabled because PayPal does not send a Supabase user JWT. Do not disable JWT verification on create-order or capture-order.
-
-## 4. Create the Sandbox webhook
-
-After deployment, add exactly this listener URL in the PayPal Sandbox app:
+The deployed listener URL is:
 `https://sppegdlvstfbhovhparh.supabase.co/functions/v1/paypal-webhook`
 
-Select:
-- `PAYMENT.CAPTURE.COMPLETED`
-- `PAYMENT.CAPTURE.REFUNDED`
-- `PAYMENT.CAPTURE.DENIED`
-- `BILLING.SUBSCRIPTION.ACTIVATED`
-- `BILLING.SUBSCRIPTION.CANCELLED`
-- `BILLING.SUBSCRIPTION.SUSPENDED`
-- `BILLING.SUBSCRIPTION.EXPIRED`
-- `BILLING.SUBSCRIPTION.PAYMENT.FAILED`
-- `PAYMENT.PAYOUTSBATCH.SUCCESS`
-- `PAYMENT.PAYOUTSBATCH.DENIED`
-
-Copy the generated Webhook ID into the Supabase secret `PAYPAL_WEBHOOK_ID`. Do not register the webhook before the function is deployed.
+Deployment run #8 successfully created or reused the Sandbox webhook and stored its ID as a server secret. The workflow queries PayPal's supported event types and subscribes only to events supported by the Sandbox app. Verify actual delivery and processing with a Sandbox test transaction; deployment success alone is not a webhook E2E test.
 
 ## 5. API contract
 
-- `POST /functions/v1/paypal-create-order` — authenticated JSON body `{"sku":"OWNER_CONFIGURED_SKU"}`; amount and coins are loaded from server-only catalog.
-- `POST /functions/v1/paypal-capture-order` — authenticated JSON body `{"orderId":"PAYPAL_ORDER_ID"}`; verifies owner, capture status, USD amount, purchase reference, and payer UID before crediting.
-- `GET /functions/v1/paypal-coin-catalog` and `GET /functions/v1/paypal-subscription-catalog` — authenticated server-owned product catalogs.
-- `POST /functions/v1/paypal-create-subscription` — authenticated JSON body `{"planCode":"OWNER_CONFIGURED_PLAN"}`; returns PayPal approval URL.
-- `POST /functions/v1/paypal-request-payout` — authenticated payout request; server verifies available earnings, reserves gross amount, and calculates the 15% fee.
-- `GET /functions/v1/paypal-admin-payouts`, `POST /functions/v1/paypal-approve-payout`, `POST /functions/v1/paypal-reject-payout`, and `POST /functions/v1/paypal-settle-mobile-payout` — owner-only payout review and settlement.
-- `POST /functions/v1/paypal-webhook` — public PayPal listener; verifies the PayPal transmission signature and deduplicates event IDs.
+- `POST /functions/v1/paypal-create-order` — authenticated `{"sku":"OWNER_CONFIGURED_SKU"}`; amount and coins come from the server catalog.
+- `POST /functions/v1/paypal-capture-order` — authenticated `{"orderId":"PAYPAL_ORDER_ID"}`; verifies capture, amount, currency, order reference, and user ownership before crediting.
+- `GET /functions/v1/paypal-coin-catalog` and `GET /functions/v1/paypal-subscription-catalog` — authenticated server-owned catalogs.
+- `POST /functions/v1/paypal-create-subscription` — authenticated `{"planCode":"OWNER_CONFIGURED_PLAN"}`; returns a PayPal approval URL.
+- `POST /functions/v1/paypal-request-payout` — authenticated request; server checks available earnings, reserves gross amount, and calculates the 15% fee.
+- Owner-only endpoints: `paypal-admin-payouts`, `paypal-approve-payout`, `paypal-reject-payout`, and `paypal-settle-mobile-payout`.
+- `POST /functions/v1/paypal-webhook` — public PayPal listener; verifies transmission signatures and deduplicates event IDs.
 
-Wallet crediting is atomic and idempotent via `tu_credit_coin_purchase`. A webhook refund marks the purchase for reconciliation; it intentionally does not silently subtract coins that may already have been spent.
+Coin wallet crediting is atomic and idempotent through `tu_credit_coin_purchase`. Refund notifications are recorded for reconciliation; the system does not silently claw back coins that may already have been spent.
 
 ## 6. Subscriptions and creator payouts
 
-- The app now loads the server-owned coin catalog and subscription plan catalog. Coin checkout redirects to PayPal; the app captures the order on return and credits coins only through the idempotent server RPC after amount, currency, order reference, and user ownership are verified.
-- Subscription checkout uses PayPal Billing Plans configured in `TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON`. The subscription remains pending until PayPal's signed webhook confirms activation.
-- Creator balances are server-authoritative in `tu_creator_balances`. They start at zero. **Do not manually edit balances or enable payout requests until server-verified creator earnings are being credited from completed monetization events.** Local/demo gift credits have been disabled so they cannot create fake earnings.
-- Creator payout requests reserve the gross amount, calculate the 15% platform fee server-side, and remain `PENDING_OWNER_APPROVAL`. The owner approval queue is available in Creator Studio when the signed-in owner email matches `TALENT_UNBOUND_OWNER_EMAIL`.
-- PayPal payouts are sent only after owner approval and use the creator's net amount. Mobile Money is owner-approved and settled manually; the owner must send funds outside the app and then mark the request paid. Rejections release the reserved balance.
-- PayPal Payouts availability, recipient eligibility, webhook events, and live merchant account permissions must be verified before any real creator payout.
+- Coin checkout redirects to PayPal; the app captures the order and credits coins only through the idempotent server RPC after server-side verification.
+- Subscription checkout uses real PayPal Billing Plans from `TU_TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON`. Entitlement status remains pending until a signed PayPal webhook confirms activation.
+- Creator balances are server-authoritative in `tu_creator_balances` and start at zero. **Do not manually edit balances or enable payout requests until completed creator revenue events are verified and credited to the server ledger.**
+- The approved 15% platform fee is calculated server-side, displayed before withdrawal confirmation, and is separate from provider transaction fees.
+- Payout requests require owner approval. PayPal payouts and manual Mobile Money settlement must not be enabled for real funds until provider eligibility, recipient details, and reconciliation are verified.
 
-## 7. One-click Sandbox deployment
+## 7. Android release configuration
 
-A manual GitHub Actions workflow, **Deploy Talent Unbound Sandbox Backend**, now applies the four migrations, configures Supabase Edge Function secrets, deploys the authenticated functions and webhook listener, creates or reuses the PayPal Sandbox webhook, and stores its webhook ID in Supabase. Before running it, add these GitHub Actions secrets: `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `TALENT_UNBOUND_COIN_PACKS_JSON`, `TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON`, `APP_URL`, `APP_ALLOWED_ORIGIN`, and `TALENT_UNBOUND_OWNER_EMAIL`. Use Sandbox PayPal credentials only. The workflow is manual and does not deploy Live payments.
+The workflow **Talent Unbound Android Production Bundle** accepts:
+- `version_name` — semantic version, e.g. `1.0.0`
+- `version_code` — positive integer strictly greater than every version code already uploaded to Google Play
+- `release_branch` — set to `feat/talent-unbound-paypal-backend`
 
-## 8. Android build configuration
-
-The signed Android release workflow now defaults to `feat/talent-unbound-paypal-backend` and uses the repository's Capacitor configuration. Add these GitHub Actions secrets before running **Talent Unbound Android Production Bundle**:
-
-- `VITE_SUPABASE_PUBLISHABLE_KEY` — the Supabase publishable key (public client key; keep it in Actions configuration rather than committing it).
+Required GitHub Actions secrets:
+- `VITE_SUPABASE_PUBLISHABLE_KEY`
 - `ANDROID_KEYSTORE_BASE64`
 - `ANDROID_KEYSTORE_PASSWORD`
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
 
-The workflow runs TypeScript checks, tests, a Vite production build, then generates and signs the Android AAB/APK. Never put PayPal Client Secret or Supabase service-role credentials into Vite variables or the APK.
+The workflow runs lint, tests, production web build, Capacitor Android generation, keystore/private-key verification, signed AAB/APK builds, and artifact upload. Runs #11 and #12 passed from `main`; neither proves a feature-branch build. Do not reuse versionCode 1 unless Play Console confirms that no higher code has ever been uploaded.
 
-## 9. Go-live checklist
+## 8. Go-live checklist
 
-- [ ] Confirm exact coin pack names, coin quantities, and prices.
-- [x] Replace the hard-coded demo sign-in flow with Supabase Auth. Legacy local demo sessions are rejected on startup; Supabase access and refresh tokens are required.
-- [ ] Add the Sandbox deployment secrets and run **Deploy Talent Unbound Sandbox Backend** from GitHub Actions.
-- [ ] Add the Android Actions secrets above and run the signed Android workflow using the current branch.
-- [ ] Set `APP_URL`, `APP_ALLOWED_ORIGIN`, `TALENT_UNBOUND_OWNER_EMAIL`, coin pack catalog, and real PayPal Sandbox Billing Plan IDs.
-- [ ] Create webhook and store its ID as a server secret.
-- [ ] Run sandbox success, decline, duplicate webhook, refund, and ownership-tampering tests.
-- [x] Connect coin wallet, subscription checkout, server balance display, and owner-controlled payout request/review UI to Edge Functions.
-- [ ] Connect completed gifts/subscription revenue to server-authoritative creator earnings before enabling payouts. Until then, creator balances remain zero and payout requests are safely rejected.
-- [ ] Obtain/verify PayPal Live credentials and merchant eligibility, then deploy separately with `PAYPAL_ENV=live`.
-- [ ] Only then create the Live webhook and switch production app configuration.
+- [x] Supabase Auth replaces the demo sign-in flow; legacy local demo sessions are rejected.
+- [x] Sandbox deployment workflow run #8 completed successfully.
+- [x] Talent Unbound validation and full-validation checks passed for the current PR head.
+- [ ] Confirm owner-approved coin pack names, coin quantities, and prices.
+- [ ] Confirm real PayPal Sandbox Billing Plan IDs and verify subscription lifecycle.
+- [ ] Complete Sandbox coin checkout success and decline tests.
+- [ ] Verify webhook delivery, duplicate event handling, refund reconciliation, and ownership-tampering rejection.
+- [ ] Connect completed gifts/subscription revenue to server-authoritative creator earnings before enabling payout requests.
+- [ ] Build and verify signed AAB/APK from `feat/talent-unbound-paypal-backend` using a Play-safe versionCode.
+- [ ] Test the installed Android app on a real device and complete Google Play license-tester/internal-track checks.
+- [ ] Verify creator payout eligibility and reconciliation; keep live payouts disabled until all checks pass.
 
-No real payments or creator earnings are enabled by this repository change alone until the Supabase migrations, Edge Functions, PayPal Sandbox credentials, webhook, and server-side revenue-credit flow have been deployed and verified.
+No real creator earnings or live payouts are enabled by this repository change. Keep `TU_LIVE_PAYOUTS_ENABLED=false` until Sandbox E2E, revenue attribution, payout reconciliation, and release review are complete.
