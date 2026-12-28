@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, blockTalentUser, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, deleteTalentPost, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, subscribeToTalentNotifications, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPinnedComment, toggleTalentPostLike, unblockTalentUser, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, blockTalentUser, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, deleteTalentPost, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getSignedTalentAvatarUrls, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, subscribeToTalentNotifications, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPinnedComment, toggleTalentPostLike, unblockTalentUser, updateTalentCloudProfile, uploadTalentMedia, uploadTalentAvatar } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -160,6 +160,12 @@ export function App() {
           if (active) setToast('Signed in. Cloud feed is waiting for the Talent Unbound database migrations.');
         }
         if (!active) return;
+        let signedAvatarUrls: Record<string, string> = {};
+        try {
+          signedAvatarUrls = await getSignedTalentAvatarUrls([...new Set([user.id, ...cloudPosts.map((post) => post.author_id)])]);
+        } catch {
+          // Profiles remain usable with initials/default artwork if private avatar signing is unavailable.
+        }
         const hydratedPosts: SocialPost[] = await Promise.all(cloudPosts.map(async (post) => {
           let mediaUrl: string | null = null;
           if (post.media_path) {
@@ -176,7 +182,7 @@ export function App() {
             authorId: post.author_id,
             authorName: post.author?.display_name || 'Creator',
             authorHandle: post.author?.handle || '@creator',
-            authorAvatar: null,
+            authorAvatar: signedAvatarUrls[post.author_id] ?? null,
             caption: post.caption,
             hashtags: post.hashtags ?? [],
             mediaType: post.media_type === 'IMAGE' ? 'PHOTO' : post.media_type,
@@ -256,7 +262,7 @@ export function App() {
               handle: author.handle || '@creator',
               bio: author.bio || null,
               websiteUrl: existing?.websiteUrl ?? null,
-              avatarUrl: existing?.avatarUrl ?? null,
+              avatarUrl: signedAvatarUrls[authorId] ?? null,
               category: existing?.category ?? 'Talent',
               visibility: existing?.visibility ?? 'public',
               role: authorId === user.id ? trustedRole : existing?.role ?? 'CREATOR',
@@ -1502,19 +1508,36 @@ export function App() {
                 setStore((prev) => ({ ...prev, darkTheme: dark }))
               }
               onUpdateProfile={async (data) => {
-                setStore((prev) => {
-                  const { next, error } = updateProfileData(prev, uid, data);
-                  setToast(error ?? 'Profile updated');
-                  return next;
-                });
                 try {
-                  await updateTalentCloudProfile({
-                    displayName: data.displayName,
-                    handle: data.handle,
-                    bio: data.bio,
+                  let avatarPath: string | null | undefined;
+                  if (data.avatarUrl?.startsWith('data:image/')) {
+                    const response = await fetch(data.avatarUrl);
+                    const blob = await response.blob();
+                    const extension = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : blob.type === 'image/gif' ? 'gif' : 'jpg';
+                    avatarPath = await uploadTalentAvatar(new File([blob], `profile-photo.${extension}`, { type: blob.type || 'image/jpeg' }));
+                  } else if (data.avatarUrl === null) {
+                    avatarPath = null;
+                  }
+                  if (supabaseConfigured) {
+                    await updateTalentCloudProfile({
+                      displayName: data.displayName,
+                      handle: data.handle,
+                      bio: data.bio,
+                      ...(avatarPath !== undefined ? { avatarPath } : {}),
+                    });
+                  }
+                  let resolvedAvatarUrl = data.avatarUrl ?? null;
+                  if (avatarPath) {
+                    const urls = await getSignedTalentAvatarUrls([uid]);
+                    resolvedAvatarUrl = urls[uid] ?? null;
+                  }
+                  setStore((prev) => {
+                    const { next, error } = updateProfileData(prev, uid, { ...data, avatarUrl: resolvedAvatarUrl });
+                    setToast(error ?? 'Profile updated and synced to cloud');
+                    return next;
                   });
                 } catch (error) {
-                  setToast(error instanceof Error ? error.message : 'Cloud profile sync failed.');
+                  setToast(error instanceof Error ? error.message : 'Profile update failed.');
                 }
               }}
               onEnable2FA={async (pin, phone) => {
