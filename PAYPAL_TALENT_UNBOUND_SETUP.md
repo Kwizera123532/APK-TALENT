@@ -100,7 +100,11 @@ Wallet crediting is atomic and idempotent via `tu_credit_coin_purchase`. A webho
 - PayPal payouts are sent only after owner approval and use the creator's net amount. Mobile Money is owner-approved and settled manually; the owner must send funds outside the app and then mark the request paid. Rejections release the reserved balance.
 - PayPal Payouts availability, recipient eligibility, webhook events, and live merchant account permissions must be verified before any real creator payout.
 
-## 7. Android build configuration
+## 7. One-click Sandbox deployment
+
+A manual GitHub Actions workflow, **Deploy Talent Unbound Sandbox Backend**, now applies the four migrations, configures Supabase Edge Function secrets, deploys the authenticated functions and webhook listener, creates or reuses the PayPal Sandbox webhook, and stores its webhook ID in Supabase. Before running it, add these GitHub Actions secrets: `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `TALENT_UNBOUND_COIN_PACKS_JSON`, `TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON`, `APP_URL`, `APP_ALLOWED_ORIGIN`, and `TALENT_UNBOUND_OWNER_EMAIL`. Use Sandbox PayPal credentials only. The workflow is manual and does not deploy Live payments.
+
+## 8. Android build configuration
 
 The signed Android release workflow now defaults to `feat/talent-unbound-paypal-backend` and uses the repository's Capacitor configuration. Add these GitHub Actions secrets before running **Talent Unbound Android Production Bundle**:
 
@@ -112,11 +116,11 @@ The signed Android release workflow now defaults to `feat/talent-unbound-paypal-
 
 The workflow runs TypeScript checks, tests, a Vite production build, then generates and signs the Android AAB/APK. Never put PayPal Client Secret or Supabase service-role credentials into Vite variables or the APK.
 
-## 8. Go-live checklist
+## 9. Go-live checklist
 
 - [ ] Confirm exact coin pack names, coin quantities, and prices.
 - [x] Replace the hard-coded demo sign-in flow with Supabase Auth. Legacy local demo sessions are rejected on startup; Supabase access and refresh tokens are required.
-- [ ] Apply all four migrations and deploy all listed functions to Sandbox.
+- [ ] Add the Sandbox deployment secrets and run **Deploy Talent Unbound Sandbox Backend** from GitHub Actions.
 - [ ] Add the Android Actions secrets above and run the signed Android workflow using the current branch.
 - [ ] Set `APP_URL`, `APP_ALLOWED_ORIGIN`, `TALENT_UNBOUND_OWNER_EMAIL`, coin pack catalog, and real PayPal Sandbox Billing Plan IDs.
 - [ ] Create webhook and store its ID as a server secret.
