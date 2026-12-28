@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { UserRole } from '../types/talent';
+import { validateUploadFile } from '../utils/securityPolicy';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -98,4 +99,142 @@ export async function getTrustedRoleForUser(userId: string): Promise<UserRole> {
     'SUPER_ADMIN',
   ];
   return allowedRoles.includes(role as UserRole) ? (role as UserRole) : 'USER';
+}
+
+
+export type TalentCloudPost = {
+  id: string;
+  author_id: string;
+  caption: string;
+  media_path: string;
+  media_type: 'VIDEO' | 'IMAGE';
+  visibility: 'public' | 'followers' | 'private';
+  created_at: string;
+  author: {
+    user_id: string;
+    handle: string | null;
+    display_name: string;
+    bio: string;
+    avatar_path: string | null;
+  } | null;
+};
+
+export async function uploadTalentMedia(file: File): Promise<string> {
+  const client = requireSupabase();
+  const validation = validateUploadFile(file);
+  if (!validation.ok) throw new Error(validation.error ?? 'Unsupported media file.');
+
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in before uploading media.');
+
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100);
+  const path = `${userData.user.id}/${crypto.randomUUID()}-${safeName}`;
+  const { error } = await client.storage
+    .from('talent-unbound-media')
+    .upload(path, file, {
+      cacheControl: '3600',
+      contentType: file.type,
+      upsert: false,
+    });
+  if (error) throw new Error(`Media upload failed: ${error.message}`);
+  return path;
+}
+
+export async function createTalentPost(input: {
+  caption: string;
+  mediaPath: string;
+  mediaType: 'VIDEO' | 'IMAGE';
+  visibility?: 'public' | 'followers' | 'private';
+}) {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in before publishing a post.');
+
+  const mediaPath = input.mediaPath.trim();
+  if (!mediaPath.startsWith(`${userData.user.id}/`) || mediaPath.includes('..')) {
+    throw new Error('Media path must belong to the signed-in account.');
+  }
+  const caption = input.caption.trim().slice(0, 2200);
+  const { data, error } = await client
+    .from('tu_posts')
+    .insert({
+      author_id: userData.user.id,
+      caption,
+      media_path: mediaPath,
+      media_type: input.mediaType,
+      visibility: input.visibility ?? 'public',
+    })
+    .select('id, author_id, caption, media_path, media_type, visibility, created_at')
+    .single();
+  if (error) throw new Error(`Could not publish post: ${error.message}`);
+  return data;
+}
+
+export async function fetchTalentFeed(limit = 50): Promise<TalentCloudPost[]> {
+  const client = requireSupabase();
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  const { data: posts, error } = await client
+    .from('tu_posts')
+    .select('id, author_id, caption, media_path, media_type, visibility, created_at')
+    .order('created_at', { ascending: false })
+    .limit(safeLimit);
+  if (error) throw new Error(`Could not load Talent Unbound feed: ${error.message}`);
+  if (!posts?.length) return [];
+
+  const authorIds = [...new Set(posts.map((post) => post.author_id))];
+  const { data: profiles, error: profileError } = await client
+    .from('tu_profiles')
+    .select('user_id, handle, display_name, bio, avatar_path')
+    .in('user_id', authorIds);
+  if (profileError) throw new Error(`Could not load creator profiles: ${profileError.message}`);
+
+  const profileById = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
+  return posts.map((post) => ({
+    ...post,
+    author: profileById.get(post.author_id) ?? null,
+  })) as TalentCloudPost[];
+}
+
+export async function getSignedTalentPostMediaUrl(postId: string): Promise<string> {
+  const client = requireSupabase();
+  const { data, error } = await client.functions.invoke('tu-media-url', {
+    body: { post_id: postId },
+  });
+  if (error) throw new Error(`Could not authorize post media: ${error.message}`);
+  if (!data || typeof data.signed_url !== 'string') {
+    throw new Error('Media service returned an invalid signed URL response.');
+  }
+  return data.signed_url;
+}
+
+export async function updateTalentCloudProfile(input: {
+  displayName?: string;
+  handle?: string | null;
+  bio?: string;
+  avatarPath?: string | null;
+}) {
+  const client = requireSupabase();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) throw new Error('Sign in before updating your profile.');
+
+  const patch: Record<string, string | null> = {};
+  if (input.displayName !== undefined) patch.display_name = input.displayName.trim().slice(0, 80);
+  if (input.handle !== undefined) patch.handle = input.handle?.trim().toLowerCase() || null;
+  if (input.bio !== undefined) patch.bio = input.bio.trim().slice(0, 500);
+  if (input.avatarPath !== undefined) {
+    if (input.avatarPath && !input.avatarPath.startsWith(`${userData.user.id}/`)) {
+      throw new Error('Avatar media must belong to the signed-in account.');
+    }
+    patch.avatar_path = input.avatarPath;
+  }
+  if (!Object.keys(patch).length) return null;
+
+  const { data, error } = await client
+    .from('tu_profiles')
+    .update(patch)
+    .eq('user_id', userData.user.id)
+    .select('user_id, handle, display_name, bio, avatar_path')
+    .single();
+  if (error) throw new Error(`Could not update creator profile: ${error.message}`);
+  return data;
 }
