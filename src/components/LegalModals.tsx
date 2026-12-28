@@ -70,26 +70,25 @@ export function LegalModal({
             <p>
               <strong>Talent Unbound</strong> is developed and supported by{' '}
               <strong>{DEVELOPER_BRAND}</strong> ({ORGANIZATION_NAME}). Official website:{' '}
-              <a
-                href={OFFICIAL_APP_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#ff79c6] underline"
-              >
+              <a href={OFFICIAL_APP_URL} target="_blank" rel="noopener noreferrer" className="text-[#ff79c6] underline">
                 {OFFICIAL_APP_URL}
               </a>
             </p>
             <p>
-              <strong>Data Collected:</strong> Account profile info (display name, handle, bio, optional phone/avatar), user-published posts &amp; comments, private messaging metadata, and creator wallet/analytics state.
+              <strong>Account and Profile Data:</strong> We process your email address, display name, account identifiers, and profile details that you choose to provide. Your date of birth is stored separately from your public profile for age-eligibility purposes.
             </p>
             <p>
-              <strong>Camera &amp; Microphone:</strong> Accessed strictly when you tap <em>Enable Camera &amp; Mic</em> inside the LIVE Studio. We never access hardware without your explicit browser/OS permission.
+              <strong>Content and Communications:</strong> Posts, comments, uploaded media, follows, likes, and messages may be stored in the dedicated Talent Unbound cloud backend when you use the corresponding connected features.
             </p>
             <p>
-              <strong>Local Preview Storage:</strong> In this web studio build, session state is stored locally in your browser. For global multi-device sync, connect the production backend (Cloudflare Workers / D1 / R2 or Firebase Firestore with the included security rules).
+              <strong>Camera and Microphone:</strong> The app requests camera or microphone access only when you use a feature that needs it. Your device and browser operating system control the permission.
             </p>
             <p>
-              <strong>Your Rights:</strong> You may edit your profile, control privacy visibility, block/report users, delete individual posts, or permanently delete your entire account at any time via <em>Settings → Account → Delete Account</em>.
+              <strong>Service Status:</strong> Talent Unbound is under active development. Some screens or features may not yet synchronize to the cloud or be available for all users. Do not assume that a locally displayed action has been saved to the server unless the app confirms success.
+            </p>
+            <p>
+              <strong>Data Requests:</strong> Account access, correction, and deletion workflows are being completed. Until an in-app or public deletion request confirms that a server-side operation succeeded, your account data has not been confirmed deleted. Contact support at{' '}
+              <a href="mailto:contact@grseirefugeesports.org" className="text-[#ff79c6] underline">contact@grseirefugeesports.org</a>.
             </p>
           </div>
         )}
@@ -141,102 +140,17 @@ export function LegalModal({
         )}
 
         {doc === 'public_delete' && (
-          <div className="space-y-3 text-xs text-[#d8c8eb]">
-            {receipt ? (
-              <div className="space-y-3 rounded-2xl border border-[#10d981]/40 bg-[#10d981]/10 p-4 text-center">
-                <CheckCircle2 className="mx-auto h-10 w-10 text-[#10d981]" />
-                <p className="font-display text-sm font-bold text-white">
-                  Deletion Completed
-                </p>
-                <p className="text-[11px] text-[#d8c8eb]">
-                  Reference ID: <strong className="text-white">{receipt.referenceId}</strong>
-                </p>
-                <p className="text-[11px] text-[#a89bb8]">
-                  Removed {receipt.removedItemsSummary.postsRemoved} posts,{' '}
-                  {receipt.removedItemsSummary.commentsRemoved} comments,{' '}
-                  {receipt.removedItemsSummary.conversationsRemoved} chats, and revoked{' '}
-                  {receipt.removedItemsSummary.sessionsRevoked} session(s).
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-start gap-2 rounded-xl border border-[#f43f5e]/40 bg-[#f43f5e]/15 p-3 text-[#fecdd3]">
-                  <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
-                  <p>
-                    Permanent action: deletes your profile, posts, comments, messages, and revokes all active sessions.
-                  </p>
-                </div>
-                {error && (
-                  <p className="rounded-lg bg-[#f43f5e]/20 px-3 py-2 text-[11px] text-[#fda4af]">
-                    {error}
-                  </p>
-                )}
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    setError(null);
-                  }}
-                  placeholder="Account email (e.g. creator@talentunbound.app)"
-                  className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#ec008c]"
-                />
-                <input
-                  value={confirmText}
-                  onChange={(e) => {
-                    setConfirmText(e.target.value);
-                    setError(null);
-                  }}
-                  placeholder='Type DELETE to confirm'
-                  className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#ec008c]"
-                />
-                <label className="flex items-start gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={acknowledged}
-                    onChange={(e) => setAcknowledged(e.target.checked)}
-                    className="mt-0.5 accent-[#ec008c]"
-                  />
-                  <span>
-                    I understand this permanently removes my Talent Unbound account and personal data.
-                  </span>
-                </label>
-                <button
-                  type="button"
-                  disabled={!email.trim() || confirmText.trim().toUpperCase() !== 'DELETE' || !acknowledged}
-                  onClick={() => {
-                    if (!onSubmitPublicDeletion) return;
-                    const res = onSubmitPublicDeletion(email.trim());
-                    if (!res) {
-                      setError('No active local account matched that email address.');
-                      return;
-                    }
-                    setReceipt(res);
-                  }}
-                  className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[#e11d48] font-display text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
-                >
-                  <Trash2 className="h-4 w-4" />
-                  <span>Permanently Delete Account</span>
-                </button>
-              </>
-            )}
-
-            {recentDeletions.length > 0 && (
-              <div className="space-y-1.5 pt-2 border-t border-white/10">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
-                  Recent Deletion Status
-                </p>
-                {recentDeletions.slice(0, 3).map((d) => (
-                  <div
-                    key={d.referenceId}
-                    className="flex items-center justify-between rounded-lg bg-[#1a1029] px-3 py-2 text-[10px]"
-                  >
-                    <span className="font-mono text-white/90">{d.referenceId}</span>
-                    <span className="font-bold text-[#10d981]">{d.status}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+          <div className="space-y-3 text-xs leading-relaxed text-[#d8c8eb]">
+            <div className="flex items-start gap-2 rounded-xl border border-[#f59e0b]/40 bg-[#f59e0b]/10 p-3 text-[#fde68a]">
+              <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
+              <p>
+                <strong>Public account deletion is not yet connected to the live Talent Unbound database.</strong> This screen cannot securely verify ownership or delete your cloud account. We have disabled the local-only deletion action so it cannot falsely report that your account was deleted.
+              </p>
+            </div>
+            <p>
+              Please do not enter your password or verification code into a public deletion form. For assistance with an account-data request while the secure deletion workflow is being completed, contact{' '}
+              <a href="mailto:contact@grseirefugeesports.org" className="text-[#ff79c6] underline">contact@grseirefugeesports.org</a>.
+            </p>
           </div>
         )}
 
