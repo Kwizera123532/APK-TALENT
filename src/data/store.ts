@@ -771,6 +771,7 @@ export function startLiveStreamData(
   // Do not publish a local-only stream as LIVE. A trusted streaming provider
   // must create the room and return a server-issued stream ID before this can
   // create a public stream in application state.
+  void uid;
   void title;
   void category;
   return { next: state, streamId: '' };
