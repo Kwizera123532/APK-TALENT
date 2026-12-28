@@ -8,6 +8,7 @@ import {
   markNotInterestedData,
   saveDraftData,
   sendVirtualGiftData,
+  startLiveStreamData,
   toggleCommentLikeData,
   togglePinCommentData,
   updateProfileData,
@@ -111,6 +112,24 @@ function makeTestStore() {
   };
   return state;
 }
+
+describe('Real-time features fail closed without trusted providers', () => {
+  it('does not mark a local-only chat as end-to-end encrypted', () => {
+    const state = makeTestStore();
+    const other = state.profiles.find((profile) => profile.userId === 'user_bob');
+    if (!other) throw new Error('Missing test profile');
+    const created = getOrCreateConversationData(state, 'user_alice', other);
+    expect(created.next.conversations[0]?.encrypted).toBe(false);
+    expect(created.next.conversations[0]?.lastMessage).toBe('Private chat started');
+  });
+
+  it('does not publish a fake LIVE stream before a streaming provider is connected', () => {
+    const state = makeTestStore();
+    const result = startLiveStreamData(state, 'user_alice', 'Test live', 'Music');
+    expect(result.streamId).toBe('');
+    expect(result.next.liveStreams).toEqual(state.liveStreams);
+  });
+});
 
 describe('Access Control & RBAC', () => {
   it('blocks regular creator from verifying creators or resolving reports', () => {
