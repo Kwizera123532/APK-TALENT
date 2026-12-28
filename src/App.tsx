@@ -1360,12 +1360,18 @@ export function App() {
               reports={visibleReports}
               auditLogs={store.auditLogs}
               initialTab={studioInitialTab}
-              onDeletePost={(postId) => {
-                setStore((prev) => {
-                  const res = deletePostData(prev, uid, postId);
-                  setToast(res.ok ? 'Post deleted' : res.error ?? 'Denied');
-                  return res.next;
-                });
+              onDeletePost={async (postId) => {
+                if (isGuest) return;
+                try {
+                  await deleteTalentPost(postId);
+                  setStore((prev) => {
+                    const res = deletePostData(prev, uid, postId);
+                    setToast(res.ok ? 'Post deleted' : res.error ?? 'Denied');
+                    return res.next;
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not delete post.');
+                }
               }}
               onDeleteDraft={(draftId) => {
                 setStore((prev) => deleteDraftData(prev, uid, draftId));
@@ -1611,12 +1617,18 @@ export function App() {
                   return next;
                 });
               }}
-              onDeletePost={(postId) => {
-                setStore((prev) => {
-                  const res = deletePostData(prev, uid, postId);
-                  setToast(res.ok ? 'Post permanently deleted' : res.error ?? 'Denied');
-                  return res.next;
-                });
+              onDeletePost={async (postId) => {
+                if (isGuest) return;
+                try {
+                  await deleteTalentPost(postId);
+                  setStore((prev) => {
+                    const res = deletePostData(prev, uid, postId);
+                    setToast(res.ok ? 'Post permanently deleted' : res.error ?? 'Denied');
+                    return res.next;
+                  });
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not delete post.');
+                }
               }}
               onDeleteAccount={() => {
                 // Never simulate permanent deletion in local state. This action
