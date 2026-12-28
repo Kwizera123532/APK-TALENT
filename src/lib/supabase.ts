@@ -64,24 +64,6 @@ export async function verifySignupEmailOtp(input: { email: string; token: string
   return data;
 }
 
-/** Verify the six-digit email OTP sent during sign-up. Supabase's email
- * template must render {{ .Token }} (not {{ .ConfirmationURL }}).
- */
-export async function verifySignupEmailOtp(email: string, token: string) {
-  return requireSupabase().auth.verifyOtp({
-    email: email.trim().toLowerCase(),
-    token: token.replace(/\D/g, ''),
-    type: 'signup',
-  });
-}
-
-export async function resendSignupEmailOtp(email: string) {
-  return requireSupabase().auth.resend({
-    type: 'signup',
-    email: email.trim().toLowerCase(),
-  });
-}
-
 export async function signInWithEmail(email: string, password: string) {
   return requireSupabase().auth.signInWithPassword({
     email: email.trim().toLowerCase(),
