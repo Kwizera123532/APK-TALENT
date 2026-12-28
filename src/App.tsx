@@ -124,7 +124,7 @@ export function App() {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
   const [authFlowOpen, setAuthFlowOpen] = useState(false);
-  const [authInitialMode, setAuthInitialMode] = useState<'signup' | 'login' | 'new-password'>('login');
+  const [authInitialMode, setAuthInitialMode] = useState<'signup' | 'login' | 'recovery' | 'new-password'>('login');
   const [showSplash, setShowSplash] = useState(true);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
 
@@ -1446,6 +1446,11 @@ export function App() {
         pendingAction={pendingAction}
         onCreateAccount={() => handleAuth(true)}
         onLogIn={() => handleAuth(false)}
+        onForgotPassword={() => {
+          setAuthInitialMode('recovery');
+          setAuthFlowOpen(true);
+          setAuthPromptOpen(false);
+        }}
         onDismiss={() => {
           setAuthPromptOpen(false);
           setPendingAction(null);
