@@ -768,33 +768,12 @@ export function startLiveStreamData(
   title: string,
   category: string,
 ): { next: TalentStoreData; streamId: string } {
-  if (!uid || !state.privateAccounts[uid]) return { next: state, streamId: '' };
-  const host = state.profiles.find((p) => p.userId === uid);
-  if (host?.suspended) return { next: state, streamId: '' };
-  const streamId = makeId('live');
-  const now = Date.now();
-  const stream: LiveStream = {
-    id: streamId,
-    hostId: uid,
-    hostName: host?.displayName || state.session?.displayName || 'Creator',
-    hostHandle: host?.handle || '@creator',
-    title: title.trim().slice(0, 140),
-    category: category || 'Talent',
-    status: 'LIVE',
-    visibility: 'public',
-    localDrawableKey: 'img_live_stage',
-    viewerCount: 1,
-    giftsTotalUsd: 0,
-    createdAt: now,
-    updatedAt: now,
-  };
-  return {
-    streamId,
-    next: {
-      ...state,
-      liveStreams: [stream, ...state.liveStreams],
-    },
-  };
+  // Do not publish a local-only stream as LIVE. A trusted streaming provider
+  // must create the room and return a server-issued stream ID before this can
+  // create a public stream in application state.
+  void title;
+  void category;
+  return { next: state, streamId: '' };
 }
 
 export function endLiveStreamData(
@@ -869,10 +848,10 @@ export function getOrCreateConversationData(
     participantAName: state.session?.displayName || 'Creator',
     participantBId: otherUser.userId,
     participantBName: otherUser.displayName,
-    lastMessage: 'Encrypted chat started',
+    lastMessage: 'Private chat started',
     lastSenderId: uid,
     unreadCount: 0,
-    encrypted: true,
+    encrypted: false,
     createdAt: now,
     updatedAt: now,
   };
@@ -915,7 +894,7 @@ export function sendDirectMessageData(
     text: text.trim().slice(0, 1000),
     sharedPostId: null,
     sharedPostTitle: null,
-    encrypted: true,
+    encrypted: false,
     createdAt: now,
   };
   const chatMessages = {
