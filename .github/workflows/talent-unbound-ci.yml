@@ -37,6 +37,18 @@ jobs:
       - name: Unit tests
         run: bun test
 
+      - name: Validate dedicated Supabase configuration
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          test -n "$VITE_SUPABASE_URL" || { echo 'Missing VITE_SUPABASE_URL'; exit 1; }
+          test "$VITE_SUPABASE_URL" = 'https://zrrswraouvjceoacrkhw.supabase.co' || { echo 'VITE_SUPABASE_URL is not the dedicated APK-TALENT project'; exit 1; }
+          case "$VITE_SUPABASE_PUBLISHABLE_KEY" in
+            sb_publishable_*) ;;
+            *) echo 'VITE_SUPABASE_PUBLISHABLE_KEY is missing or is not a publishable key'; exit 1 ;;
+          esac
+
       - name: Production web build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
