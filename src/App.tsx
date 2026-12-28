@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { getCurrentSupabaseSession, requireSupabase, signOutFromSupabase, supabase, supabaseConfigured } from './lib/supabase';
+import { getCurrentSupabaseSession, getTrustedRoleForUser, requireSupabase, signOutFromSupabase, supabase, supabaseConfigured } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -150,16 +150,26 @@ export function App() {
           setToast('Signed-in account found, but Talent Unbound profile storage is not ready. Apply its dedicated database migration.');
           return;
         }
+        const trustedRole = await getTrustedRoleForUser(user.id);
+        if (!active) return;
         const now = Date.now();
-        setStore((prev) => bootstrapSession(prev, {
-          uid: user.id,
-          email: (user.email ?? '').toLowerCase(),
-          displayName,
-          photoUrl: null,
-          sessionToken: '',
-          issuedAt: now,
-          expiresAt: (data.session.expires_at ?? Math.floor(now / 1000) + 3600) * 1000,
-        }, false));
+        setStore((prev) => {
+          const next = bootstrapSession(prev, {
+            uid: user.id,
+            email: (user.email ?? '').toLowerCase(),
+            displayName,
+            photoUrl: null,
+            sessionToken: '',
+            issuedAt: now,
+            expiresAt: (data.session.expires_at ?? Math.floor(now / 1000) + 3600) * 1000,
+          }, false);
+          return {
+            ...next,
+            profiles: next.profiles.map((profile) =>
+              profile.userId === user.id ? { ...profile, role: trustedRole } : profile,
+            ),
+          };
+        });
       })
       .catch(() => {
         if (active) setToast('Could not restore your secure sign-in session.');
@@ -415,7 +425,16 @@ export function App() {
       { onConflict: 'user_id' },
     );
     if (error) throw new Error(`Account authenticated, but profile setup failed: ${error.message}`);
-    setStore((prev) => bootstrapSession(prev, user, authInitialMode === 'signup'));
+    const trustedRole = await getTrustedRoleForUser(user.uid);
+    setStore((prev) => {
+      const next = bootstrapSession(prev, user, authInitialMode === 'signup');
+      return {
+        ...next,
+        profiles: next.profiles.map((profile) =>
+          profile.userId === user.uid ? { ...profile, role: trustedRole } : profile,
+        ),
+      };
+    });
     setPendingAction(null);
     setAuthPromptOpen(false);
     setActiveTab('home');
