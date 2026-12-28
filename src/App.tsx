@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, subscribeToTalentNotifications, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -315,6 +315,29 @@ export function App() {
       authListener.subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    const recipientId = store.session?.uid;
+    if (!recipientId || !supabaseConfigured) return;
+    const channel = subscribeToTalentNotifications(recipientId, () => {
+      void fetchTalentNotifications()
+        .then((notifications) => {
+          setStore((prev) => ({
+            ...prev,
+            notifications: {
+              ...prev.notifications,
+              [recipientId]: notifications,
+            },
+          }));
+        })
+        .catch(() => {
+          // A transient notification refresh must not interrupt the active session.
+        });
+    });
+    return () => {
+      void channel.unsubscribe();
+    };
+  }, [store.session?.uid]);
 
   useEffect(() => {
     if (!activeConvId || !store.session || !supabaseConfigured) return;
