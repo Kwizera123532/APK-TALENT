@@ -106,8 +106,8 @@ export type TalentCloudPost = {
   id: string;
   author_id: string;
   caption: string;
-  media_path: string;
-  media_type: 'VIDEO' | 'IMAGE';
+  media_path: string | null;
+  media_type: 'VIDEO' | 'IMAGE' | 'TEXT';
   visibility: 'public' | 'followers' | 'private';
   created_at: string;
   author: {
@@ -142,16 +142,22 @@ export async function uploadTalentMedia(file: File): Promise<string> {
 
 export async function createTalentPost(input: {
   caption: string;
-  mediaPath: string;
-  mediaType: 'VIDEO' | 'IMAGE';
+  mediaPath: string | null;
+  mediaType: 'VIDEO' | 'IMAGE' | 'TEXT';
   visibility?: 'public' | 'followers' | 'private';
 }) {
   const client = requireSupabase();
   const { data: userData, error: userError } = await client.auth.getUser();
   if (userError || !userData.user) throw new Error('Sign in before publishing a post.');
 
-  const mediaPath = input.mediaPath.trim();
-  if (!mediaPath.startsWith(`${userData.user.id}/`) || mediaPath.includes('..')) {
+  const mediaPath = input.mediaPath?.trim() || null;
+  if (input.mediaType === 'TEXT' && mediaPath) {
+    throw new Error('Text posts cannot include a media path.');
+  }
+  if (input.mediaType !== 'TEXT' && !mediaPath) {
+    throw new Error('Photo and video posts require an uploaded media file.');
+  }
+  if (mediaPath && (!mediaPath.startsWith(`${userData.user.id}/`) || mediaPath.includes('..'))) {
     throw new Error('Media path must belong to the signed-in account.');
   }
   const caption = input.caption.trim().slice(0, 2200);
