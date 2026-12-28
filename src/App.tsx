@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthFlowModal, type AuthenticatedTalentUser } from './components/AuthFlowModal';
-import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, deleteTalentPost, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, subscribeToTalentNotifications, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPostLike, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
+import { addTalentComment, createTalentConversation, createTalentPost, createTalentStory, deleteTalentComment, deleteTalentPost, fetchTalentConversations, fetchTalentFeed, fetchTalentSocialState, fetchTalentStories, fetchTalentNotifications, getCurrentSupabaseSession, getSignedTalentPostMediaUrl, getTrustedRoleForUser, markAllTalentNotificationsRead, markTalentNotificationRead, requireSupabase, saveTalentPost, sendTalentMessage, signOutFromSupabase, subscribeToTalentMessages, subscribeToTalentNotifications, submitTalentReport, supabase, supabaseConfigured, toggleTalentCommentLike, toggleTalentFollow, toggleTalentPinnedComment, toggleTalentPostLike, updateTalentCloudProfile, uploadTalentMedia } from './lib/supabase';
 import { AuthScreen } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -956,10 +956,15 @@ export function App() {
                   setToast(error instanceof Error ? error.message : 'Could not update comment reaction.');
                 }
               }}
-              onTogglePinComment={(postId, commentId) => {
+              onTogglePinComment={async (postId, commentId) => {
                 if (isGuest) return;
-                setStore((prev) => togglePinCommentData(prev, uid, postId, commentId));
-                setToast('Pinned comment updated');
+                try {
+                  await toggleTalentPinnedComment(postId, commentId);
+                  setStore((prev) => togglePinCommentData(prev, uid, postId, commentId));
+                  setToast('Pinned comment updated');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not pin comment.');
+                }
               }}
               onNotInterested={(postId) => {
                 if (!requireAuthOrPrompt({ type: 'NOT_INTERESTED', postId })) return;
@@ -1628,9 +1633,21 @@ export function App() {
                 setActiveTab('studio');
               }}
               onOpenLiveStudio={() => setShowLiveStudio(true)}
-              onToggleFollow={(targetUid) => {
+              onToggleFollow={async (targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
-                setStore((prev) => followCreatorData(prev, uid, targetUid));
+                try {
+                  const following = await toggleTalentFollow(targetUid);
+                  setStore((prev) => {
+                    const current = prev.followedUids[uid] ?? [];
+                    const nextIds = following
+                      ? (current.includes(targetUid) ? current : [...current, targetUid])
+                      : current.filter((id) => id !== targetUid);
+                    return { ...prev, followedUids: { ...prev.followedUids, [uid]: nextIds } };
+                  });
+                  setToast(following ? 'Creator followed!' : 'Creator unfollowed.');
+                } catch (error) {
+                  setToast(error instanceof Error ? error.message : 'Could not update follow.');
+                }
               }}
               onMessageCreator={(creator) => {
                 if (!requireAuthOrPrompt({ type: 'OPEN_MESSAGES', targetCreatorUid: creator.userId })) {
