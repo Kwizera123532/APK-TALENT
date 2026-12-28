@@ -8,8 +8,9 @@ It does not modify GRSEI tables, GRSEI policies, GRSEI credentials, or GRSEI app
 - The PayPal REST app created in the dashboard is currently **Sandbox**.
 - Do not create a PayPal webhook until the Edge Function is deployed and its URL is available.
 - Never commit or paste the PayPal Secret, Supabase service-role key, or webhook signing data.
-- The APK must call the Edge Functions with the signed-in user's Supabase access token. Do not place PayPal secrets or service-role credentials in the APK.
-- The existing web app still has local/demo wallet code. This backend foundation does not by itself switch that UI to live server-backed balances; that client integration must follow after the app's production authentication provider is confirmed.
+- The app now uses Supabase email/password Auth and sends provider-issued access tokens to the Edge Functions. Do not place PayPal secrets or service-role credentials in the APK.
+- Coin wallet and subscription checkout UI are connected to authenticated server endpoints. Creator payout requests and owner review are server-controlled.
+- Local card-deposit simulation and local-only gift credits are disabled. Creator payout balances remain zero until verified revenue events are wired to the server ledger; do not enable withdrawals before that.
 
 ## 1. Supabase migration
 
@@ -43,7 +44,7 @@ Deploy functions from the repository root with the Supabase CLI after linking th
 supabase login
 supabase link --project-ref sppegdlvstfbhovhparh
 supabase db push
-supabase secrets set PAYPAL_ENV=sandbox PAYPAL_CLIENT_ID='...' PAYPAL_CLIENT_SECRET='...' TALENT_UNBOUND_COIN_PACKS_JSON='...'
+supabase secrets set PAYPAL_ENV=sandbox PAYPAL_CLIENT_ID='...' PAYPAL_CLIENT_SECRET='...' TALENT_UNBOUND_COIN_PACKS_JSON='...' TALENT_UNBOUND_SUBSCRIPTION_PLANS_JSON='...' APP_URL='https://YOUR-APP-DOMAIN' APP_ALLOWED_ORIGIN='https://YOUR-APP-DOMAIN' TALENT_UNBOUND_OWNER_EMAIL='OWNER_SUPABASE_EMAIL'
 supabase functions deploy paypal-create-order
 supabase functions deploy paypal-capture-order
 supabase functions deploy paypal-webhook --no-verify-jwt
