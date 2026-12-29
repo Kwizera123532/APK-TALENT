@@ -450,7 +450,8 @@ describe('Input Validation, Uploads, URLs & Crypto', () => {
     expect(validateUploadFile({ name: 'shell.html', type: 'image/jpeg', size: 512 }).ok).toBe(false);
     expect(validateUploadFile({ name: 'empty.png', type: 'image/png', size: 0 }).ok).toBe(false);
     expect(validateUploadFile({ name: 'huge.png', type: 'image/png', size: 12 * 1024 * 1024 }).ok).toBe(false);
-    expect(validateUploadFile({ name: 'ok.mp4', type: 'video/mp4', size: 300 * 1024 * 1024 }).ok).toBe(true);
+    expect(validateUploadFile({ name: 'ok.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 }).ok).toBe(true);
+    expect(validateUploadFile({ name: 'over-limit.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 + 1 }).ok).toBe(false);
     expect(validateUploadFile({ name: 'huge.mp4', type: 'video/mp4', size: 5 * 1024 * 1024 * 1024 + 1 }).ok).toBe(false);
   });
 
