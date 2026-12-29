@@ -35,7 +35,7 @@ interface AuthScreenProps {
   onRegisterAccount: (data: {
     email: string;
     password: string;
-  }) => Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }>;
+  }) => Promise<{ error?: string }>;
   authConfigError?: string | null;
   onContinueAsGuest?: () => void;
   onPublicDeleteAccount?: (email: string) => DeletionRequestRecord | null;
@@ -119,17 +119,7 @@ export function AuthScreen({
       setSubmitting(true);
       try {
         const res = await onRegisterAccount({ email, password });
-        if (res.error) {
-          setError(res.error);
-        } else if (res.needsEmailConfirmation) {
-          setInfoMessage(
-            res.message ??
-              'Account created! Please confirm your email address before signing in.',
-          );
-          setPassword('');
-          setConfirmPassword('');
-          setMode('login');
-        }
+        if (res.error) setError(res.error);
       } finally {
         setSubmitting(false);
       }
