@@ -400,7 +400,7 @@ export function AuthScreen({
                       autoComplete="one-time-code"
                       maxLength={6}
                       value={loginCode}
-                      onChange={(e) => setLoginCode(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+                      onChange={(e) => setLoginCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       placeholder="000000"
                       className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-center text-lg font-bold tracking-[0.5em] text-white outline-none focus:border-[#ec008c]"
                     />
