@@ -874,6 +874,7 @@ export function App() {
             <FeedScreen
               strings={strings}
               currentUserId={uid}
+            supabaseAccessToken={activeSupabaseSessionRef.current?.access_token ?? null}
               isGuest={isGuest}
               isOnline={isOnline}
               preferredLanguage={store.language}
