@@ -408,7 +408,11 @@ export function AuthScreen({
                 required
                 autoComplete="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setLoginCode('');
+                  setLoginCodeSent(false);
+                }}
                 placeholder="you@example.com"
                 className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
               />
@@ -437,6 +441,12 @@ export function AuthScreen({
                       maxLength={6}
                       value={loginCode}
                       onChange={(e) => setLoginCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleVerifyLoginCode();
+                        }
+                      }}
                       placeholder="000000"
                       className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-center text-lg font-bold tracking-[0.5em] text-white outline-none focus:border-[#ec008c]"
                     />
