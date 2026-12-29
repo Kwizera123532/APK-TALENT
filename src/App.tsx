@@ -118,6 +118,7 @@ import {
   hydrateFromSupabaseSession,
   resendVerificationEmail,
   sendPasswordResetEmail,
+  sendMagicLinkForExistingAccount,
   signInWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
@@ -633,6 +634,9 @@ export function App() {
     return {};
   };
 
+  const handleSendLoginLink = async (email: string) =>
+    sendMagicLinkForExistingAccount(email);
+
   const handleResendVerification = async (email: string) =>
     resendVerificationEmail(email);
 
@@ -1129,6 +1133,7 @@ export function App() {
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
+                onSendLoginLink={handleSendLoginLink}
                 onResendVerification={handleResendVerification}
                 onResetPassword={handleResetPassword}
                 authConfigError={authConfigError}
