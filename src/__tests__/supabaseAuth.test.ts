@@ -151,6 +151,28 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     expect(JSON.stringify(requestBody)).not.toContain('handle');
   });
 
+  it('shows the real server message when the signup Edge Function returns HTTP 409', async () => {
+    const client = makeMockClient({
+      invoke: async () => ({
+        data: null,
+        error: {
+          message: 'Edge Function returned a non-2xx status code',
+          context: new Response(
+            JSON.stringify({ error: 'An account with this email already exists. Please log in instead.' }),
+            { status: 409, headers: { 'Content-Type': 'application/json' } },
+          ),
+        },
+      }),
+    });
+    const result = await signUpWithSupabase(
+      { email: 'existing@example.com', password: 'StrongPassword123' },
+      { client },
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('already exists');
+    expect(result.error).not.toContain('non-2xx');
+  });
+
   it('returns duplicate-account errors from the secure signup function', async () => {
     const client = makeMockClient({
       invoke: async () => ({ data: { ok: false, error: 'An account with this email already exists. Please log in.' }, error: null }),
