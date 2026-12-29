@@ -330,7 +330,7 @@ export function uploadFileToPresignedUrl(
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', parsed.toString(), true);
     xhr.setRequestHeader('Content-Type', contentType);
-    xhr.timeout = 600_000;
+    xhr.timeout = 1_800_000; // Allow slow networks to complete large Premium uploads up to the R2 single-PUT ceiling
 
     xhr.upload.onprogress = (evt) => {
       if (evt.lengthComputable && evt.total > 0) {
