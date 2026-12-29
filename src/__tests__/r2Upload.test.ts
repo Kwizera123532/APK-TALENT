@@ -13,34 +13,40 @@ import {
 } from '../../supabase/functions/_shared/r2Signer';
 
 describe('Cloudflare R2 Video Limits & Metadata Safeguards', () => {
-  it('enforces exact 100 MB video size limit with clear rejection message', () => {
-    expect(MAX_VIDEO_UPLOAD_BYTES).toBe(100 * 1024 * 1024);
+  it('enforces the standard 300 MB upload limit and supports Premium up to the R2 5 GiB ceiling', () => {
+    expect(MAX_VIDEO_UPLOAD_BYTES).toBe(5 * 1024 * 1024 * 1024);
 
     const exactLimit = validateVideoForR2Upload(
-      { name: 'clip.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 },
+      { name: 'clip.mp4', type: 'video/mp4', size: 300 * 1024 * 1024 },
       45,
     );
     expect(exactLimit.ok).toBe(true);
 
     const tooLarge = validateVideoForR2Upload(
-      { name: 'big.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 + 1 },
+      { name: 'big.mp4', type: 'video/mp4', size: 300 * 1024 * 1024 + 1 },
       30,
     );
     expect(tooLarge.ok).toBe(false);
-    expect(String(tooLarge.error)).toContain('100 MB');
+    expect(String(tooLarge.error)).toContain('300 MB');
   });
 
-  it('enforces exact 180-second duration limit with clear rejection message', () => {
-    expect(MAX_VIDEO_DURATION_SECONDS).toBe(180);
+  it('enforces the Premium 120-second maximum duration', () => {
+    expect(MAX_VIDEO_DURATION_SECONDS).toBe(120);
 
-    expect(validateVideoDuration(180).ok).toBe(true);
+    expect(validateVideoDuration(120).ok).toBe(true);
     expect(validateVideoDuration(12.5).ok).toBe(true);
     expect(validateVideoDuration(0).ok).toBe(false);
     expect(validateVideoDuration(-3).ok).toBe(false);
 
-    const tooLong = validateVideoDuration(180.2);
+    const tooLong = validateVideoDuration(120.2);
     expect(tooLong.ok).toBe(false);
-    expect(String(tooLong.error)).toContain('180-second');
+    expect(String(tooLong.error)).toContain('120-second');
+  });
+
+  it('enforces Premium duration and size independently from the Standard plan', () => {
+    const premium = { premium: true, max_bytes: 5 * 1024 * 1024 * 1024, max_duration_seconds: 120, daily_limit: null, uploads_used_today: 9, uploads_remaining_today: null };
+    expect(validateVideoForR2Upload({ name: 'premium.mp4', type: 'video/mp4', size: 2 * 1024 * 1024 * 1024 }, 120, premium).ok).toBe(true);
+    expect(validateVideoForR2Upload({ name: 'premium.mp4', type: 'video/mp4', size: 2 * 1024 * 1024 * 1024 }, 120.1, premium).ok).toBe(false);
   });
 
   it('rejects unsafe file extensions and non-video MIME types', () => {
