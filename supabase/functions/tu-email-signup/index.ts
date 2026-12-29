@@ -39,6 +39,21 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
+    // Existing accounts must be directed to Login before the signup
+    // throttle runs. Otherwise repeated attempts to create an already-existing
+    // account can misleadingly return 429 instead of the actionable 409.
+    const { data: existingUserId, error: lookupError } = await admin.rpc(
+      "tu_auth_user_id_by_email",
+      { p_email: email },
+    );
+    if (lookupError) {
+      console.error("Talent Unbound account lookup failed:", lookupError.message);
+      return json({ error: "We could not check this email address. Please try again." }, 503);
+    }
+    if (existingUserId) {
+      return json({ error: "An account with this email already exists. Please log in instead." }, 409);
+    }
+
     const { data: allowed, error: limitError } = await admin.rpc(
       "tu_signup_otp_allow_request",
       { p_email: email },
