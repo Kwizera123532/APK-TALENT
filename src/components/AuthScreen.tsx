@@ -160,7 +160,7 @@ export function AuthScreen({
     setError(null);
     setInfoMessage(null);
     if (!onVerifyPasswordResetCode) return;
-    if (!/^\\d{6}$/.test(resetCode.trim())) {
+    if (!/^\d{6}$/.test(resetCode.trim())) {
       setError(isSw ? 'Weka namba 6 iliyotumwa kwenye barua pepe.' : 'Enter the 6-digit code from your email.');
       return;
     }
@@ -467,7 +467,7 @@ export function AuthScreen({
                       autoComplete="one-time-code"
                       maxLength={6}
                       value={resetCode}
-                      onChange={(e) => setResetCode(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+                      onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       placeholder="000000"
                       className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-center text-lg font-bold tracking-[0.5em] text-white outline-none focus:border-[#ec008c]"
                     />
