@@ -80,7 +80,8 @@ jobs:
         run: |
           set -euo pipefail
           bun run lint
-          bun test
+          # Keep auth-config tests independent of the release-only publishable key.
+          env -u VITE_SUPABASE_PUBLISHABLE_KEY bun test
           bun run build
 
       - name: Generate Android project and branded launcher assets
