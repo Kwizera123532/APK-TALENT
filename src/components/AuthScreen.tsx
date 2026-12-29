@@ -26,6 +26,7 @@ interface AuthScreenProps {
   recentDeletions?: DeletionRequestRecord[];
   initialMode?: AuthScreenMode;
   onSelectLanguage: (lang: AppLanguage) => void;
+  onSendLoginLink?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onLoginAccount: (data: {
     email: string;
     password: string;
@@ -50,6 +51,7 @@ export function AuthScreen({
   onSelectLanguage,
   onRegisterAccount,
   onLoginAccount,
+  onSendLoginLink,
   onResendVerification,
   onResetPassword,
   authConfigError = null,
@@ -150,10 +152,10 @@ export function AuthScreen({
     }
   };
 
-  const handleAuxAction = async (kind: 'reset' | 'resend') => {
+  const handleAuxAction = async (kind: 'reset' | 'resend' | 'loginLink') => {
     setError(null);
     setInfoMessage(null);
-    const fn = kind === 'reset' ? onResetPassword : onResendVerification;
+    const fn = kind === 'reset' ? onResetPassword : kind === 'resend' ? onResendVerification : onSendLoginLink;
     if (!fn) return;
     setSubmitting(true);
     try {
@@ -449,6 +451,17 @@ export function AuthScreen({
                   ? createAccountLabel
                   : logInLabel}
             </button>
+
+            {mode === 'login' && onSendLoginLink && (
+              <button
+                type="button"
+                disabled={submitting || !email.trim()}
+                onClick={() => handleAuxAction('loginLink')}
+                className="w-full rounded-xl border border-[#a855f7]/35 bg-[#160d24] px-3 py-3 text-xs font-semibold text-[#e9d5ff] hover:bg-[#221338] disabled:opacity-50 cursor-pointer"
+              >
+                {isSw ? 'Tuma link salama ya kuingia kwenye email' : 'Email me a secure sign-in link'}
+              </button>
+            )}
 
             {mode === 'login' && (onResetPassword || onResendVerification) && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
