@@ -202,14 +202,14 @@ export function validateVideoDuration(
     return {
       ok: false,
       error:
-        'Could not read video duration. Please select a valid MP4, MOV, or WebM video up to 180 seconds.',
+        'Could not read video duration. Please select a valid MP4, MOV, or WebM video up to 120 seconds.',
     };
   }
   if (durationSeconds > MAX_VIDEO_DURATION_SECONDS) {
     const rounded = Math.ceil(durationSeconds);
     return {
       ok: false,
-      error: `Video is ${rounded}s long, which exceeds the 180-second maximum limit. Please trim it to 180 seconds or shorter.`,
+      error: `Video is ${rounded}s long, which exceeds the 120-second maximum limit. Please trim it to 120 seconds or shorter.`,
     };
   }
   return { ok: true };
