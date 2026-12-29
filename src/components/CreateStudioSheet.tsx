@@ -311,6 +311,7 @@ export function CreateStudioSheet({
         caption: fullCaption,
         hashtags: finalTags,
         accessToken: supabaseAccessToken ?? '',
+        policy: videoPolicy,
         onProgress: (evt) => {
           setPublishingPct(evt.percent);
           setPublishingLabel(evt.message);
