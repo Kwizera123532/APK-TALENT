@@ -431,7 +431,7 @@ export async function verifyEmailLoginCode(
 
     const { data, error } = await client.auth.verifyOtp({
       token_hash: otpData.token_hash,
-      type: 'email',
+      type: 'magiclink',
     });
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
     if (!data.session) {
