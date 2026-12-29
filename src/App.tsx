@@ -287,6 +287,35 @@ export function App() {
       if (!active) return;
       const profileById = new Map((profileRows ?? []).map((profile) => [profile.user_id, profile]));
 
+      // Read social interaction state from Supabase so the feed is consistent across devices.
+      const postIds = rows.map((row) => String(row.id));
+      const [likesResult, commentsResult, followsResult] = await Promise.all([
+        postIds.length
+          ? client.from('tu_likes').select('post_id, user_id').in('post_id', postIds)
+          : Promise.resolve({ data: [], error: null }),
+        postIds.length
+          ? client.from('tu_comments').select('post_id').in('post_id', postIds)
+          : Promise.resolve({ data: [], error: null }),
+        client.from('tu_follows').select('followed_id').eq('follower_id', userId),
+      ]);
+      if (!active) return;
+      const likeRows = likesResult.error ? [] : (likesResult.data ?? []);
+      const commentRows = commentsResult.error ? [] : (commentsResult.data ?? []);
+      const followRows = followsResult.error ? [] : (followsResult.data ?? []);
+      const likesByPost = new Map<string, number>();
+      const commentsByPost = new Map<string, number>();
+      const likedByCurrentUser: string[] = [];
+      for (const like of likeRows) {
+        const id = String(like.post_id);
+        likesByPost.set(id, (likesByPost.get(id) ?? 0) + 1);
+        if (String(like.user_id) === userId) likedByCurrentUser.push(id);
+      }
+      for (const comment of commentRows) {
+        const id = String(comment.post_id);
+        commentsByPost.set(id, (commentsByPost.get(id) ?? 0) + 1);
+      }
+      const followedByCurrentUser = followRows.map((row) => String(row.followed_id));
+
       const hydratedPosts = await Promise.all(rows.map(async (row) => {
         const postId = String(row.id);
         const authorId = String(row.author_id);
@@ -320,8 +349,8 @@ export function App() {
           visibility: row.visibility === 'followers' || row.visibility === 'private' ? row.visibility : 'public' as const,
           allowComments: Boolean(row.allow_comments),
           allowDownloads: Boolean(row.allow_downloads),
-          likesCount: 0,
-          commentsCount: 0,
+          likesCount: likesByPost.get(postId) ?? 0,
+          commentsCount: commentsByPost.get(postId) ?? 0,
           viewsCount: 0,
           sharesCount: 0,
           boosted: false,
@@ -336,7 +365,12 @@ export function App() {
       setStore((prev) => {
         const remoteIds = new Set(hydratedPosts.map((post) => post.id));
         const keepLocal = prev.posts.filter((post) => !remoteIds.has(post.id) && !post.mediaUrl?.startsWith('r2:'));
-        return { ...prev, posts: [...hydratedPosts, ...keepLocal] };
+        return {
+          ...prev,
+          posts: [...hydratedPosts, ...keepLocal],
+          likedPostIds: { ...prev.likedPostIds, [userId]: likedByCurrentUser },
+          followedUids: { ...prev.followedUids, [userId]: followedByCurrentUser },
+        };
       });
     })();
 
