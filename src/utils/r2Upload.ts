@@ -435,7 +435,7 @@ export async function uploadVideoToR2(params: {
     };
   }
   if (presign.method !== 'PUT' || !presign.upload_url.startsWith('https://') ||
-      !presign.object_key.startsWith(`${params.accessToken ? '' : ''}`) && !presign.media_path.startsWith('r2:')) {
+      presign.media_path !== `r2:${presign.object_key}`) {
     return { ok: false, error: 'R2 returned an invalid private upload response.', code: 'INVALID_PRESIGN_RESPONSE' };
   }
 
