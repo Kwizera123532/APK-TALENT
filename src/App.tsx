@@ -1664,10 +1664,8 @@ export function App() {
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
-              onRequestLoginCode={handleRequestLoginCode}
-              onVerifyLoginCode={handleVerifyLoginCode}
-                onResendVerification={handleResendVerification}
-                onResetPassword={handleResetPassword}
+                onRequestPasswordResetCode={handleRequestPasswordResetCode}
+                onVerifyPasswordResetCode={handleVerifyPasswordResetCode}
                 authConfigError={authConfigError}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
