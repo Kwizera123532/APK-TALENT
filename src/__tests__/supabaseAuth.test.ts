@@ -273,7 +273,7 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     expect(result.roleState?.role).toBe('SUPER_ADMIN');
     expect(JSON.stringify(verifiedInput)).toBe(JSON.stringify({
       token_hash: 'server-issued-token-hash',
-      type: 'email',
+      type: 'magiclink',
     }));
 
     const invalid = await verifyEmailLoginCode(ADMIN_EMAIL, '12x456', { client });
