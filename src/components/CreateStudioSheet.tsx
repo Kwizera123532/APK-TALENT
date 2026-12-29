@@ -32,12 +32,12 @@ import {
   validateUploadFile,
 } from '../utils/securityPolicy';
 import {
-  MAX_VIDEO_DURATION_SECONDS,
-  MAX_VIDEO_UPLOAD_BYTES,
   captureVideoThumbnailBlob,
+  getVideoUploadPolicy,
   probeVideoDurationSeconds,
   uploadVideoToR2,
   validateVideoForR2Upload,
+  type VideoUploadPolicy,
 } from '../utils/r2Upload';
 
 interface CreateStudioSheetProps {
@@ -122,14 +122,32 @@ export function CreateStudioSheet({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [publishingPct, setPublishingPct] = useState<number | null>(null);
   const [publishingLabel, setPublishingLabel] = useState<string>('');
-  const [publishError, setPublishError] = useState<string | null>(null);\n  const [videoPolicy, setVideoPolicy] = useState<VideoUploadPolicy | null>(null);\n  const [loadingVideoPolicy, setLoadingVideoPolicy] = useState(true);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [videoPolicy, setVideoPolicy] = useState<VideoUploadPolicy | null>(null);
+  const [loadingVideoPolicy, setLoadingVideoPolicy] = useState(true);
+  const [videoPolicy, setVideoPolicy] = useState<VideoUploadPolicy | null>(null);
+  const [loadingVideoPolicy, setLoadingVideoPolicy] = useState(true);
 
   const mediaFileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-\n  useEffect(() => {\n    let active = true;\n    setLoadingVideoPolicy(true);\n    if (!supabaseAccessToken) { setVideoPolicy(null); setLoadingVideoPolicy(false); return; }\n    void getVideoUploadPolicy(supabaseAccessToken).then((policy) => {\n      if (!active) return;\n      setVideoPolicy(policy);\n      setLoadingVideoPolicy(false);\n      if (!policy) setPublishError('Could not load your secure video upload plan. Please sign in again.');\n    });\n    return () => { active = false; };\n  }, [supabaseAccessToken]);\n\n  const stopPreviewAudio = () => {
+
+  useEffect(() => {
+    let active = true;
+    setLoadingVideoPolicy(true);
+    if (!supabaseAccessToken) { setVideoPolicy(null); setLoadingVideoPolicy(false); return; }
+    void getVideoUploadPolicy(supabaseAccessToken).then((policy) => {
+      if (!active) return;
+      setVideoPolicy(policy);
+      setLoadingVideoPolicy(false);
+      if (!policy) setPublishError('Could not load your secure video upload plan. Please sign in again.');
+    });
+    return () => { active = false; };
+  }, [supabaseAccessToken]);
+
+  const stopPreviewAudio = () => {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -272,7 +290,8 @@ export function CreateStudioSheet({
 
     // Video uploads MUST go directly to Cloudflare R2 via Supabase Edge Function presigned URL
     if (selectedFile && mediaType === 'VIDEO') {
-      if (!videoPolicy || loadingVideoPolicy) { setPublishError('Your video upload plan is still loading.'); return; }\n      const check = validateVideoForR2Upload(selectedFile, selectedDurationSec, videoPolicy);
+      if (!videoPolicy || loadingVideoPolicy) { setPublishError('Your video upload plan is still loading.'); return; }
+      const check = validateVideoForR2Upload(selectedFile, selectedDurationSec, videoPolicy);
       if (!check.ok || selectedDurationSec === null) {
         const msg =
           check.error ??
@@ -371,7 +390,8 @@ export function CreateStudioSheet({
     const isVideo = file.type.startsWith('video/');
 
     if (isVideo) {
-      if (!videoPolicy || loadingVideoPolicy) { const msg = 'Your secure upload plan is loading. Please wait and select the video again.'; setPublishError(msg); onToast(msg); return; }\n      const sizeCheck = validateVideoForR2Upload(file, undefined, videoPolicy);
+      if (!videoPolicy || loadingVideoPolicy) { const msg = 'Your secure upload plan is loading. Please wait and select the video again.'; setPublishError(msg); onToast(msg); return; }
+      const sizeCheck = validateVideoForR2Upload(file, undefined, videoPolicy);
       if (!sizeCheck.ok) {
         const msg = sizeCheck.error ?? 'Video exceeds your account upload limit or uses an unsupported format.';
         setPublishError(msg);
