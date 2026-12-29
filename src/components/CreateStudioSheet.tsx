@@ -363,7 +363,7 @@ export function CreateStudioSheet({
     if (isVideo) {
       const sizeCheck = validateVideoForR2Upload(file);
       if (!sizeCheck.ok) {
-        const msg = sizeCheck.error ?? 'Video exceeds the 15 MB limit or unsupported format.';
+        const msg = sizeCheck.error ?? 'Video exceeds the 100 MB limit or uses an unsupported format.';
         setPublishError(msg);
         onToast(msg);
         clearSelectedMedia();
@@ -542,7 +542,7 @@ export function CreateStudioSheet({
               {validatingMedia ? 'Checking video...' : 'Tap to Upload'}
             </p>
             <p className="text-xs text-[#a89bb8]">
-              MP4, MOV, or WebM • Max 60s • Max 15 MB
+              MP4, MOV, or WebM • Max 3 minutes • Max 100 MB
             </p>
           </button>
         )}
