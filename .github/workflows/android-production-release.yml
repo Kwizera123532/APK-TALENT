@@ -6,17 +6,17 @@ on:
       version_name:
         description: "Release version (for example 1.0.0)"
         required: true
-        default: "1.0.0"
+        default: "1.0.1"
         type: string
       version_code:
         description: "Google Play version code (must increase for every upload)"
         required: true
-        default: "1"
+        default: "2"
         type: string
       release_branch:
         description: "App source branch to build"
         required: true
-        default: "feat/talent-unbound-paypal-backend"
+        default: "fix/r2-private-upload-contract"
         type: string
 
 permissions:
@@ -86,11 +86,11 @@ jobs:
             echo "::error::Missing public/pwa-512x512.png required for Android launcher icons."
             exit 1
           fi
-          if ! grep -q '"cap"' package.json; then
-            echo "::error::Branch '${{ inputs.release_branch }}' does not define a 'cap' script in package.json. Install @capacitor/core and @capacitor/cli and add a 'cap' script, or select the release branch that includes Capacitor."
-            exit 1
-          fi
-          bun run cap add android
+          # Install pinned Capacitor packages in the release runner so the
+          # source branch stays free of generated Android build artifacts.
+          bun add @capacitor/core@7.4.3 @capacitor/android@7.4.3
+          bun add --dev @capacitor/cli@7.4.3
+          bunx cap add android
           python -m pip install --quiet Pillow
           mkdir -p assets
           python - <<'PY'
@@ -99,7 +99,7 @@ jobs:
           image.resize((1024, 1024), Image.Resampling.LANCZOS).save("assets/icon.png")
           PY
           bunx --yes @capacitor/assets generate --android
-          bun run cap sync android
+          bunx cap sync android
 
       - name: Configure Play signing and version
         env:
