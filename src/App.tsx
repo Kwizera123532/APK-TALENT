@@ -132,6 +132,8 @@ import {
 import { callTalentUnboundEdgeFunction } from './lib/supabaseConfig';
 import {
   addPostComment,
+  fetchModerationReports,
+  moderateContentReport,
   submitContentReport,
   toggleFollow,
   togglePostLike,
@@ -392,6 +394,21 @@ export function App() {
 
     return () => { active = false; };
   }, [supabaseAccessToken, store.session?.uid]);
+
+  // Load moderation reports from the server only for authenticated moderation roles.
+  useEffect(() => {
+    const userId = store.session?.uid;
+    const role = store.profiles.find((profile) => profile.userId === userId)?.role;
+    const client = getSupabaseClient();
+    if (!userId || !supabaseAccessToken || !client || !canAccessAdminConsole(role)) return;
+    let active = true;
+    void fetchModerationReports(client).then((result) => {
+      if (!active) return;
+      if (!result.ok) { setToast(result.error); return; }
+      setStore((prev) => ({ ...prev, reports: result.reports }));
+    });
+    return () => { active = false; };
+  }, [supabaseAccessToken, store.session?.uid, store.profiles]);
 
   // Periodically revoke expired local sessions when Supabase Auth is not configured
   useEffect(() => {
@@ -1571,10 +1588,12 @@ export function App() {
                 setToast('Creator verification processed');
               }}
               onAdminResolveReport={(reportId, options) => {
-                setStore((prev) =>
-                  adminResolveReportData(prev, uid, reportId, options),
-                );
-                setToast(`Report marked ${options?.status ?? 'RESOLVED'}`);
+                const status = options?.status ?? 'RESOLVED';
+                void moderateContentReport(getSupabaseClient(), reportId, status, options?.resolutionNotes).then((result) => {
+                  if (!result.ok) { setToast(result.error); return; }
+                  setStore((prev) => adminResolveReportData(prev, uid, reportId, options));
+                  setToast(`Report marked ${status}`);
+                });
               }}
               onAdminChangeRole={(targetUid, role) => {
                 setStore((prev) => {
