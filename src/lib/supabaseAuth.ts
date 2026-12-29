@@ -34,7 +34,6 @@ export interface SupabaseAuthResult {
   preferredHandle?: string;
   roleState?: ServerRoleState;
   assuranceLevel?: 'aal1' | 'aal2' | 'unknown';
-  needsEmailConfirmation?: boolean;
   emailConfirmed?: boolean;
   message?: string;
   error?: string;
@@ -88,7 +87,7 @@ export function mapSupabaseAuthError(err: unknown): string {
     return 'Invalid email or password. If you already have an account, check your credentials and try again.';
   }
   if (lower.includes('email not confirmed')) {
-    return 'Please verify your email address first. Check your inbox or resend the verification email below.';
+    return 'This older account still needs email verification. Use Forgot password to receive a 6-digit code and activate it.';
   }
   if (lower.includes('user already registered') || lower.includes('already been registered')) {
     return 'An account with this email already exists. Please sign in instead — do not create a duplicate account.';
