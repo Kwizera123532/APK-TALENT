@@ -7,11 +7,8 @@ import {
   fetchServerVerifiedRole,
   mapSupabaseAuthError,
   normalizeHandleInput,
-  resendVerificationEmail,
-  sendPasswordResetEmail,
-  sendMagicLinkForExistingAccount,
-  requestEmailLoginCode,
-  verifyEmailLoginCode,
+  requestPasswordResetCode,
+  verifyPasswordResetCode,
   signInWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
@@ -106,7 +103,7 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
   it('normalizes handles and validates inputs before calling Supabase', async () => {
     expect(normalizeHandleInput('  @@Amina_25  ')).toBe('@amina_25');
     const bad = await signUpWithSupabase(
-      { displayName: 'A', handle: '@okhandle', email: 'bad', password: '123' },
+      { email: 'bad', password: '123' },
       { client: makeMockClient({}) },
     );
     expect(bad.ok).toBe(false);
@@ -122,50 +119,48 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     expect(res.error ?? '').toContain('VITE_SUPABASE_PUBLISHABLE_KEY');
   });
 
-  it('requires email confirmation cleanly without fabricating a logged-in session', async () => {
-    const mockUser = makeFakeUser({ email_confirmed_at: undefined });
+  it('creates a confirmed account through the server and signs in immediately without signup fields', async () => {
+    const owner = makeFakeUser({ email: 'creator@example.com', user_metadata: {} });
+    const jwt = makeFakeJwt({ sub: owner.id, aal: 'aal1' });
+    const session = {
+      user: owner,
+      access_token: jwt,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    } as Session;
+    let calledFunction = '';
+    let requestBody: unknown;
     const client = makeMockClient({
-      signUp: async () => ({
-        data: { user: mockUser, session: null },
-        error: null,
-      }),
-    });
-
-    const res = await signUpWithSupabase(
-      {
-        displayName: 'Amina Creator',
-        handle: '@aminacreator',
-        email: 'creator@example.com',
-        password: 'StrongPassword123',
+      invoke: async (functionName, options) => {
+        calledFunction = functionName;
+        requestBody = options;
+        return { data: { ok: true }, error: null };
       },
+      signInWithPassword: async () => ({ data: { user: owner, session }, error: null }),
+      roleRow: { role: 'CREATOR', account_status: 'ACTIVE' },
+    });
+    const result = await signUpWithSupabase(
+      { email: 'creator@example.com', password: 'StrongPassword123' },
       { client },
     );
-    expect(res.ok).toBe(true);
-    expect(res.needsEmailConfirmation).toBe(true);
-    expect(res.session).toBeUndefined();
-    expect(res.accessToken).toBeUndefined();
+    expect(result.ok).toBe(true);
+    expect(result.session?.email).toBe('creator@example.com');
+    expect(calledFunction).toBe('tu-email-signup');
+    expect(JSON.stringify(requestBody)).toContain('"email":"creator@example.com"');
+    expect(JSON.stringify(requestBody)).toContain('"password":"StrongPassword123"');
+    expect(JSON.stringify(requestBody)).not.toContain('displayName');
+    expect(JSON.stringify(requestBody)).not.toContain('handle');
   });
 
-  it('blocks duplicate account creation when Supabase returns empty identities', async () => {
-    const dupUser = makeFakeUser({ email: ADMIN_EMAIL, identities: [] });
+  it('returns duplicate-account errors from the secure signup function', async () => {
     const client = makeMockClient({
-      signUp: async () => ({
-        data: { user: dupUser, session: null },
-        error: null,
-      }),
+      invoke: async () => ({ data: { ok: false, error: 'An account with this email already exists. Please log in.' }, error: null }),
     });
-
-    const res = await signUpWithSupabase(
-      {
-        displayName: 'Sebastien',
-        handle: '@sebastien',
-        email: ADMIN_EMAIL,
-        password: 'StrongPassword123',
-      },
+    const result = await signUpWithSupabase(
+      { email: ADMIN_EMAIL, password: 'StrongPassword123' },
       { client },
     );
-    expect(res.ok).toBe(false);
-    expect(res.error ?? '').toContain('already exists');
+    expect(result.ok).toBe(false);
+    expect(result.error ?? '').toContain('already exists');
   });
 
   it('signs in existing owner email cleanly WITHOUT granting SUPER_ADMIN when role table has no SUPER_ADMIN row', async () => {
@@ -234,74 +229,7 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     expect(state.suspended).toBe(false);
   });
 
-  it('requests a six-digit login code for an existing email without creating a user', async () => {
-    let calledFunction = '';
-    let requestBody: unknown;
-    const client = makeMockClient({
-      invoke: async (functionName, options) => {
-        calledFunction = functionName;
-        requestBody = options;
-        return { data: { ok: true, message: 'Sign-in code sent.' }, error: null };
-      },
-    });
-    const result = await requestEmailLoginCode(` ${ADMIN_EMAIL.toUpperCase()} `, { client });
-    expect(result.ok).toBe(true);
-    expect(calledFunction).toBe('tu-email-login');
-    expect(JSON.stringify(requestBody)).toContain('"action":"request"');
-    expect(JSON.stringify(requestBody)).toContain(ADMIN_EMAIL);
-  });
-
-  it('verifies the six-digit login code and hydrates the server-assigned admin role', async () => {
-    const owner = makeFakeUser({ email: ADMIN_EMAIL });
-    const jwt = makeFakeJwt({ sub: owner.id, aal: 'aal1' });
-    const session = {
-      user: owner,
-      access_token: jwt,
-      expires_at: Math.floor(Date.now() / 1000) + 3600,
-    } as Session;
-    let verifiedInput: unknown;
-    const client = makeMockClient({
-      invoke: async () => ({ data: { ok: true, token_hash: 'server-issued-token-hash' }, error: null }),
-      verifyOtp: async (input) => {
-        verifiedInput = input;
-        return { data: { session }, error: null };
-      },
-      roleRow: { role: 'SUPER_ADMIN', account_status: 'ACTIVE', restriction_expires_at: null },
-    });
-    const result = await verifyEmailLoginCode(ADMIN_EMAIL, '123456', { client });
-    expect(result.ok).toBe(true);
-    expect(result.roleState?.role).toBe('SUPER_ADMIN');
-    expect(JSON.stringify(verifiedInput)).toBe(JSON.stringify({
-      token_hash: 'server-issued-token-hash',
-      type: 'magiclink',
-    }));
-
-    const invalid = await verifyEmailLoginCode(ADMIN_EMAIL, '12x456', { client });
-    expect(invalid.ok).toBe(false);
-  });
-
-  it('sends a passwordless sign-in link only for existing accounts', async () => {
-    let request: unknown;
-    const client = makeMockClient({
-      signInWithOtp: async (input) => {
-        request = input;
-        return { data: {}, error: null };
-      },
-    });
-    const sent = await sendMagicLinkForExistingAccount(ADMIN_EMAIL, { client });
-    expect(sent.ok).toBe(true);
-    expect(JSON.stringify(request)).toBe(JSON.stringify({
-      email: ADMIN_EMAIL,
-      options: {
-        shouldCreateUser: false,
-        emailRedirectTo: undefined,
-      },
-    }));
-    const invalid = await sendMagicLinkForExistingAccount('not-an-email', { client });
-    expect(invalid.ok).toBe(false);
-  });
-
-  it('handles sign-out, resend verification, and password reset errors cleanly', async () => {
+  it('handles sign-out and sends a six-digit password reset code only on request', async () => {
     const okOut = await signOutFromSupabase({ client: makeMockClient({}) });
     expect(okOut.ok).toBe(true);
 
@@ -310,14 +238,29 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     });
     expect(errOut.ok).toBe(false);
 
-    const resendBad = await resendVerificationEmail('not-an-email', { client: makeMockClient({}) });
-    expect(resendBad.ok).toBe(false);
+    const badEmail = await requestPasswordResetCode('not-an-email', { client: makeMockClient({}) });
+    expect(badEmail.ok).toBe(false);
 
-    const resendOk = await resendVerificationEmail(ADMIN_EMAIL, { client: makeMockClient({}) });
-    expect(resendOk.ok).toBe(true);
+    let calledFunction = '';
+    let requestBody: unknown;
+    const client = makeMockClient({
+      invoke: async (functionName, options) => {
+        calledFunction = functionName;
+        requestBody = options;
+        return { data: { ok: true, message: 'If the account exists, a reset code has been sent.' }, error: null };
+      },
+    });
+    const requested = await requestPasswordResetCode(ADMIN_EMAIL, { client });
+    expect(requested.ok).toBe(true);
+    expect(calledFunction).toBe('tu-password-reset');
+    expect(JSON.stringify(requestBody)).toContain('"action":"request"');
 
-    const resetOk = await sendPasswordResetEmail(ADMIN_EMAIL, { client: makeMockClient({}) });
-    expect(resetOk.ok).toBe(true);
+    const reset = await verifyPasswordResetCode(ADMIN_EMAIL, '123456', 'NewStrongPassword123', { client });
+    expect(reset.ok).toBe(true);
+    expect(JSON.stringify(requestBody)).toContain('"action":"request"');
+
+    const invalidCode = await verifyPasswordResetCode(ADMIN_EMAIL, '12x456', 'NewStrongPassword123', { client });
+    expect(invalidCode.ok).toBe(false);
   });
 
   it('maps common Supabase auth errors to clear user-facing copy', () => {
