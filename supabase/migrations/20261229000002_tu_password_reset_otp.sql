@@ -22,7 +22,6 @@ as $$
   select id
   from auth.users
   where lower(email) = lower(trim(p_email))
-    and email_confirmed_at is not null
   limit 1;
 $$;
 
