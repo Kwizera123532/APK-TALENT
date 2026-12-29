@@ -9,6 +9,7 @@ import {
   normalizeHandleInput,
   resendVerificationEmail,
   sendPasswordResetEmail,
+  sendMagicLinkForExistingAccount,
   signInWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
@@ -47,6 +48,7 @@ function makeMockClient(opts: {
   signInWithPassword?: () => Promise<unknown>;
   signOut?: () => Promise<unknown>;
   resend?: () => Promise<unknown>;
+  signInWithOtp?: (input: unknown) => Promise<unknown>;
   resetPasswordForEmail?: () => Promise<unknown>;
   roleRow?: Record<string, unknown> | null;
   roleError?: { message: string } | null;
@@ -54,6 +56,7 @@ function makeMockClient(opts: {
   const client = {
     auth: {
       signUp: opts.signUp ?? (async () => ({ data: { user: null, session: null }, error: null })),
+      signInWithOtp: opts.signInWithOtp ?? (async () => ({ data: {}, error: null })),
       signInWithPassword:
         opts.signInWithPassword ??
         (async () => ({ data: { user: null, session: null }, error: null })),
@@ -221,6 +224,27 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     expect(state.role).toBe('CREATOR');
     expect(state.verifiedCreator).toBe(false);
     expect(state.suspended).toBe(false);
+  });
+
+  it('sends a passwordless sign-in link only for existing accounts', async () => {
+    let request: unknown;
+    const client = makeMockClient({
+      signInWithOtp: async (input) => {
+        request = input;
+        return { data: {}, error: null };
+      },
+    });
+    const sent = await sendMagicLinkForExistingAccount(ADMIN_EMAIL, { client });
+    expect(sent.ok).toBe(true);
+    expect(request).toEqual({
+      email: ADMIN_EMAIL,
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: undefined,
+      },
+    });
+    const invalid = await sendMagicLinkForExistingAccount('not-an-email', { client });
+    expect(invalid.ok).toBe(false);
   });
 
   it('handles sign-out, resend verification, and password reset errors cleanly', async () => {
