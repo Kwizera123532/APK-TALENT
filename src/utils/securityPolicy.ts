@@ -175,8 +175,8 @@ export function isSafeAvatarSrc(raw: string | null | undefined): boolean {
 }
 
 export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
-export const MAX_VIDEO_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB (Cloudflare R2 limit)
-export const MAX_VIDEO_DURATION_SECONDS = 60; // 60 seconds maximum
+export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB hard maximum
+export const MAX_VIDEO_DURATION_SECONDS = 180; // 3 minutes maximum
 export const MAX_THUMBNAIL_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
@@ -202,14 +202,14 @@ export function validateVideoDuration(
     return {
       ok: false,
       error:
-        'Could not read video duration. Please select a valid MP4, MOV, or WebM video up to 60 seconds.',
+        'Could not read video duration. Please select a valid MP4, MOV, or WebM video up to 180 seconds (3 minutes).',
     };
   }
   if (durationSeconds > MAX_VIDEO_DURATION_SECONDS) {
     const rounded = Math.ceil(durationSeconds);
     return {
       ok: false,
-      error: `Video is ${rounded}s long, which exceeds the 60-second maximum limit. Please trim it to 60 seconds or shorter.`,
+      error: `Video is ${rounded}s long, which exceeds the 180-second (3-minute) maximum limit. Please trim it to 3 minutes or shorter.`,
     };
   }
   return { ok: true };
@@ -274,7 +274,7 @@ export function validateUploadFile(file: {
   if (isVideo && file.size > MAX_VIDEO_UPLOAD_BYTES) {
     return {
       ok: false,
-      error: `Video is ${formatBytesCompact(file.size)}, which exceeds the 15 MB maximum upload limit. Please compress or trim it to 15 MB or smaller.`,
+      error: `Video is ${formatBytesCompact(file.size)}, which exceeds the 100 MB maximum upload limit. Please compress or trim it to 100 MB or smaller.`,
     };
   }
   return { ok: true };
