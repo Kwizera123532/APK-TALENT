@@ -294,7 +294,7 @@ export function App() {
           ? client.from('tu_likes').select('post_id, user_id').in('post_id', postIds)
           : Promise.resolve({ data: [], error: null }),
         postIds.length
-          ? client.from('tu_comments').select('post_id').in('post_id', postIds)
+          ? client.from('tu_comments').select('id, post_id, author_id, body, created_at').in('post_id', postIds).order('created_at', { ascending: true })
           : Promise.resolve({ data: [], error: null }),
         client.from('tu_follows').select('followed_id').eq('follower_id', userId),
       ]);
@@ -315,6 +315,25 @@ export function App() {
         commentsByPost.set(id, (commentsByPost.get(id) ?? 0) + 1);
       }
       const followedByCurrentUser = followRows.map((row) => String(row.followed_id));
+      const commentAuthorIds = [...new Set(commentRows.map((row) => String(row.author_id)))];
+      const commentProfileResult = commentAuthorIds.length
+        ? await client.from('tu_profiles').select('user_id, display_name').in('user_id', commentAuthorIds)
+        : { data: [] as Array<{ user_id: string; display_name: string | null }> };
+      const commentProfileById = new Map((commentProfileResult.data ?? []).map((profile) => [profile.user_id, profile.display_name]));
+      const commentsByPostRows: Record<string, Array<{ id: string; postId: string; postVisibility: 'public'; authorId: string; authorName: string; text: string; createdAt: number }>> = {};
+      for (const comment of commentRows) {
+        const postId = String(comment.post_id);
+        const authorId = String(comment.author_id);
+        (commentsByPostRows[postId] ??= []).push({
+          id: String(comment.id),
+          postId,
+          postVisibility: 'public',
+          authorId,
+          authorName: commentProfileById.get(authorId) || 'Creator',
+          text: String(comment.body ?? ''),
+          createdAt: Date.parse(String(comment.created_at ?? '')) || Date.now(),
+        });
+      }
 
       const hydratedPosts = await Promise.all(rows.map(async (row) => {
         const postId = String(row.id);
@@ -368,6 +387,7 @@ export function App() {
         return {
           ...prev,
           posts: [...hydratedPosts, ...keepLocal],
+          comments: { ...prev.comments, ...commentsByPostRows },
           likedPostIds: { ...prev.likedPostIds, [userId]: likedByCurrentUser },
           followedUids: { ...prev.followedUids, [userId]: followedByCurrentUser },
         };
