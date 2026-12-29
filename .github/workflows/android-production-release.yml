@@ -1,6 +1,5 @@
 name: Talent Unbound Android Production Bundle
 # Release candidate build: artifacts only; no store publishing.
-# Uses the production signing secrets configured in GitHub Actions.
 
 on:
   workflow_dispatch:
