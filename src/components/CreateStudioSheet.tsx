@@ -71,7 +71,7 @@ interface CreateStudioSheetProps {
     hashtags: string[];
     soundId?: string | null;
     soundTitle?: string | null;
-  }) => void;
+  }) => Promise<boolean | void> | boolean | void;
   onToast: (msg: string) => void;
 }
 
@@ -306,7 +306,7 @@ export function CreateStudioSheet({
         return;
       }
 
-      onPublish({
+      const published = await onPublish({
         caption: fullCaption,
         category,
         mediaType: 'VIDEO',
@@ -322,6 +322,11 @@ export function CreateStudioSheet({
           ? `${selectedSound.title} - ${selectedSound.artistName}`
           : null,
       });
+      if (published === false) {
+        setPublishingPct(null);
+        setPublishingLabel('');
+        return;
+      }
       stopCamera();
       stopPreviewAudio();
       setPublishingPct(null);
@@ -333,7 +338,7 @@ export function CreateStudioSheet({
     // Photo or text-only post
     setPublishingPct(100);
     setPublishingLabel('Publishing...');
-    onPublish({
+    const published = await onPublish({
       caption: fullCaption,
       category,
       mediaType,
@@ -349,6 +354,11 @@ export function CreateStudioSheet({
         ? `${selectedSound.title} - ${selectedSound.artistName}`
         : null,
     });
+    if (published === false) {
+      setPublishingPct(null);
+      setPublishingLabel('');
+      return;
+    }
     stopCamera();
     stopPreviewAudio();
     setPublishingPct(null);
