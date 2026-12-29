@@ -39,11 +39,18 @@ function newCode() {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
-
   const url = Deno.env.get("SUPABASE_URL");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY");
   const resendKey = Deno.env.get("RESEND_API_KEY");
+
+  if (req.method === "GET") {
+    return json({
+      ok: true,
+      backendReady: Boolean(url && serviceKey),
+      emailProviderReady: Boolean(resendKey),
+    });
+  }
+  if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   if (!url || !serviceKey) return json({ error: "Password recovery service is not configured." }, 503);
 
   const admin = createClient(url, serviceKey, {
