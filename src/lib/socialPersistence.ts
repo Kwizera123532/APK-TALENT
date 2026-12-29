@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { ModerationReport } from '../types/talent';
 
 export type SocialMutationResult = { ok: true } | { ok: false; error: string };
 
@@ -92,6 +93,47 @@ export async function submitContentReport(
     target_type: targetType,
     target_id: targetId,
     reason: text,
+  });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+
+export async function fetchModerationReports(
+  client: SupabaseClient | null,
+): Promise<{ ok: true; reports: ModerationReport[] } | { ok: false; error: string }> {
+  if (!client) return { ok: false, error: 'Supabase is not configured.' };
+  const { data, error } = await client
+    .from('tu_reports')
+    .select('id, reporter_id, target_type, target_id, reason, status, created_at, reviewed_by, reviewed_at, resolution_notes')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) return { ok: false, error: error.message };
+  const reports = (data ?? []).map((row) => ({
+    id: String(row.id),
+    reporterId: String(row.reporter_id),
+    targetType: row.target_type === 'USER' || row.target_type === 'LIVE' ? row.target_type : 'POST',
+    targetId: String(row.target_id),
+    reason: String(row.reason ?? ''),
+    status: row.status === 'DISMISSED' ? 'DISMISSED' : row.status === 'RESOLVED' ? 'RESOLVED' : 'OPEN',
+    assignedModeratorId: row.reviewed_by ? String(row.reviewed_by) : null,
+    resolutionNotes: row.resolution_notes ? String(row.resolution_notes) : null,
+    createdAt: Date.parse(String(row.created_at ?? '')) || Date.now(),
+    updatedAt: Date.parse(String(row.reviewed_at ?? row.created_at ?? '')) || Date.now(),
+  } satisfies ModerationReport));
+  return { ok: true, reports };
+}
+
+export async function moderateContentReport(
+  client: SupabaseClient | null,
+  reportId: string,
+  status: 'RESOLVED' | 'DISMISSED',
+  resolutionNotes?: string,
+): Promise<SocialMutationResult> {
+  if (!client || !isUuid(reportId)) return unavailable();
+  const { error } = await client.rpc('tu_moderate_report', {
+    p_report_id: reportId,
+    p_status: status,
+    p_resolution_notes: resolutionNotes?.trim().slice(0, 300) || null,
   });
   return error ? { ok: false, error: error.message } : { ok: true };
 }
