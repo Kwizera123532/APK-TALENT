@@ -1302,14 +1302,20 @@ export function App() {
                 )
               }
               onBlockUser={(targetUid) => {
-                setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
-                setToast('User blocked');
+                const currentlyBlocked = blockedUids.includes(targetUid);
+                void toggleUserBlock(getSupabaseClient(), uid, targetUid, currentlyBlocked).then((result) => {
+                  if (!result.ok) { setToast(result.error); return; }
+                  setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
+                  setToast(currentlyBlocked ? 'User unblocked' : 'User blocked');
+                });
               }}
-              onReportUser={(targetUid, reason) =>
-                setStore((prev) =>
-                  submitReportData(prev, uid, 'USER', targetUid, reason),
-                )
-              }
+              onReportUser={(targetUid, reason) => {
+                void submitContentReport(getSupabaseClient(), uid, 'USER', targetUid, reason).then((result) => {
+                  if (!result.ok) { setToast(result.error); return; }
+                  setStore((prev) => submitReportData(prev, uid, 'USER', targetUid, reason));
+                  setToast('Report submitted to moderation');
+                });
+              }}
               onToast={setToast}
               onBack={() => setActiveTab('home')}
             />
@@ -1785,9 +1791,11 @@ export function App() {
                 }
               }}
               onSubmitProblemReport={(reason) => {
-                setStore((prev) =>
-                  submitReportData(prev, uid, 'USER', uid, reason),
-                );
+                void submitContentReport(getSupabaseClient(), uid, 'USER', uid, reason).then((result) => {
+                  if (!result.ok) { setToast(result.error); return; }
+                  setStore((prev) => submitReportData(prev, uid, 'USER', uid, reason));
+                  setToast('Report submitted');
+                });
               }}
               onOpenStudioTab={(tab) => {
                 if (tab === 'partner' && uid) {
@@ -1800,7 +1808,10 @@ export function App() {
               onOpenLiveStudio={() => setShowLiveStudio(true)}
               onToggleFollow={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
-                setStore((prev) => followCreatorData(prev, uid, targetUid));
+                void toggleFollow(getSupabaseClient(), uid, targetUid, followedUids.includes(targetUid)).then((result) => {
+                  if (!result.ok) { setToast(result.error); return; }
+                  setStore((prev) => followCreatorData(prev, uid, targetUid));
+                });
               }}
               onMessageCreator={(creator) => {
                 if (!requireAuthOrPrompt({ type: 'OPEN_MESSAGES', targetCreatorUid: creator.userId })) {
