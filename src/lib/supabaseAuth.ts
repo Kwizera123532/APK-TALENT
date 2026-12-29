@@ -34,7 +34,6 @@ export interface SupabaseAuthResult {
   preferredHandle?: string;
   roleState?: ServerRoleState;
   assuranceLevel?: 'aal1' | 'aal2' | 'unknown';
-  needsEmailConfirmation?: boolean;
   emailConfirmed?: boolean;
   message?: string;
   error?: string;
@@ -88,7 +87,7 @@ export function mapSupabaseAuthError(err: unknown): string {
     return 'Invalid email or password. If you already have an account, check your credentials and try again.';
   }
   if (lower.includes('email not confirmed')) {
-    return 'Please verify your email address first. Check your inbox or resend the verification email below.';
+    return 'This older account still needs email verification. Use Forgot password to receive a 6-digit code and activate it.';
   }
   if (lower.includes('user already registered') || lower.includes('already been registered')) {
     return 'An account with this email already exists. Please sign in instead — do not create a duplicate account.';
@@ -109,11 +108,6 @@ export function mapSupabaseAuthError(err: unknown): string {
     return 'New account registrations are temporarily paused.';
   }
   return msg;
-}
-
-function getSafeAuthRedirectUrl(): string | undefined {
-  if (typeof window === 'undefined' || !window.location?.origin) return undefined;
-  return `${window.location.origin}${window.location.pathname}`;
 }
 
 /**
@@ -189,30 +183,17 @@ export async function hydrateFromSupabaseSession(
 }
 
 export async function signUpWithSupabase(
-  input: {
-    displayName: string;
-    handle: string;
-    email: string;
-    password: string;
-  },
+  input: { email: string; password: string },
   deps?: { client?: SupabaseClient | null },
 ): Promise<SupabaseAuthResult> {
-  const displayName = input.displayName.trim().slice(0, 80);
-  const handle = normalizeHandleInput(input.handle);
   const email = input.email.trim().toLowerCase();
   const password = input.password;
 
-  if (displayName.length < 2) {
-    return { ok: false, error: 'Display name must be at least 2 characters.' };
-  }
-  if (handle.length < 4) {
-    return { ok: false, error: 'Username (@handle) must be at least 3 characters.' };
-  }
   if (!isValidEmailInput(email)) {
     return { ok: false, error: 'Please enter a valid email address.' };
   }
-  if (password.length < 6) {
-    return { ok: false, error: 'Password must be at least 6 characters.' };
+  if (password.length < 8 || password.length > 128) {
+    return { ok: false, error: 'Password must be between 8 and 128 characters.' };
   }
 
   const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
@@ -224,46 +205,29 @@ export async function signUpWithSupabase(
   }
 
   try {
-    const { data, error } = await client.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          display_name: displayName,
-          handle,
-        },
-        emailRedirectTo: getSafeAuthRedirectUrl(),
-      },
+    // Account creation is performed server-side so the server can mark the
+    // email as confirmed without sending a signup link or exposing admin keys.
+    const { data: created, error: createError } = await client.functions.invoke<{
+      ok?: boolean;
+      error?: string;
+    }>('tu-email-signup', {
+      body: { email, password },
     });
+    if (createError) return { ok: false, error: mapSupabaseAuthError(createError) };
+    if (created?.error || created?.ok !== true) {
+      return { ok: false, error: created?.error ?? 'Account could not be created. Please try again.' };
+    }
 
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
     if (error) {
-      return { ok: false, error: mapSupabaseAuthError(error) };
-    }
-
-    if (!data.user) {
-      return { ok: false, error: 'Account could not be created. Please try again.' };
-    }
-
-    // Supabase returns empty identities array when email already exists and confirmations are enabled.
-    if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
       return {
         ok: false,
-        error:
-          'An account with this email already exists. Please sign in instead — do not create a duplicate account.',
+        error: `Your account was created, but automatic sign-in failed: ${mapSupabaseAuthError(error)}`,
       };
     }
-
-    // Email confirmation required: do NOT create an unverified logged-in session.
     if (!data.session) {
-      return {
-        ok: true,
-        needsEmailConfirmation: true,
-        emailConfirmed: false,
-        message:
-          'Account created! Please check your email to confirm your address before signing in.',
-      };
+      return { ok: false, error: 'Your account was created. Please log in with your email and password.' };
     }
-
     return hydrateFromSupabaseSession(client, data.session);
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };
@@ -330,38 +294,7 @@ export async function signOutFromSupabase(
   }
 }
 
-export async function resendVerificationEmail(
-  email: string,
-  deps?: { client?: SupabaseClient | null },
-): Promise<{ ok: boolean; message?: string; error?: string }> {
-  const normalized = email.trim().toLowerCase();
-  if (!isValidEmailInput(normalized)) {
-    return { ok: false, error: 'Enter your account email first to resend verification.' };
-  }
-  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
-  if (!client) {
-    return {
-      ok: false,
-      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
-    };
-  }
-  try {
-    const { error } = await client.auth.resend({
-      type: 'signup',
-      email: normalized,
-      options: { emailRedirectTo: getSafeAuthRedirectUrl() },
-    });
-    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
-    return {
-      ok: true,
-      message: 'Verification email sent. Check your inbox and spam folder.',
-    };
-  } catch (err) {
-    return { ok: false, error: mapSupabaseAuthError(err) };
-  }
-}
-
-export async function requestEmailLoginCode(
+export async function requestPasswordResetCode(
   email: string,
   deps?: { client?: SupabaseClient | null },
 ): Promise<{ ok: boolean; message?: string; error?: string }> {
@@ -371,135 +304,52 @@ export async function requestEmailLoginCode(
   }
   const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
   if (!client) {
-    return {
-      ok: false,
-      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
-    };
+    return { ok: false, error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.' };
   }
   try {
     const { data, error } = await client.functions.invoke<{
       ok?: boolean;
       message?: string;
       error?: string;
-    }>('tu-email-login', {
+    }>('tu-password-reset', {
       body: { action: 'request', email: normalized },
     });
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
     if (data?.error) return { ok: false, error: data.error };
-    return {
-      ok: true,
-      message: data?.message ?? 'If an active account exists, a sign-in code has been sent.',
-    };
+    return { ok: data?.ok === true, message: data?.message, error: data?.ok === true ? undefined : 'Could not request a password reset code.' };
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };
   }
 }
 
-export async function verifyEmailLoginCode(
+export async function verifyPasswordResetCode(
   email: string,
   token: string,
+  newPassword: string,
   deps?: { client?: SupabaseClient | null },
-): Promise<SupabaseAuthResult> {
+): Promise<{ ok: boolean; message?: string; error?: string }> {
   const normalized = email.trim().toLowerCase();
   const code = token.trim();
-  if (!isValidEmailInput(normalized)) {
-    return { ok: false, error: 'Enter a valid account email address.' };
-  }
-  if (!/^\d{6}$/.test(code)) {
-    return { ok: false, error: 'Enter the 6-digit sign-in code.' };
+  if (!isValidEmailInput(normalized)) return { ok: false, error: 'Enter a valid account email address.' };
+  if (!/^\d{6}$/.test(code)) return { ok: false, error: 'Enter the 6-digit code from your email.' };
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    return { ok: false, error: 'New password must be between 8 and 128 characters.' };
   }
   const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
   if (!client) {
-    return {
-      ok: false,
-      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
-    };
+    return { ok: false, error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.' };
   }
   try {
-    const { data: otpData, error: otpError } = await client.functions.invoke<{
+    const { data, error } = await client.functions.invoke<{
       ok?: boolean;
-      token_hash?: string;
+      message?: string;
       error?: string;
-    }>('tu-email-login', {
-      body: { action: 'verify', email: normalized, token: code },
-    });
-    if (otpError) return { ok: false, error: mapSupabaseAuthError(otpError) };
-    if (otpData?.error) return { ok: false, error: otpData.error };
-    if (!otpData?.token_hash) {
-      return { ok: false, error: 'The sign-in code could not be verified. Request a new code.' };
-    }
-
-    const { data, error } = await client.auth.verifyOtp({
-      token_hash: otpData.token_hash,
-      type: 'magiclink',
+    }>('tu-password-reset', {
+      body: { action: 'reset', email: normalized, token: code, new_password: newPassword },
     });
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
-    if (!data.session) {
-      return { ok: false, error: 'The code was accepted but no secure session was returned.' };
-    }
-    return hydrateFromSupabaseSession(client, data.session);
-  } catch (err) {
-    return { ok: false, error: mapSupabaseAuthError(err) };
-  }
-}
-
-export async function sendMagicLinkForExistingAccount(
-  email: string,
-  deps?: { client?: SupabaseClient | null },
-): Promise<{ ok: boolean; message?: string; error?: string }> {
-  const normalized = email.trim().toLowerCase();
-  if (!isValidEmailInput(normalized)) {
-    return { ok: false, error: 'Enter your account email to receive a secure sign-in link.' };
-  }
-  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
-  if (!client) {
-    return {
-      ok: false,
-      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
-    };
-  }
-  try {
-    const { error } = await client.auth.signInWithOtp({
-      email: normalized,
-      options: {
-        shouldCreateUser: false,
-        emailRedirectTo: getSafeAuthRedirectUrl(),
-      },
-    });
-    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
-    return {
-      ok: true,
-      message: 'A secure sign-in link has been sent. Open it on this device to sign in to Talent Unbound.',
-    };
-  } catch (err) {
-    return { ok: false, error: mapSupabaseAuthError(err) };
-  }
-}
-
-export async function sendPasswordResetEmail(
-  email: string,
-  deps?: { client?: SupabaseClient | null },
-): Promise<{ ok: boolean; message?: string; error?: string }> {
-  const normalized = email.trim().toLowerCase();
-  if (!isValidEmailInput(normalized)) {
-    return { ok: false, error: 'Enter your account email first to reset your password.' };
-  }
-  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
-  if (!client) {
-    return {
-      ok: false,
-      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
-    };
-  }
-  try {
-    const { error } = await client.auth.resetPasswordForEmail(normalized, {
-      redirectTo: getSafeAuthRedirectUrl(),
-    });
-    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
-    return {
-      ok: true,
-      message: 'If an account exists for that email, a password reset link has been sent.',
-    };
+    if (data?.error) return { ok: false, error: data.error };
+    return { ok: data?.ok === true, message: data?.message, error: data?.ok === true ? undefined : 'Could not reset your password.' };
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };
   }

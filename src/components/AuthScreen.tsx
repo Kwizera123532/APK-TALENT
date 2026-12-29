@@ -26,20 +26,16 @@ interface AuthScreenProps {
   recentDeletions?: DeletionRequestRecord[];
   initialMode?: AuthScreenMode;
   onSelectLanguage: (lang: AppLanguage) => void;
-  onRequestLoginCode?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
-  onVerifyLoginCode?: (email: string, code: string) => Promise<{ error?: string }>;
+  onRequestPasswordResetCode?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
+  onVerifyPasswordResetCode?: (email: string, code: string, newPassword: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onLoginAccount: (data: {
     email: string;
     password: string;
   }) => Promise<{ error?: string }>;
-  onResendVerification?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
-  onResetPassword?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onRegisterAccount: (data: {
-    displayName: string;
-    handle: string;
     email: string;
     password: string;
-  }) => Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }>;
+  }) => Promise<{ error?: string }>;
   authConfigError?: string | null;
   onContinueAsGuest?: () => void;
   onPublicDeleteAccount?: (email: string) => DeletionRequestRecord | null;
@@ -52,10 +48,8 @@ export function AuthScreen({
   onSelectLanguage,
   onRegisterAccount,
   onLoginAccount,
-  onRequestLoginCode,
-  onVerifyLoginCode,
-  onResendVerification,
-  onResetPassword,
+  onRequestPasswordResetCode,
+  onVerifyPasswordResetCode,
   authConfigError = null,
   onContinueAsGuest,
   onPublicDeleteAccount,
@@ -63,8 +57,6 @@ export function AuthScreen({
   const [mode, setMode] = useState<AuthScreenMode>(initialMode);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocType>(null);
-  const [displayName, setDisplayName] = useState('');
-  const [handle, setHandle] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -72,15 +64,17 @@ export function AuthScreen({
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [loginCode, setLoginCode] = useState('');
-  const [loginCodeSent, setLoginCodeSent] = useState(false);
+  const [resetCode, setResetCode] = useState('');
+  const [resetCodeSent, setResetCodeSent] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
 
   useEffect(() => {
     setMode(initialMode);
     setError(null);
     setInfoMessage(null);
-    setLoginCode('');
-    setLoginCodeSent(false);
+    setResetCode('');
+    setResetCodeSent(false);
   }, [initialMode]);
 
   const strings = stringsFor(currentLanguage);
@@ -124,23 +118,8 @@ export function AuthScreen({
       }
       setSubmitting(true);
       try {
-        const res = await onRegisterAccount({
-          displayName,
-          handle,
-          email,
-          password,
-        });
-        if (res.error) {
-          setError(res.error);
-        } else if (res.needsEmailConfirmation) {
-          setInfoMessage(
-            res.message ??
-              'Account created! Please confirm your email address before signing in.',
-          );
-          setPassword('');
-          setConfirmPassword('');
-          setMode('login');
-        }
+        const res = await onRegisterAccount({ email, password });
+        if (res.error) setError(res.error);
       } finally {
         setSubmitting(false);
       }
@@ -158,55 +137,54 @@ export function AuthScreen({
     }
   };
 
-  const handleAuxAction = async (kind: 'reset' | 'resend') => {
+  const handleRequestPasswordResetCode = async () => {
     setError(null);
     setInfoMessage(null);
-    const fn = kind === 'reset' ? onResetPassword : onResendVerification;
-    if (!fn) return;
+    if (!onRequestPasswordResetCode) return;
     setSubmitting(true);
     try {
-      const res = await fn(email);
+      const res = await onRequestPasswordResetCode(email);
       if (res.ok) {
-        setInfoMessage(res.message ?? 'Request sent. Check your email inbox.');
+        setResetCodeSent(true);
+        setResetCode('');
+        setInfoMessage(res.message ?? 'If the account exists, a reset code has been sent.');
       } else {
-        setError(res.error ?? 'Could not complete email request.');
+        setError(res.error ?? 'Could not send the password reset code.');
       }
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleRequestLoginCode = async () => {
+  const handleVerifyPasswordResetCode = async () => {
     setError(null);
     setInfoMessage(null);
-    if (!onRequestLoginCode) return;
-    setSubmitting(true);
-    try {
-      const res = await onRequestLoginCode(email);
-      if (res.ok) {
-        setLoginCodeSent(true);
-        setLoginCode('');
-        setInfoMessage(res.message ?? 'If an active account exists, a sign-in code has been sent.');
-      } else {
-        setError(res.error ?? 'Could not send a sign-in code.');
-      }
-    } finally {
-      setSubmitting(false);
+    if (!onVerifyPasswordResetCode) return;
+    if (!/^\d{6}$/.test(resetCode.trim())) {
+      setError(isSw ? 'Weka namba 6 iliyotumwa kwenye barua pepe.' : 'Enter the 6-digit code from your email.');
+      return;
     }
-  };
-
-  const handleVerifyLoginCode = async () => {
-    setError(null);
-    setInfoMessage(null);
-    if (!onVerifyLoginCode) return;
-    if (!/^\d{6}$/.test(loginCode.trim())) {
-      setError(isSw ? 'Weka namba 6 za uthibitisho.' : 'Enter the 6-digit sign-in code.');
+    if (newPassword.length < 8) {
+      setError(isSw ? 'Nenosiri jipya liwe na angalau herufi 8.' : 'New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError(isSw ? 'Nenosiri jipya halilingani.' : 'New passwords do not match.');
       return;
     }
     setSubmitting(true);
     try {
-      const res = await onVerifyLoginCode(email, loginCode.trim());
-      if (res.error) setError(res.error);
+      const res = await onVerifyPasswordResetCode(email, resetCode.trim(), newPassword);
+      if (res.ok) {
+        setResetCodeSent(false);
+        setResetCode('');
+        setNewPassword('');
+        setConfirmNewPassword('');
+        setPassword('');
+        setInfoMessage(res.message ?? 'Password updated. You can now log in.');
+      } else {
+        setError(res.error ?? 'Could not reset your password.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -368,37 +346,6 @@ export function AuthScreen({
               </button>
             </div>
 
-            {mode === 'signup' && (
-              <>
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
-                    {isSw ? 'Jina Kamili' : 'Display Name'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder={isSw ? 'Mfano: Amina Musa' : 'e.g. Amina Musa'}
-                    className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
-                    {isSw ? 'Username (@handle)' : 'Username (@handle)'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={handle}
-                    onChange={(e) => setHandle(e.target.value)}
-                    placeholder="@aminamusa"
-                    className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
-                  />
-                </div>
-              </>
-            )}
-
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
                 {isSw ? 'Barua Pepe (Email)' : 'Email'}
@@ -410,66 +357,13 @@ export function AuthScreen({
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
-                  setLoginCode('');
-                  setLoginCodeSent(false);
+                  setResetCode('');
+                  setResetCodeSent(false);
                 }}
                 placeholder="you@example.com"
                 className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
               />
             </div>
-
-            {mode === 'login' && onRequestLoginCode && onVerifyLoginCode && (
-              <div className="space-y-2 rounded-xl border border-[#a855f7]/25 bg-[#120a1d] p-3">
-                {!loginCodeSent ? (
-                  <button
-                    type="button"
-                    disabled={submitting || !email.trim()}
-                    onClick={handleRequestLoginCode}
-                    className="w-full rounded-xl border border-[#ec008c]/45 bg-[#ec008c]/15 px-3 py-3 text-xs font-bold text-white hover:bg-[#ec008c]/25 disabled:opacity-50 cursor-pointer"
-                  >
-                    {isSw ? 'Tuma namba ya kuingia yenye tarakimu 6' : 'Send 6-digit sign-in code'}
-                  </button>
-                ) : (
-                  <>
-                    <label className="block text-[11px] font-semibold text-[#b8a9cc]">
-                      {isSw ? 'Namba ya uthibitisho ya tarakimu 6' : '6-digit sign-in code'}
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      maxLength={6}
-                      value={loginCode}
-                      onChange={(e) => setLoginCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          void handleVerifyLoginCode();
-                        }
-                      }}
-                      placeholder="000000"
-                      className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-center text-lg font-bold tracking-[0.5em] text-white outline-none focus:border-[#ec008c]"
-                    />
-                    <button
-                      type="button"
-                      disabled={submitting || loginCode.trim().length !== 6}
-                      onClick={handleVerifyLoginCode}
-                      className="w-full rounded-xl bg-[#ec008c] px-3 py-3 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
-                    >
-                      {isSw ? 'Thibitisha na uingie' : 'Verify code and sign in'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={handleRequestLoginCode}
-                      className="w-full px-3 py-2 text-xs font-semibold text-[#d8b4fe] hover:text-white disabled:opacity-50 cursor-pointer"
-                    >
-                      {isSw ? 'Tuma namba nyingine' : 'Resend sign-in code'}
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
 
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
@@ -479,11 +373,11 @@ export function AuthScreen({
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={6}
+                  minLength={mode === 'signup' ? 8 : 1}
                   autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={isSw ? 'Angalau herufi 6' : 'At least 6 characters'}
+                  placeholder={isSw ? 'Angalau herufi 8' : 'At least 8 characters'}
                   className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 pr-10 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
                 />
                 <button
@@ -509,7 +403,7 @@ export function AuthScreen({
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={6}
+                  minLength={8}
                   autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
@@ -551,27 +445,67 @@ export function AuthScreen({
                   : logInLabel}
             </button>
 
-            {mode === 'login' && (onResetPassword || onResendVerification) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
-                {onResetPassword && (
+            {mode === 'login' && onRequestPasswordResetCode && onVerifyPasswordResetCode && (
+              <div className="space-y-2 pt-1">
+                {!resetCodeSent ? (
                   <button
                     type="button"
-                    disabled={submitting}
-                    onClick={() => handleAuxAction('reset')}
-                    className="font-semibold text-[#d8b4fe] hover:text-white hover:underline disabled:opacity-50 cursor-pointer"
+                    disabled={submitting || !email.trim()}
+                    onClick={handleRequestPasswordResetCode}
+                    className="font-semibold text-[#d8b4fe] hover:text-white hover:underline disabled:opacity-50 cursor-pointer text-[11px]"
                   >
                     {isSw ? 'Umesahau nenosiri?' : 'Forgot password?'}
                   </button>
-                )}
-                {onResendVerification && (
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleAuxAction('resend')}
-                    className="font-semibold text-[#a89bb8] hover:text-white hover:underline disabled:opacity-50 cursor-pointer"
-                  >
-                    {isSw ? 'Tuma tena uthibitisho' : 'Resend verification'}
-                  </button>
+                ) : (
+                  <div className="space-y-2 rounded-xl border border-[#a855f7]/25 bg-[#120a1d] p-3">
+                    <p className="text-[11px] text-[#b8a9cc]">
+                      {isSw ? 'Weka code ya tarakimu 6 tuliyotuma kwenye email yako.' : 'Enter the 6-digit code sent to your email.'}
+                    </p>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="000000"
+                      className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-center text-lg font-bold tracking-[0.5em] text-white outline-none focus:border-[#ec008c]"
+                    />
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder={isSw ? 'Nenosiri jipya (angalau herufi 8)' : 'New password (at least 8 characters)'}
+                      className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                    />
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      placeholder={isSw ? 'Thibitisha nenosiri jipya' : 'Confirm new password'}
+                      className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                    />
+                    <button
+                      type="button"
+                      disabled={submitting || resetCode.length !== 6 || !newPassword || !confirmNewPassword}
+                      onClick={handleVerifyPasswordResetCode}
+                      className="w-full rounded-xl bg-[#ec008c] px-3 py-3 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                    >
+                      {isSw ? 'Badilisha nenosiri' : 'Reset password'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handleRequestPasswordResetCode}
+                      className="w-full px-3 py-2 text-xs font-semibold text-[#d8b4fe] hover:text-white disabled:opacity-50 cursor-pointer"
+                    >
+                      {isSw ? 'Tuma code nyingine' : 'Resend code'}
+                    </button>
+                  </div>
                 )}
               </div>
             )}
