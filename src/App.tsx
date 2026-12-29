@@ -80,6 +80,7 @@ import {
 import type { Session as SupabaseSession } from '@supabase/supabase-js';
 import {
   claimOfficialSuperAdmin,
+  fetchBootstrapClaimedStatus,
   fetchServerRoleState,
   getSupabaseAuthStatus,
   mapSupabaseUserToSession,
@@ -87,9 +88,10 @@ import {
   signInWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
+  updatePasswordWithSupabase,
   verifyCurrentPasswordWithSupabase,
 } from './lib/supabaseAuth';
-import { getSupabaseClient } from './lib/supabaseClient';
+import { getVerifiedSupabaseClient } from './lib/supabaseClient';
 import {
   adminAssignSupportTicketData,
   adminReviewAppealData,
@@ -119,6 +121,7 @@ import type {
   PendingActionPayload,
 } from './types/pendingAction';
 import {
+  ADMIN_EMAIL,
   GIFT_CATALOG,
   type AppLanguage,
   type DeletionRequestRecord,
@@ -164,9 +167,16 @@ export function App() {
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthScreenMode>('welcome');
   const [showSplash, setShowSplash] = useState(true);
+  const [passwordRecoveryOpen, setPasswordRecoveryOpen] = useState(false);
+  const [newRecoveryPassword, setNewRecoveryPassword] = useState('');
+  const [confirmRecoveryPassword, setConfirmRecoveryPassword] = useState('');
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [recoverySubmitting, setRecoverySubmitting] = useState(false);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
   const activeSupabaseSessionRef = useRef<SupabaseSession | null>(null);
-  const authStatus = getSupabaseAuthStatus();
+  const [authStatus, setAuthStatus] = useState(() => getSupabaseAuthStatus());
+  const [verifiedAuthEmail, setVerifiedAuthEmail] = useState('');
+  const [ownerBootstrapClaimed, setOwnerBootstrapClaimed] = useState(false);
 
   const hydrateSupabaseSession = async (
     sbSession: SupabaseSession | null,
@@ -174,10 +184,13 @@ export function App() {
   ) => {
     activeSupabaseSessionRef.current = sbSession;
     if (!sbSession?.user) {
+      setVerifiedAuthEmail('');
+      setOwnerBootstrapClaimed(false);
       setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
       return;
     }
     const { authSession, preferredHandle } = mapSupabaseUserToSession(sbSession);
+    setVerifiedAuthEmail(authSession.email);
     const resolvedHandle = options?.preferredHandle || preferredHandle || undefined;
     setStore((prev) =>
       bootstrapSession(prev, authSession, Boolean(options?.forceOnboarding), resolvedHandle),
@@ -189,31 +202,55 @@ export function App() {
         applyVerifiedServerRoleData(prev, sbSession.user.id, serverRole),
       );
     }
+    if (authSession.email === ADMIN_EMAIL.toLowerCase()) {
+      const claimStatus = await fetchBootstrapClaimedStatus({
+        accessToken: sbSession.access_token,
+      });
+      if (activeSupabaseSessionRef.current?.user?.id === sbSession.user.id) {
+        setOwnerBootstrapClaimed(claimStatus.checked ? claimStatus.claimed : false);
+      }
+    } else {
+      setOwnerBootstrapClaimed(true);
+    }
   };
 
   // Persistent Supabase Auth session hydration & live auth state listener
   useEffect(() => {
-    const client = getSupabaseClient();
-    if (!client) {
-      // Never retain an unverified legacy local-only session when real Supabase Auth is enabled
-      setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
-      return;
-    }
-
     let cancelled = false;
-    client.auth.getSession().then(({ data }) => {
+    let unsubscribe: (() => void) | null = null;
+
+    void (async () => {
+      const client = await getVerifiedSupabaseClient();
+      if (cancelled) return;
+      const nextStatus = getSupabaseAuthStatus();
+      setAuthStatus(nextStatus);
+      if (nextStatus.warning) {
+        console.warn(`[Talent Unbound Auth] ${nextStatus.warning}`);
+      }
+      if (!client) {
+        // Never retain an unverified legacy local-only session when real Supabase Auth is enabled
+        setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
+        return;
+      }
+
+      const { data } = await client.auth.getSession();
       if (cancelled) return;
       void hydrateSupabaseSession(data.session ?? null);
-    });
 
-    const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => {
-      if (cancelled) return;
-      void hydrateSupabaseSession(nextSession);
-    });
+      const { data: listener } = client.auth.onAuthStateChange((event, nextSession) => {
+        if (cancelled) return;
+        if (event === 'PASSWORD_RECOVERY') {
+          setRecoveryError(null);
+          setPasswordRecoveryOpen(true);
+        }
+        void hydrateSupabaseSession(nextSession);
+      });
+      unsubscribe = () => listener.subscription.unsubscribe();
+    })();
 
     return () => {
       cancelled = true;
-      listener.subscription.unsubscribe();
+      unsubscribe?.();
     };
   }, []);
 
@@ -515,6 +552,7 @@ export function App() {
 
     activeSupabaseSessionRef.current = res.session;
     const { authSession, preferredHandle } = mapSupabaseUserToSession(res.session);
+    setVerifiedAuthEmail(authSession.email);
     const authedUid = authSession.uid;
     const actionToResume = pendingAction;
     setAuthPromptOpen(false);
@@ -538,6 +576,14 @@ export function App() {
     if (!serverRole.error) {
       setStore((prev) => applyVerifiedServerRoleData(prev, authedUid, serverRole));
     }
+    if (authSession.email === ADMIN_EMAIL.toLowerCase()) {
+      const claimStatus = await fetchBootstrapClaimedStatus({
+        accessToken: res.session.access_token,
+      });
+      setOwnerBootstrapClaimed(claimStatus.checked ? claimStatus.claimed : false);
+    } else {
+      setOwnerBootstrapClaimed(true);
+    }
     return {};
   };
 
@@ -552,13 +598,23 @@ export function App() {
   const handleClaimSuperAdmin = async (
     bootstrapToken: string,
   ): Promise<{ ok: boolean; error?: string; message?: string }> => {
-    const accessToken = activeSupabaseSessionRef.current?.access_token ?? '';
-    const userId = activeSupabaseSessionRef.current?.user?.id ?? '';
+    const client = await getVerifiedSupabaseClient();
+    const freshSession = client
+      ? (await client.auth.getSession()).data.session ?? activeSupabaseSessionRef.current
+      : activeSupabaseSessionRef.current;
+    if (freshSession) {
+      activeSupabaseSessionRef.current = freshSession;
+    }
+    const accessToken = freshSession?.access_token ?? '';
+    const userId = freshSession?.user?.id ?? '';
     if (!accessToken || !userId) {
       return { ok: false, error: 'Sign in with your verified Supabase Auth account first.' };
     }
     const res = await claimOfficialSuperAdmin({ accessToken, bootstrapToken });
     if (!res.ok) {
+      if (res.code === 'ALREADY_BOOTSTRAPPED') {
+        setOwnerBootstrapClaimed(true);
+      }
       return { ok: false, error: res.error ?? 'Bootstrap failed.' };
     }
     // Re-query public.tu_user_roles directly to confirm authoritative server activation
@@ -570,6 +626,7 @@ export function App() {
           'Bootstrap responded, but SUPER_ADMIN could not be confirmed yet in tu_user_roles. Sign out and back in or check Supabase logs.',
       };
     }
+    setOwnerBootstrapClaimed(true);
     setStore((prev) => applyVerifiedServerRoleData(prev, userId, verified));
     setToast('SUPER_ADMIN verified and active');
     return { ok: true, message: res.message };
@@ -578,6 +635,8 @@ export function App() {
   const handleSignOut = () => {
     void signOutFromSupabase();
     activeSupabaseSessionRef.current = null;
+    setVerifiedAuthEmail('');
+    setOwnerBootstrapClaimed(false);
     setStore((prev) => ({ ...prev, session: null }));
     setPendingAction(null);
     setAuthPromptOpen(false);
@@ -1541,6 +1600,8 @@ export function App() {
                   store.language,
                 )
               }
+              currentEmail={verifiedAuthEmail || session?.email || ''}
+              bootstrapClaimed={ownerBootstrapClaimed}
               onClaimSuperAdmin={handleClaimSuperAdmin}
               onDeleteAccount={() => {
                 const { next, record } = deleteAccountData(
@@ -1797,6 +1858,104 @@ export function App() {
           setPendingAction(null);
         }}
       />
+
+      {/* Supabase Password Recovery Modal */}
+      {passwordRecoveryOpen && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/90 p-5 backdrop-blur-sm">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setRecoveryError(null);
+              if (newRecoveryPassword !== confirmRecoveryPassword) {
+                setRecoveryError(
+                  store.language === 'sw'
+                    ? 'Nenosiri halilingani.'
+                    : 'Passwords do not match.',
+                );
+                return;
+              }
+              setRecoverySubmitting(true);
+              try {
+                const res = await updatePasswordWithSupabase(
+                  newRecoveryPassword,
+                  store.language,
+                );
+                if (!res.ok) {
+                  setRecoveryError(res.error ?? 'Could not update password.');
+                  return;
+                }
+                setNewRecoveryPassword('');
+                setConfirmRecoveryPassword('');
+                setPasswordRecoveryOpen(false);
+                setToast(
+                  store.language === 'sw'
+                    ? 'Nenosiri limebadilishwa kwa mafanikio!'
+                    : 'Password updated successfully!',
+                );
+              } finally {
+                setRecoverySubmitting(false);
+              }
+            }}
+            className="w-full max-w-sm space-y-3 rounded-3xl border border-[#ec008c]/45 bg-[#12091e] p-6 text-white shadow-2xl"
+          >
+            <h2 className="font-display text-xl font-extrabold tu-gradient-text">
+              {store.language === 'sw' ? 'Weka Nenosiri Jipya' : 'Set New Password'}
+            </h2>
+            <p className="text-xs text-[#a89bb8]">
+              {store.language === 'sw'
+                ? 'Ingiza nenosiri jipya kwa akaunti yako ya Talent Unbound.'
+                : 'Enter a new password for your Talent Unbound account.'}
+            </p>
+            <input
+              type="password"
+              required
+              minLength={6}
+              autoComplete="new-password"
+              value={newRecoveryPassword}
+              onChange={(e) => setNewRecoveryPassword(e.target.value)}
+              placeholder={store.language === 'sw' ? 'Nenosiri jipya (herufi 6+)' : 'New password (min 6 chars)'}
+              className="w-full rounded-xl border border-[#a855f7]/35 bg-black/60 px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+            />
+            <input
+              type="password"
+              required
+              minLength={6}
+              autoComplete="new-password"
+              value={confirmRecoveryPassword}
+              onChange={(e) => setConfirmRecoveryPassword(e.target.value)}
+              placeholder={store.language === 'sw' ? 'Rudia nenosiri jipya' : 'Confirm new password'}
+              className="w-full rounded-xl border border-[#a855f7]/35 bg-black/60 px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+            />
+            {recoveryError && (
+              <div className="rounded-xl border border-[#f43f5e]/45 bg-[#f43f5e]/15 px-3 py-2 text-xs text-[#fecdd3]">
+                {recoveryError}
+              </div>
+            )}
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPasswordRecoveryOpen(false)}
+                className="h-11 flex-1 rounded-xl border border-white/15 bg-white/5 text-xs font-semibold text-[#d8b4fe] hover:bg-white/10 cursor-pointer"
+              >
+                {store.language === 'sw' ? 'Ghairi' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                disabled={recoverySubmitting}
+                className="h-11 flex-1 rounded-xl bg-[#ec008c] font-display text-xs font-bold text-white tu-glow-pink disabled:opacity-50 cursor-pointer"
+              >
+                {recoverySubmitting
+                  ? store.language === 'sw'
+                    ? 'Inahifadhi...'
+                    : 'Saving...'
+                  : store.language === 'sw'
+                    ? 'Hifadhi Nenosiri'
+                    : 'Update Password'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Fullscreen Professional Desktop & Mobile LIVE Studio */}
       {showLiveStudio && !isGuest && (

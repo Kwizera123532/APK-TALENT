@@ -70,17 +70,215 @@ async function startServer() {
     return (process.env[name] ?? '').trim().toLowerCase() === 'true';
   }
 
+  function looksLikeSecretSupabaseKey(raw: string): boolean {
+    const trimmed = raw.trim();
+    if (!trimmed) return false;
+    if (/^sb_secret_/i.test(trimmed)) return true;
+    const parts = trimmed.split('.');
+    if (parts.length !== 3) return false;
+    try {
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      const payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8')) as { role?: string };
+      return payload.role === 'service_role';
+    } catch {
+      return false;
+    }
+  }
+
+  type ServerSupabaseKeySource =
+    | 'VITE_SUPABASE_PUBLISHABLE_KEY'
+    | 'SUPABASE_PUBLISHABLE_KEY'
+    | 'VITE_SUPABASE_ANON_KEY'
+    | 'SUPABASE_ANON_KEY'
+    | 'none';
+
+  function classifySupabaseKeyPrefix(raw: string): 'sb_publishable_' | 'sb_secret_' | 'jwt' | 'other' | 'none' {
+    const trimmed = raw.trim();
+    if (!trimmed) return 'none';
+    if (/^sb_secret_/i.test(trimmed)) return 'sb_secret_';
+    if (/^sb_publishable_/i.test(trimmed)) return 'sb_publishable_';
+    if (trimmed.split('.').length === 3) return 'jwt';
+    return 'other';
+  }
+
+  function resolveServerSupabaseKeyCandidates(): {
+    candidates: Array<{ source: Exclude<ServerSupabaseKeySource, 'none'>; value: string }>;
+    blockedSecretInAnon: boolean;
+    blockedSecretInPublishable: boolean;
+  } {
+    const rawCandidates: Array<{ source: Exclude<ServerSupabaseKeySource, 'none'>; value: string }> = [
+      { source: 'VITE_SUPABASE_PUBLISHABLE_KEY', value: (process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '').trim() },
+      { source: 'SUPABASE_PUBLISHABLE_KEY', value: (process.env.SUPABASE_PUBLISHABLE_KEY ?? '').trim() },
+      { source: 'VITE_SUPABASE_ANON_KEY', value: (process.env.VITE_SUPABASE_ANON_KEY ?? '').trim() },
+      { source: 'SUPABASE_ANON_KEY', value: (process.env.SUPABASE_ANON_KEY ?? '').trim() },
+    ];
+    const blockedSecretInPublishable = looksLikeSecretSupabaseKey(rawCandidates[0].value);
+    const blockedSecretInAnon = looksLikeSecretSupabaseKey(rawCandidates[2].value);
+    const candidates = rawCandidates.filter((c) => c.value && !looksLikeSecretSupabaseKey(c.value));
+    return { candidates, blockedSecretInAnon, blockedSecretInPublishable };
+  }
+
+  function resolveServerPublicSupabaseKey(): {
+    key: string;
+    source: ServerSupabaseKeySource;
+    blockedSecretInAnon: boolean;
+    blockedSecretInPublishable: boolean;
+  } {
+    const { candidates, blockedSecretInAnon, blockedSecretInPublishable } =
+      resolveServerSupabaseKeyCandidates();
+    if (candidates.length > 0) {
+      return {
+        key: candidates[0].value,
+        source: candidates[0].source,
+        blockedSecretInAnon,
+        blockedSecretInPublishable,
+      };
+    }
+    return { key: '', source: 'none', blockedSecretInAnon, blockedSecretInPublishable };
+  }
+
+  interface VerifiedServerSupabaseKeyResult {
+    verified: boolean;
+    key: string;
+    source: ServerSupabaseKeySource;
+    keyPrefix: 'sb_publishable_' | 'sb_secret_' | 'jwt' | 'other' | 'none';
+    keyLength: number;
+    hasWhitespace: boolean;
+    blockedSecretInAnon: boolean;
+    blockedSecretInPublishable: boolean;
+    rejectedSources: string[];
+    status: number;
+    warning?: string;
+    error?: string;
+  }
+
+  let verifiedKeyCache: { result: VerifiedServerSupabaseKeyResult; expiresAt: number } | null = null;
+  let verifiedKeyInFlight: Promise<VerifiedServerSupabaseKeyResult> | null = null;
+
+  async function resolveVerifiedServerPublicSupabaseKey(options?: {
+    forceRefresh?: boolean;
+  }): Promise<VerifiedServerSupabaseKeyResult> {
+    const now = Date.now();
+    if (!options?.forceRefresh && verifiedKeyCache && verifiedKeyCache.expiresAt > now) {
+      return verifiedKeyCache.result;
+    }
+    if (verifiedKeyInFlight && !options?.forceRefresh) {
+      return verifiedKeyInFlight;
+    }
+
+    const work = (async (): Promise<VerifiedServerSupabaseKeyResult> => {
+      const { candidates, blockedSecretInAnon, blockedSecretInPublishable } =
+        resolveServerSupabaseKeyCandidates();
+      if (candidates.length === 0) {
+        const result: VerifiedServerSupabaseKeyResult = {
+          verified: false,
+          key: '',
+          source: 'none',
+          keyPrefix: 'none',
+          keyLength: 0,
+          hasWhitespace: false,
+          blockedSecretInAnon,
+          blockedSecretInPublishable,
+          rejectedSources: [],
+          status: 0,
+          error: 'No safe publishable/anon key configured for zrrswraouvjceoacrkhw.',
+        };
+        verifiedKeyCache = { result, expiresAt: Date.now() + 10_000 };
+        return result;
+      }
+
+      const rejectedSources: string[] = [];
+      const testedValues = new Map<string, { ok: boolean; status: number; message?: string }>();
+      let lastStatus = 0;
+      let lastError: string | undefined;
+
+      for (const candidate of candidates) {
+        let probe = testedValues.get(candidate.value);
+        if (!probe) {
+          try {
+            const upstream = await fetch('https://zrrswraouvjceoacrkhw.supabase.co/auth/v1/health', {
+              headers: { apikey: candidate.value },
+            });
+            const body = (await upstream.json().catch(() => ({}))) as { message?: string };
+            probe = {
+              ok: upstream.ok,
+              status: upstream.status,
+              message: upstream.ok ? undefined : body.message ?? `HTTP ${upstream.status}`,
+            };
+          } catch {
+            probe = {
+              ok: false,
+              status: 0,
+              message: 'Failed to reach Supabase Auth health endpoint.',
+            };
+          }
+          testedValues.set(candidate.value, probe);
+        }
+
+        if (probe.ok) {
+          const warning =
+            rejectedSources.length > 0
+              ? `${rejectedSources.join(', ')} was rejected by project zrrswraouvjceoacrkhw (HTTP 401/403). Using verified same-project key from ${candidate.source}. Update VITE_SUPABASE_PUBLISHABLE_KEY in your environment secrets to match.`
+              : undefined;
+          const result: VerifiedServerSupabaseKeyResult = {
+            verified: true,
+            key: candidate.value,
+            source: candidate.source,
+            keyPrefix: classifySupabaseKeyPrefix(candidate.value),
+            keyLength: candidate.value.length,
+            hasWhitespace: /\s/.test(candidate.value),
+            blockedSecretInAnon,
+            blockedSecretInPublishable,
+            rejectedSources,
+            status: probe.status,
+            warning,
+          };
+          verifiedKeyCache = { result, expiresAt: Date.now() + 60_000 };
+          return result;
+        }
+
+        lastStatus = probe.status;
+        lastError = probe.message;
+        if (probe.status === 401 || probe.status === 403) {
+          rejectedSources.push(candidate.source);
+        }
+      }
+
+      const result: VerifiedServerSupabaseKeyResult = {
+        verified: false,
+        key: '',
+        source: candidates[0].source,
+        keyPrefix: classifySupabaseKeyPrefix(candidates[0].value),
+        keyLength: candidates[0].value.length,
+        hasWhitespace: /\s/.test(candidates[0].value),
+        blockedSecretInAnon,
+        blockedSecretInPublishable,
+        rejectedSources,
+        status: lastStatus,
+        error:
+          lastError ??
+          'Configured Supabase API key was rejected by project zrrswraouvjceoacrkhw.',
+      };
+      verifiedKeyCache = { result, expiresAt: Date.now() + 10_000 };
+      return result;
+    })();
+
+    verifiedKeyInFlight = work;
+    try {
+      return await work;
+    } finally {
+      if (verifiedKeyInFlight === work) {
+        verifiedKeyInFlight = null;
+      }
+    }
+  }
+
   function buildIntegrationStatus() {
     const paypal = getPayPalConfig();
-    const supabaseConfigured = Boolean(
-      (
-        process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
-        process.env.SUPABASE_PUBLISHABLE_KEY ??
-        process.env.VITE_SUPABASE_ANON_KEY ??
-        process.env.SUPABASE_ANON_KEY ??
-        ''
-      ).trim(),
-    );
+    const supabasePub = resolveServerPublicSupabaseKey();
+    const cachedVerified = verifiedKeyCache && verifiedKeyCache.expiresAt > Date.now() ? verifiedKeyCache.result : null;
+    const supabaseConfigured = Boolean(supabasePub.key);
     const supabaseServiceConfigured = Boolean((process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim());
     const r2Configured = Boolean(
       (process.env.R2_ACCOUNT_ID ?? '').trim() &&
@@ -108,6 +306,11 @@ async function startServer() {
       ok: true,
       supabaseProject: 'zrrswraouvjceoacrkhw',
       supabaseConfigured,
+      supabaseKeySource: cachedVerified?.verified ? cachedVerified.source : supabasePub.source,
+      supabaseVerifiedOk: cachedVerified ? cachedVerified.verified : undefined,
+      supabaseRejectedSources: cachedVerified?.rejectedSources ?? [],
+      supabaseBlockedSecretInAnon: supabasePub.blockedSecretInAnon,
+      supabaseBlockedSecretInPublishable: supabasePub.blockedSecretInPublishable,
       supabaseServiceConfigured,
       r2Configured,
       paypalConfigured: paypal.configured,
@@ -182,6 +385,123 @@ async function startServer() {
     res.json(buildIntegrationStatus());
   });
 
+  // Public verified Supabase Auth config (returns ONLY a non-secret key accepted by zrrswraouvjceoacrkhw)
+  app.get('/api/auth/public-config', async (req: Request, res: Response) => {
+    const forceRefresh = req.query.refresh === '1';
+    const verified = await resolveVerifiedServerPublicSupabaseKey({ forceRefresh });
+    if (!verified.verified || !verified.key || looksLikeSecretSupabaseKey(verified.key)) {
+      res.status(503).json({
+        ok: false,
+        projectRef: 'zrrswraouvjceoacrkhw',
+        keySource: verified.source,
+        rejectedSources: verified.rejectedSources,
+        error:
+          verified.error ??
+          'No valid publishable/anon key verified for project zrrswraouvjceoacrkhw.',
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      url: 'https://zrrswraouvjceoacrkhw.supabase.co',
+      projectRef: 'zrrswraouvjceoacrkhw',
+      publishableKey: verified.key,
+      keySource: verified.source,
+      rejectedSources: verified.rejectedSources,
+      warning: verified.warning,
+    });
+  });
+
+  // Non-printing live Supabase Auth key probe (checks HTTP status against zrrswraouvjceoacrkhw only)
+  app.get('/api/integrations/supabase-health', async (req: Request, res: Response) => {
+    const forceRefresh = req.query.refresh === '1';
+    const verified = await resolveVerifiedServerPublicSupabaseKey({ forceRefresh });
+    const httpStatus = verified.verified
+      ? 200
+      : verified.status >= 400 && verified.status < 600
+        ? verified.status
+        : verified.status === 0 && !verified.key
+          ? 503
+          : 502;
+    res.status(httpStatus).json({
+      ok: verified.verified,
+      projectRef: 'zrrswraouvjceoacrkhw',
+      keySource: verified.source,
+      keyPrefix: verified.keyPrefix,
+      keyLength: verified.keyLength,
+      hasWhitespace: verified.hasWhitespace,
+      blockedSecretInAnon: verified.blockedSecretInAnon,
+      blockedSecretInPublishable: verified.blockedSecretInPublishable,
+      rejectedSources: verified.rejectedSources,
+      status: verified.status,
+      warning: verified.warning,
+      error: verified.verified ? undefined : verified.error,
+    });
+  });
+
+  // Authenticated owner-only check for whether one-time bootstrap has already been claimed
+  app.get('/api/auth/bootstrap-status', async (req: Request, res: Response) => {
+    const authHeader = (req.headers.authorization ?? '').trim();
+    if (!authHeader.startsWith('Bearer ') || authHeader.slice(7).trim().length < 20) {
+      res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', claimed: false, checked: false });
+      return;
+    }
+
+    const supabasePub = await resolveVerifiedServerPublicSupabaseKey();
+    if (!supabasePub.verified || !supabasePub.key || looksLikeSecretSupabaseKey(supabasePub.key)) {
+      res.status(503).json({ ok: false, claimed: false, checked: false });
+      return;
+    }
+
+    try {
+      const userRes = await fetch('https://zrrswraouvjceoacrkhw.supabase.co/auth/v1/user', {
+        headers: {
+          Authorization: authHeader,
+          apikey: supabasePub.key,
+        },
+      });
+      if (!userRes.ok) {
+        res.status(401).json({ ok: false, code: 'INVALID_SESSION', claimed: false, checked: false });
+        return;
+      }
+      const userData = (await userRes.json().catch(() => ({}))) as { email?: string };
+      const callerEmail = (userData.email ?? '').trim().toLowerCase();
+      if (callerEmail !== 'sebastien@grseirefugeesports.org') {
+        res.json({ ok: true, isOwnerEmail: false, claimed: true, checked: true });
+        return;
+      }
+
+      const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim();
+      if (!serviceKey) {
+        res.json({ ok: true, isOwnerEmail: true, claimed: false, checked: false });
+        return;
+      }
+
+      const lockRes = await fetch(
+        'https://zrrswraouvjceoacrkhw.supabase.co/rest/v1/tu_super_admin_bootstrap?id=eq.official_owner&select=id',
+        {
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+          },
+        },
+      );
+      if (!lockRes.ok) {
+        res.json({ ok: true, isOwnerEmail: true, claimed: false, checked: false });
+        return;
+      }
+      const rows = (await lockRes.json().catch(() => [])) as Array<{ id?: string }>;
+      res.json({
+        ok: true,
+        isOwnerEmail: true,
+        claimed: Array.isArray(rows) && rows.length > 0,
+        checked: true,
+      });
+    } catch {
+      res.json({ ok: true, isOwnerEmail: true, claimed: false, checked: false });
+    }
+  });
+
   // One-time Official Super Admin bootstrap proxy (avoids preview CORS while NEVER exposing TU_SUPER_ADMIN_BOOTSTRAP_TOKEN)
   app.post('/api/auth/bootstrap-super-admin', async (req: Request, res: Response) => {
     const authHeader = (req.headers.authorization ?? '').trim();
@@ -204,27 +524,14 @@ async function startServer() {
       return;
     }
 
-    const serverPublishableKey = (
-      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
-      process.env.SUPABASE_PUBLISHABLE_KEY ??
-      process.env.VITE_SUPABASE_ANON_KEY ??
-      process.env.SUPABASE_ANON_KEY ??
-      ''
-    ).trim();
-
-    if (!serverPublishableKey) {
+    const supabasePub = await resolveVerifiedServerPublicSupabaseKey();
+    if (!supabasePub.verified || !supabasePub.key || looksLikeSecretSupabaseKey(supabasePub.key)) {
       res.status(503).json({
         ok: false,
         code: 'SUPABASE_KEY_MISSING',
-        error: 'Server is missing VITE_SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY) for project zrrswraouvjceoacrkhw.',
-      });
-      return;
-    }
-    if (/^sb_secret_/i.test(serverPublishableKey)) {
-      res.status(500).json({
-        ok: false,
-        code: 'UNSAFE_KEY_CONFIGURATION',
-        error: 'Refused to forward a secret service-role key from this endpoint.',
+        error:
+          supabasePub.error ??
+          'Server is missing a valid VITE_SUPABASE_PUBLISHABLE_KEY for project zrrswraouvjceoacrkhw.',
       });
       return;
     }
@@ -237,7 +544,7 @@ async function startServer() {
           headers: {
             'Content-Type': 'application/json',
             Authorization: authHeader,
-            apikey: serverPublishableKey,
+            apikey: supabasePub.key,
           },
           body: JSON.stringify({ bootstrapToken: rawToken }),
         },

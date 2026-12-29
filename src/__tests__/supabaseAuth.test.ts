@@ -7,18 +7,28 @@ import {
 } from '../data/store';
 import {
   claimOfficialSuperAdmin,
+  fetchBootstrapClaimedStatus,
   fetchServerRoleState,
   mapSupabaseAuthError,
   mapSupabaseUserToSession,
   signInWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
+  updatePasswordWithSupabase,
   verifyCurrentPasswordWithSupabase,
 } from '../lib/supabaseAuth';
-import { createPinnedSupabaseClient } from '../lib/supabaseClient';
+import { shouldShowOwnerBootstrapCard } from '../components/OwnerBootstrapCard';
+import {
+  createPinnedSupabaseClient,
+  getSupabaseClient,
+  resetSupabaseClientCache,
+} from '../lib/supabaseClient';
 import {
   TALENT_UNBOUND_SUPABASE_PROJECT_REF,
   TALENT_UNBOUND_SUPABASE_URL,
+  activateVerifiedSupabaseConfig,
+  clearVerifiedSupabaseConfig,
+  verifyAndSelectSupabaseConfig,
 } from '../lib/supabaseConfig';
 import { ADMIN_EMAIL } from '../types/talent';
 
@@ -208,10 +218,10 @@ describe('Supabase Auth Flows & Owner Safeguards', () => {
     let store = bootstrapSession(createInitialSeed(), authSession, false, preferredHandle);
     expect(store.profiles.find((p) => p.userId === 'owner-uuid-1234')?.role).toBe('CREATOR');
 
-    // Empty tu_user_roles row keeps role as CREATOR
+    // Empty tu_user_roles row returns default USER (never auto-grants SUPER_ADMIN)
     const roleState = await fetchServerRoleState('owner-uuid-1234', mockClient);
     expect(roleState.found).toBe(false);
-    expect(roleState.role).toBe('CREATOR');
+    expect(roleState.role).toBe('USER');
 
     store = applyVerifiedServerRoleData(store, 'owner-uuid-1234', roleState);
     expect(store.profiles.find((p) => p.userId === 'owner-uuid-1234')?.role).toBe('CREATOR');
@@ -265,6 +275,35 @@ describe('Supabase Auth Flows & Owner Safeguards', () => {
     expect(roleState.verifiedCreator).toBe(true);
   });
 
+  it('falls back to role + account_status when suspended/verified_creator columns are absent', async () => {
+    const mockClient = {
+      from: () => ({
+        select: (cols: string) => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              if (cols.includes('suspended')) {
+                return {
+                  data: null,
+                  error: { code: '42703', message: 'column tu_user_roles.suspended does not exist' },
+                };
+              }
+              return {
+                data: { role: 'USER', account_status: 'ACTIVE' },
+                error: null,
+              };
+            },
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+
+    const roleState = await fetchServerRoleState('caabf846-deaf-467e-b469-47c24dff777e', mockClient);
+    expect(roleState.found).toBe(true);
+    expect(roleState.role).toBe('USER');
+    expect(roleState.suspended).toBe(false);
+    expect(roleState.error).toBeUndefined();
+  });
+
   it('verifies current password against Supabase Auth before sensitive actions', async () => {
     const user = makeFakeUser({ email: 'creator@example.com' });
     const mockClient = {
@@ -308,6 +347,29 @@ describe('Supabase Auth Flows & Owner Safeguards', () => {
     expect(mapSupabaseAuthError({ message: 'Email not confirmed' }, 'en')).toContain(
       'confirm your email',
     );
+    expect(mapSupabaseAuthError({ message: 'Invalid API key' }, 'en')).toContain(
+      'VITE_SUPABASE_PUBLISHABLE_KEY',
+    );
+    expect(mapSupabaseAuthError({ message: 'No API key found in request' }, 'sw')).toContain(
+      'zrrswraouvjceoacrkhw',
+    );
+  });
+
+  it('validates and updates password during Supabase PASSWORD_RECOVERY', async () => {
+    const mockClient = {
+      auth: {
+        updateUser: async ({ password }: { password: string }) => {
+          if (password === 'NewStrong#2026') return { data: { user: makeFakeUser() }, error: null };
+          return { data: { user: null }, error: { message: 'Weak password' } };
+        },
+      },
+    } as unknown as SupabaseClient;
+
+    const tooShort = await updatePasswordWithSupabase('123', 'en', mockClient);
+    expect(tooShort.ok).toBe(false);
+
+    const ok = await updatePasswordWithSupabase('NewStrong#2026', 'en', mockClient);
+    expect(ok.ok).toBe(true);
   });
 });
 
@@ -383,5 +445,235 @@ describe('One-Time Owner Bootstrap Client Security', () => {
     expect(res.ok).toBe(false);
     expect(res.status).toBe(409);
     expect(res.code).toBe('ALREADY_BOOTSTRAPPED');
+  });
+
+  it('shows OwnerBootstrapCard strictly for owner email with non-SUPER_ADMIN role (including USER) when unclaimed', () => {
+    expect(
+      shouldShowOwnerBootstrapCard({
+        currentEmail: ADMIN_EMAIL,
+        currentRole: 'USER',
+        bootstrapClaimed: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowOwnerBootstrapCard({
+        currentEmail: `  ${ADMIN_EMAIL.toUpperCase()} `,
+        currentRole: 'CREATOR',
+        bootstrapClaimed: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowOwnerBootstrapCard({
+        currentEmail: 'other@example.com',
+        currentRole: 'USER',
+        bootstrapClaimed: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowOwnerBootstrapCard({
+        currentEmail: ADMIN_EMAIL,
+        currentRole: 'SUPER_ADMIN',
+        bootstrapClaimed: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowOwnerBootstrapCard({
+        currentEmail: ADMIN_EMAIL,
+        currentRole: 'USER',
+        bootstrapClaimed: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('syncs existing privateAccount email on session hydration and fetches bootstrap status safely', async () => {
+    const seed = createInitialSeed();
+    const initial = bootstrapSession(seed, {
+      uid: 'owner-uid-sync',
+      email: '',
+      displayName: 'Sebastien',
+      photoUrl: null,
+    }, false, '@sebastien');
+    expect(initial.privateAccounts['owner-uid-sync'].email).toBe('');
+
+    const updated = bootstrapSession(initial, {
+      uid: 'owner-uid-sync',
+      email: ADMIN_EMAIL,
+      displayName: 'Sebastien',
+      photoUrl: null,
+    }, false, '@sebastien');
+    expect(updated.privateAccounts['owner-uid-sync'].email).toBe(ADMIN_EMAIL);
+
+    const noTok = await fetchBootstrapClaimedStatus({ accessToken: '' });
+    expect(noTok.checked).toBe(false);
+    expect(noTok.claimed).toBe(false);
+
+    const claimedFetch = (async () =>
+      new Response(JSON.stringify({ ok: true, checked: true, claimed: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as unknown as typeof fetch;
+    const claimedRes = await fetchBootstrapClaimedStatus({
+      accessToken: 'eyJhbGciOiJIUzI1NiJ9.payload.sig',
+      fetchImpl: claimedFetch,
+    });
+    expect(claimedRes.checked).toBe(true);
+    expect(claimedRes.claimed).toBe(true);
+  });
+});
+
+describe('Verified Same-Project Key Selection & Singleton Safety', () => {
+  it('activates verified same-project key from /api/auth/public-config and replaces singleton', async () => {
+    clearVerifiedSupabaseConfig();
+    resetSupabaseClientCache();
+
+    const keyA = 'sb_publishable_alpha_1234567890_AAAA';
+    const keyB = 'sb_publishable_bravo_1234567890_BBBB'; // same length as keyA
+
+    activateVerifiedSupabaseConfig({
+      url: TALENT_UNBOUND_SUPABASE_URL,
+      anonKey: keyA,
+      keySource: 'publishable',
+    });
+    const clientA = getSupabaseClient();
+    expect(clientA !== null).toBe(true);
+
+    const fakeFetch = (async (url: string | URL | Request) => {
+      if (String(url) === '/api/auth/public-config') {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            url: TALENT_UNBOUND_SUPABASE_URL,
+            projectRef: TALENT_UNBOUND_SUPABASE_PROJECT_REF,
+            publishableKey: keyB,
+            keySource: 'VITE_SUPABASE_ANON_KEY',
+            rejectedSources: ['VITE_SUPABASE_PUBLISHABLE_KEY'],
+            warning: 'Primary publishable key returned 401; using verified same-project key.',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const cfg = await verifyAndSelectSupabaseConfig({ fetchImpl: fakeFetch });
+    expect(cfg.configured).toBe(true);
+    expect(cfg.isolated).toBe(true);
+    expect(cfg.keySource).toBe('anon');
+    expect(cfg.rejectedSources?.includes('VITE_SUPABASE_PUBLISHABLE_KEY')).toBe(true);
+
+    const clientB = getSupabaseClient();
+    expect(clientB !== null).toBe(true);
+    expect(clientB !== clientA).toBe(true);
+
+    clearVerifiedSupabaseConfig();
+    resetSupabaseClientCache();
+  });
+
+  it('rejects non-dedicated URLs and secret keys returned by /api/auth/public-config', async () => {
+    clearVerifiedSupabaseConfig();
+    resetSupabaseClientCache();
+
+    const badUrlFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          url: 'https://sppegdlvstfbhovhparh.supabase.co',
+          publishableKey: 'sb_publishable_wrong_project_key_1234',
+          keySource: 'VITE_SUPABASE_PUBLISHABLE_KEY',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as unknown as typeof fetch;
+
+    const resBadUrl = await verifyAndSelectSupabaseConfig({
+      fetchImpl: badUrlFetch,
+      envCandidates: [],
+    });
+    expect(resBadUrl.configured).toBe(false);
+
+    const secretFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          url: TALENT_UNBOUND_SUPABASE_URL,
+          publishableKey: 'sb_secret_never_accept_this_in_client_1234',
+          keySource: 'VITE_SUPABASE_PUBLISHABLE_KEY',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as unknown as typeof fetch;
+
+    const resSecret = await verifyAndSelectSupabaseConfig({
+      fetchImpl: secretFetch,
+      envCandidates: [],
+    });
+    expect(resSecret.configured).toBe(false);
+    expect(getSupabaseClient()).toBeNull();
+  });
+
+  it('falls back to second same-project candidate when primary returns HTTP 401', async () => {
+    clearVerifiedSupabaseConfig();
+    resetSupabaseClientCache();
+
+    const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const apikey = String((init?.headers as Record<string, string>)?.apikey ?? '');
+      if (apikey === 'sb_publishable_invalid_typo_key_47chars') {
+        return new Response(JSON.stringify({ message: 'Invalid API key' }), { status: 401 });
+      }
+      if (apikey === 'sb_publishable_valid_active_key_46char') {
+        return new Response(JSON.stringify({ version: 'v2.200.0', name: 'GoTrue' }), {
+          status: 200,
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const cfg = await verifyAndSelectSupabaseConfig({
+      fetchImpl: fakeFetch,
+      skipServerProxy: true,
+      envCandidates: [
+        {
+          source: 'publishable',
+          envName: 'VITE_SUPABASE_PUBLISHABLE_KEY',
+          value: 'sb_publishable_invalid_typo_key_47chars',
+        },
+        {
+          source: 'anon',
+          envName: 'VITE_SUPABASE_ANON_KEY',
+          value: 'sb_publishable_valid_active_key_46char',
+        },
+      ],
+    });
+    expect(cfg.configured).toBe(true);
+    expect(cfg.isolated).toBe(true);
+    expect(cfg.keySource).toBe('anon');
+    expect(cfg.anonKey).toBe('sb_publishable_valid_active_key_46char');
+    expect(cfg.rejectedSources?.includes('VITE_SUPABASE_PUBLISHABLE_KEY')).toBe(true);
+    expect(Boolean(cfg.warning)).toBe(true);
+
+    clearVerifiedSupabaseConfig();
+    resetSupabaseClientCache();
+  });
+
+  it('stops auth initialization when all candidates fail with HTTP 401', async () => {
+    clearVerifiedSupabaseConfig();
+    resetSupabaseClientCache();
+
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ message: 'Invalid API key' }), { status: 401 })) as unknown as typeof fetch;
+
+    const cfg = await verifyAndSelectSupabaseConfig({
+      fetchImpl: fakeFetch,
+      skipServerProxy: true,
+      envCandidates: [
+        {
+          source: 'publishable',
+          envName: 'VITE_SUPABASE_PUBLISHABLE_KEY',
+          value: 'sb_publishable_bad_key_one_123456',
+        },
+      ],
+    });
+    expect(cfg.configured).toBe(false);
+    expect(cfg.isolated).toBe(true);
+    expect(cfg.error).toContain('zrrswraouvjceoacrkhw');
+    expect(getSupabaseClient()).toBeNull();
   });
 });

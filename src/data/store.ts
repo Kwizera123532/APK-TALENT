@@ -405,9 +405,15 @@ export function bootstrapSession(
         ...state.profiles,
       ];
 
-  const hasPrivate = Boolean(state.privateAccounts[session.uid]);
+  const existingPrivate = state.privateAccounts[session.uid];
+  const hasPrivate = Boolean(existingPrivate);
   const privateAccounts = hasPrivate
-    ? state.privateAccounts
+    ? session.email && existingPrivate.email !== session.email
+      ? {
+          ...state.privateAccounts,
+          [session.uid]: { ...existingPrivate, email: session.email, updatedAt: now },
+        }
+      : state.privateAccounts
     : {
         ...state.privateAccounts,
         [session.uid]: {

@@ -8,7 +8,7 @@ import {
 } from '../types/talent';
 import { isValidHandle, normalizeHandle } from '../utils/authValidators';
 import { isSafeAvatarSrc } from '../utils/securityPolicy';
-import { getSupabaseClient } from './supabaseClient';
+import { getVerifiedSupabaseClient } from './supabaseClient';
 import {
   TALENT_UNBOUND_SUPABASE_PROJECT_REF,
   resolveRuntimeSupabaseConfig,
@@ -31,6 +31,7 @@ export interface SupabaseAuthStatus {
   isolated: boolean;
   projectRef: string;
   keySource: 'publishable' | 'anon' | 'none';
+  warning?: string;
   error?: string;
 }
 
@@ -60,6 +61,13 @@ export interface BootstrapClaimResult {
   error?: string;
 }
 
+async function resolveAuthClient(
+  explicitClient?: SupabaseClient | null,
+): Promise<SupabaseClient | null> {
+  if (explicitClient !== undefined) return explicitClient;
+  return getVerifiedSupabaseClient();
+}
+
 export function getSupabaseAuthStatus(): SupabaseAuthStatus {
   const cfg = resolveRuntimeSupabaseConfig();
   return {
@@ -67,6 +75,7 @@ export function getSupabaseAuthStatus(): SupabaseAuthStatus {
     isolated: cfg.isolated,
     projectRef: TALENT_UNBOUND_SUPABASE_PROJECT_REF,
     keySource: cfg.keySource,
+    warning: cfg.warning,
     error: cfg.error,
   };
 }
@@ -94,6 +103,11 @@ export function mapSupabaseAuthError(
         : String(rawError ?? '');
   const lower = msg.toLowerCase();
 
+  if (lower.includes('invalid api key') || lower.includes('no api key found')) {
+    return isSw
+      ? `Ufunguo wa Supabase (VITE_SUPABASE_PUBLISHABLE_KEY) umekataliwa na mradi ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}. Hakikisha umenakili Publishable key sahihi kutoka Supabase Dashboard.`
+      : `Supabase rejected the configured API key (HTTP 401 Invalid API key) for project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}. Verify VITE_SUPABASE_PUBLISHABLE_KEY matches the active Publishable key in Supabase Dashboard → Settings → API Keys.`;
+  }
   if (lower.includes('invalid login credentials') || lower.includes('invalid_credentials')) {
     return isSw
       ? 'Barua pepe au nenosiri si sahihi.'
@@ -241,7 +255,7 @@ export async function signUpWithSupabase(input: {
     };
   }
 
-  const client = input.client !== undefined ? input.client : getSupabaseClient();
+  const client = await resolveAuthClient(input.client);
   if (!client) {
     return {
       ok: false,
@@ -330,7 +344,7 @@ export async function signInWithSupabase(input: {
     };
   }
 
-  const client = input.client !== undefined ? input.client : getSupabaseClient();
+  const client = await resolveAuthClient(input.client);
   if (!client) {
     return {
       ok: false,
@@ -381,7 +395,7 @@ export async function signInWithSupabase(input: {
 export async function signOutFromSupabase(
   client?: SupabaseClient | null,
 ): Promise<{ ok: boolean; error?: string }> {
-  const resolved = client !== undefined ? client : getSupabaseClient();
+  const resolved = await resolveAuthClient(client);
   if (!resolved) return { ok: true };
   try {
     const { error } = await resolved.auth.signOut();
@@ -410,7 +424,7 @@ export async function requestPasswordReset(
         : 'Enter a valid email address first.',
     };
   }
-  const resolved = client !== undefined ? client : getSupabaseClient();
+  const resolved = await resolveAuthClient(client);
   if (!resolved) {
     return { ok: false, error: missingSupabaseConfigMessage(lang) };
   }
@@ -432,6 +446,35 @@ export async function requestPasswordReset(
   }
 }
 
+export async function updatePasswordWithSupabase(
+  newPassword: string,
+  lang: AppLanguage = 'en',
+  client?: SupabaseClient | null,
+): Promise<{ ok: boolean; error?: string }> {
+  const isSw = lang === 'sw';
+  if (!newPassword || newPassword.length < 6) {
+    return {
+      ok: false,
+      error: isSw
+        ? 'Nenosiri jipya lazima liwe na angalau herufi 6.'
+        : 'New password must be at least 6 characters.',
+    };
+  }
+  const resolved = await resolveAuthClient(client);
+  if (!resolved) {
+    return { ok: false, error: missingSupabaseConfigMessage(lang) };
+  }
+  try {
+    const { error } = await resolved.auth.updateUser({ password: newPassword });
+    if (error) {
+      return { ok: false, error: mapSupabaseAuthError(error, lang) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: mapSupabaseAuthError(err, lang) };
+  }
+}
+
 export async function verifyCurrentPasswordWithSupabase(
   email: string,
   password: string,
@@ -448,7 +491,7 @@ export async function verifyCurrentPasswordWithSupabase(
         : 'Enter your current password to confirm.',
     };
   }
-  const resolved = client !== undefined ? client : getSupabaseClient();
+  const resolved = await resolveAuthClient(client);
   if (!resolved) {
     return { ok: false, error: missingSupabaseConfigMessage(lang) };
   }
@@ -482,7 +525,7 @@ export async function fetchServerRoleState(
   if (!userId) {
     return { found: false, role: 'CREATOR', suspended: false, verifiedCreator: false };
   }
-  const resolved = client !== undefined ? client : getSupabaseClient();
+  const resolved = await resolveAuthClient(client);
   if (!resolved) {
     return {
       found: false,
@@ -494,41 +537,77 @@ export async function fetchServerRoleState(
   }
 
   try {
-    const { data, error } = await resolved
+    const primary = await resolved
       .from('tu_user_roles')
       .select('role, suspended, verified_creator')
       .eq('user_id', userId)
       .maybeSingle();
 
-    if (error) {
+    let rowData: Record<string, unknown> | null = (primary.data as Record<string, unknown> | null) ?? null;
+    let queryError = primary.error;
+
+    if (
+      queryError &&
+      (queryError.code === '42703' ||
+        /does not exist|could not find|schema cache/i.test(queryError.message ?? ''))
+    ) {
+      const secondary = await resolved
+        .from('tu_user_roles')
+        .select('role, account_status')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (!secondary.error) {
+        rowData = (secondary.data as Record<string, unknown> | null) ?? null;
+        queryError = null;
+      } else {
+        const minimal = await resolved
+          .from('tu_user_roles')
+          .select('role')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (!minimal.error) {
+          rowData = (minimal.data as Record<string, unknown> | null) ?? null;
+          queryError = null;
+        } else {
+          queryError = minimal.error;
+        }
+      }
+    }
+
+    if (queryError) {
       return {
         found: false,
-        role: 'CREATOR',
+        role: 'USER',
         suspended: false,
         verifiedCreator: false,
-        error: error.message,
+        error: queryError.message,
       };
     }
-    if (!data) {
+    if (!rowData) {
       return {
         found: false,
-        role: 'CREATOR',
+        role: 'USER',
         suspended: false,
         verifiedCreator: false,
       };
     }
-    const rawRole = String((data as { role?: unknown }).role ?? '') as UserRole;
+    const rawRole = String(rowData.role ?? '') as UserRole;
     const role: UserRole = VALID_ROLES.has(rawRole) ? rawRole : 'USER';
+    const accountStatus = String(rowData.account_status ?? '').toUpperCase();
+    const suspended =
+      'suspended' in rowData
+        ? Boolean(rowData.suspended)
+        : accountStatus === 'SUSPENDED' || accountStatus === 'BANNED';
     return {
       found: true,
       role,
-      suspended: Boolean((data as { suspended?: unknown }).suspended),
-      verifiedCreator: Boolean((data as { verified_creator?: unknown }).verified_creator),
+      suspended,
+      verifiedCreator: Boolean(rowData.verified_creator),
     };
   } catch (err) {
     return {
       found: false,
-      role: 'CREATOR',
+      role: 'USER',
       suspended: false,
       verifiedCreator: false,
       error: err instanceof Error ? err.message : 'Role lookup failed.',
@@ -611,5 +690,35 @@ export async function claimOfficialSuperAdmin(params: {
       status: 0,
       error: 'Network error contacting bootstrap endpoint.',
     };
+  }
+}
+
+export async function fetchBootstrapClaimedStatus(params: {
+  accessToken: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ checked: boolean; claimed: boolean }> {
+  const accessToken = params.accessToken.trim();
+  if (!accessToken) {
+    return { checked: false, claimed: false };
+  }
+  const doFetch = params.fetchImpl ?? fetch;
+  try {
+    const res = await doFetch('/api/auth/bootstrap-status', {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) return { checked: false, claimed: false };
+    const body = (await res.json().catch(() => ({}))) as {
+      checked?: boolean;
+      claimed?: boolean;
+    };
+    return {
+      checked: Boolean(body.checked),
+      claimed: Boolean(body.claimed),
+    };
+  } catch {
+    return { checked: false, claimed: false };
   }
 }

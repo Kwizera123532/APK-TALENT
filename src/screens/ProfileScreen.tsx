@@ -32,7 +32,10 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { LegalModal, type LegalDocType } from '../components/LegalModals';
-import { OwnerBootstrapCard } from '../components/OwnerBootstrapCard';
+import {
+  OwnerBootstrapCard,
+  shouldShowOwnerBootstrapCard,
+} from '../components/OwnerBootstrapCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import {
   CreatorAvatar,
@@ -128,6 +131,8 @@ interface ProfileScreenProps {
   onFreeUpCache: () => void;
   onDeletePost: (postId: string) => void;
   onVerifyPassword?: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  currentEmail?: string;
+  bootstrapClaimed?: boolean;
   onClaimSuperAdmin?: (
     bootstrapToken: string,
   ) => Promise<{ ok: boolean; error?: string; message?: string }>;
@@ -175,6 +180,8 @@ export function ProfileScreen({
   onFreeUpCache,
   onDeletePost,
   onVerifyPassword,
+  currentEmail = '',
+  bootstrapClaimed = false,
   onClaimSuperAdmin,
   onDeleteAccount,
   onUnblockUser,
@@ -205,6 +212,16 @@ export function ProfileScreen({
   const [confirmDeletePost, setConfirmDeletePost] = useState<SocialPost | null>(null);
 
   const profile = viewedProfile ?? myProfile;
+  const authoritativeEmail = (currentEmail || privateAccount?.email || '').trim().toLowerCase();
+  const canShowOwnerBootstrap = Boolean(
+    isOwnProfile &&
+      onClaimSuperAdmin &&
+      shouldShowOwnerBootstrapCard({
+        currentEmail: authoritativeEmail,
+        currentRole: myProfile?.role,
+        bootstrapClaimed,
+      }),
+  );
   const privacy: PrivacySettings = {
     ...DEFAULT_PRIVACY_SETTINGS,
     ...(privateAccount?.privacySettings ?? {}),
@@ -942,6 +959,15 @@ export function ProfileScreen({
             <ChevronRight className="h-5 w-5 text-[#a89bb8]" />
           </button>
 
+          {canShowOwnerBootstrap && onClaimSuperAdmin && (
+            <OwnerBootstrapCard
+              currentEmail={authoritativeEmail}
+              currentRole={myProfile?.role}
+              bootstrapClaimed={bootstrapClaimed}
+              onClaimSuperAdmin={onClaimSuperAdmin}
+            />
+          )}
+
           {/* Group 1: Activity */}
           <div>
             <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-[#a89bb8]">
@@ -1415,6 +1441,15 @@ export function ProfileScreen({
         </div>
 
         <div className="space-y-3 px-4">
+          {canShowOwnerBootstrap && onClaimSuperAdmin && (
+            <OwnerBootstrapCard
+              currentEmail={authoritativeEmail}
+              currentRole={myProfile?.role}
+              bootstrapClaimed={bootstrapClaimed}
+              onClaimSuperAdmin={onClaimSuperAdmin}
+            />
+          )}
+
           <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
             <button
               type="button"
@@ -1477,21 +1512,13 @@ export function ProfileScreen({
                 Your account is secure
               </p>
               <p className="text-[11px] text-[#e9d5ff]">
-                Role: {myProfile?.role ?? 'CREATOR'} • Supabase Auth
+                Role: {myProfile?.role ?? 'USER'} • Supabase Auth
               </p>
             </div>
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#10d981] text-black text-xs font-black">
               ✓
             </span>
           </div>
-
-          {onClaimSuperAdmin && privateAccount?.email && (
-            <OwnerBootstrapCard
-              currentEmail={privateAccount.email}
-              currentRole={myProfile?.role}
-              onClaimSuperAdmin={onClaimSuperAdmin}
-            />
-          )}
 
           {blocked.length > 0 && (
             <div className="space-y-2 pt-2">
@@ -1887,6 +1914,17 @@ export function ProfileScreen({
           )}
         </div>
       </div>
+
+      {canShowOwnerBootstrap && onClaimSuperAdmin && (
+        <div className="px-4 pb-4">
+          <OwnerBootstrapCard
+            currentEmail={authoritativeEmail}
+            currentRole={myProfile?.role}
+            bootstrapClaimed={bootstrapClaimed}
+            onClaimSuperAdmin={onClaimSuperAdmin}
+          />
+        </div>
+      )}
 
       <div className="grid grid-cols-4 border-y border-white/10 bg-black">
         {(

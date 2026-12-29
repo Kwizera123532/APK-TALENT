@@ -4,12 +4,16 @@ import {
   isDedicatedTalentUnboundSupabaseUrl,
   looksLikeServiceRoleKey,
   resolveRuntimeSupabaseConfig,
+  verifyAndSelectSupabaseConfig,
 } from './supabaseConfig';
 
 export const TALENT_UNBOUND_AUTH_STORAGE_KEY = `tu-${TALENT_UNBOUND_SUPABASE_PROJECT_REF}-auth`;
 
 let cachedClient: SupabaseClient | null = null;
-let cachedSignature = '';
+let cachedUrl = '';
+let cachedKey = '';
+let verifyInFlight: Promise<SupabaseClient | null> | null = null;
+let hasVerifiedOnce = false;
 
 /**
  * Creates a strictly pinned Supabase Auth client for Talent Unbound ONLY.
@@ -38,15 +42,23 @@ export function createPinnedSupabaseClient(config: {
   });
 }
 
+export function resetSupabaseClientCache(): void {
+  cachedClient = null;
+  cachedUrl = '';
+  cachedKey = '';
+  verifyInFlight = null;
+  hasVerifiedOnce = false;
+}
+
 export function getSupabaseClient(): SupabaseClient | null {
   const cfg = resolveRuntimeSupabaseConfig();
   if (!cfg.isolated || !cfg.configured) {
     cachedClient = null;
-    cachedSignature = '';
+    cachedUrl = '';
+    cachedKey = '';
     return null;
   }
-  const sig = `${cfg.url}|${cfg.keySource}|${cfg.anonKey.length}`;
-  if (cachedClient && cachedSignature === sig) {
+  if (cachedClient && cachedUrl === cfg.url && cachedKey === cfg.anonKey) {
     return cachedClient;
   }
   const client = createPinnedSupabaseClient({
@@ -55,10 +67,49 @@ export function getSupabaseClient(): SupabaseClient | null {
   });
   if (!client) {
     cachedClient = null;
-    cachedSignature = '';
+    cachedUrl = '';
+    cachedKey = '';
     return null;
   }
   cachedClient = client;
-  cachedSignature = sig;
+  cachedUrl = cfg.url;
+  cachedKey = cfg.anonKey;
   return cachedClient;
+}
+
+/**
+ * Verifies the active same-project publishable key once (via same-origin
+ * `/api/auth/public-config` or direct `zrrswraouvjceoacrkhw` health check) and
+ * returns the single pinned SupabaseClient instance.
+ */
+export async function getVerifiedSupabaseClient(options?: {
+  forceRefresh?: boolean;
+}): Promise<SupabaseClient | null> {
+  if (!options?.forceRefresh && hasVerifiedOnce) {
+    return getSupabaseClient();
+  }
+  if (!options?.forceRefresh && verifyInFlight) {
+    return verifyInFlight;
+  }
+
+  const work = (async () => {
+    const cfg = await verifyAndSelectSupabaseConfig();
+    hasVerifiedOnce = true;
+    if (!cfg.isolated || !cfg.configured) {
+      cachedClient = null;
+      cachedUrl = '';
+      cachedKey = '';
+      return null;
+    }
+    return getSupabaseClient();
+  })();
+
+  verifyInFlight = work;
+  try {
+    return await work;
+  } finally {
+    if (verifyInFlight === work) {
+      verifyInFlight = null;
+    }
+  }
 }

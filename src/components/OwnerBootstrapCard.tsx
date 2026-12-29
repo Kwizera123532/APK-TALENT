@@ -5,22 +5,42 @@ import { ADMIN_EMAIL } from '../types/talent';
 interface OwnerBootstrapCardProps {
   currentEmail: string;
   currentRole?: string;
+  bootstrapClaimed?: boolean;
   onClaimSuperAdmin: (
     bootstrapToken: string,
   ) => Promise<{ ok: boolean; error?: string; message?: string }>;
 }
 
 /**
+ * Visibility rules for the One-Time Owner Bootstrap card:
+ * 1. Authenticated email must be exactly the official owner email (`sebastien@grseirefugeesports.org`).
+ * 2. Authoritative database role must NOT already be `SUPER_ADMIN` (never hides for `USER` or `CREATOR`).
+ * 3. One-time bootstrap must NOT already be claimed on the server.
+ */
+export function shouldShowOwnerBootstrapCard(params: {
+  currentEmail?: string | null;
+  currentRole?: string | null;
+  bootstrapClaimed?: boolean;
+}): boolean {
+  const email = (params.currentEmail ?? '').trim().toLowerCase();
+  if (email !== ADMIN_EMAIL.toLowerCase()) return false;
+  if ((params.currentRole ?? '').trim().toUpperCase() === 'SUPER_ADMIN') return false;
+  if (params.bootstrapClaimed === true) return false;
+  return true;
+}
+
+/**
  * One-time owner bootstrap panel.
  *
  * SECURITY:
- * - Renders ONLY when signed in as the verified owner email AND not yet SUPER_ADMIN.
+ * - Renders ONLY when signed in as the verified owner email, not yet SUPER_ADMIN, and bootstrap is unclaimed.
  * - Never grants SUPER_ADMIN automatically based on email alone.
  * - TU_SUPER_ADMIN_BOOTSTRAP_TOKEN is NEVER bundled, cached, or stored in browser storage.
  */
 export function OwnerBootstrapCard({
   currentEmail,
   currentRole,
+  bootstrapClaimed = false,
   onClaimSuperAdmin,
 }: OwnerBootstrapCardProps) {
   const [token, setToken] = useState('');
@@ -30,8 +50,11 @@ export function OwnerBootstrapCard({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   if (
-    currentEmail.trim().toLowerCase() !== ADMIN_EMAIL.toLowerCase() ||
-    currentRole === 'SUPER_ADMIN'
+    !shouldShowOwnerBootstrapCard({
+      currentEmail,
+      currentRole,
+      bootstrapClaimed,
+    })
   ) {
     return null;
   }
@@ -76,6 +99,10 @@ export function OwnerBootstrapCard({
           </h3>
           <p className="mt-0.5 text-[11px] leading-relaxed text-[#b8a9cc]">
             Email alone never grants <span className="font-bold text-white">SUPER_ADMIN</span>. Enter your one-time server bootstrap token to activate the official owner role and permanently lock bootstrap.
+          </p>
+          <p className="mt-1.5 text-[10px] font-medium text-[#d8b4fe]">
+            Account: <span className="font-mono text-white">{currentEmail.trim().toLowerCase()}</span> • Role:{' '}
+            <span className="font-semibold text-white">{(currentRole || 'USER').toUpperCase()}</span> • Bootstrap: Unclaimed
           </p>
         </div>
       </div>
