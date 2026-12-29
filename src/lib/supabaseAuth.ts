@@ -331,7 +331,7 @@ export async function verifyPasswordResetCode(
   const normalized = email.trim().toLowerCase();
   const code = token.trim();
   if (!isValidEmailInput(normalized)) return { ok: false, error: 'Enter a valid account email address.' };
-  if (!/^\\d{6}$/.test(code)) return { ok: false, error: 'Enter the 6-digit code from your email.' };
+  if (!/^\d{6}$/.test(code)) return { ok: false, error: 'Enter the 6-digit code from your email.' };
   if (newPassword.length < 8 || newPassword.length > 128) {
     return { ok: false, error: 'New password must be between 8 and 128 characters.' };
   }
