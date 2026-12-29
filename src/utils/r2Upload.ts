@@ -21,6 +21,7 @@ import {
   MAX_VIDEO_DURATION_SECONDS,
   MAX_VIDEO_UPLOAD_BYTES,
   isAllowedR2PublicVideoUrl,
+  validateUploadFile,
 } from './securityPolicy';
 
 export {
@@ -121,6 +122,8 @@ export function validateVideoForR2Upload(
         : 'Standard accounts can upload videos up to 300 MB.',
     };
   }
+  const fileCheck = validateUploadFile({ name: file.name, type: mime, size: file.size });
+  if (!fileCheck.ok) return fileCheck;
   if (durationSeconds !== undefined) {
     if (typeof durationSeconds !== 'number' || !Number.isFinite(durationSeconds) || durationSeconds <= 0) {
       return { ok: false, error: 'Could not read video duration.' };
