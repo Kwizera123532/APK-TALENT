@@ -88,7 +88,7 @@ export function OwnerBootstrapCard({
   };
 
   return (
-    <div className="rounded-3xl border border-[#ec008c]/45 bg-[#160a24] p-4 space-y-3">
+    <div className="rounded-xl border border-[#ec008c]/45 bg-[#160a24] p-4 space-y-3">
       <div className="flex items-start gap-2.5">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#ec008c]/20 text-[#ff79c6]">
           <Crown className="h-5 w-5" />
@@ -144,7 +144,7 @@ export function OwnerBootstrapCard({
         <button
           type="submit"
           disabled={submitting || token.trim().length < 24}
-          className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#ec008c] font-display text-xs font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] disabled:opacity-45 cursor-pointer"
+          className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#ec008c] font-display text-xs font-bold text-white transition hover:bg-[#ff1b99] disabled:opacity-45 cursor-pointer"
         >
           <Lock className="h-3.5 w-3.5" />
           {submitting ? 'Verifying with Supabase...' : 'Verify & Claim SUPER_ADMIN'}

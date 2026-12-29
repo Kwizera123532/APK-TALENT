@@ -41,9 +41,9 @@ export function AuthPromptModal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-4"
     >
-      <div className="relative w-full max-w-[420px] space-y-4 rounded-t-3xl border border-[#a855f7]/40 bg-[#0f081a] p-6 text-white shadow-[0_24px_80px_rgba(236,0,140,0.22)] sm:rounded-3xl">
+      <div className="relative w-full max-w-[420px] space-y-4 rounded-t-2xl border border-[#a855f7]/40 bg-[#0f081a] p-6 text-white shadow-[0_24px_80px_rgba(236,0,140,0.22)] sm:rounded-xl">
         {/* Top bar */}
         <div className="flex items-center justify-between">
           {view === 'forgot' ? (
@@ -85,7 +85,7 @@ export function AuthPromptModal({
           <div className="space-y-3 pt-1">
             <div className="flex items-center gap-2">
               <KeyRound className="h-5 w-5 text-[#ff79c6]" />
-              <h3 className="font-display text-lg font-extrabold text-white">
+              <h3 className="font-display text-lg font-bold text-white">
                 Reset Password
               </h3>
             </div>
@@ -122,7 +122,7 @@ export function AuthPromptModal({
                   type="button"
                   disabled={!resetEmail.trim().includes('@')}
                   onClick={() => setResetSent(true)}
-                  className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink disabled:opacity-40 cursor-pointer"
+                  className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white disabled:opacity-40 cursor-pointer"
                 >
                   Send Reset Link
                 </button>
@@ -131,7 +131,7 @@ export function AuthPromptModal({
           </div>
         ) : (
           <div className="space-y-4 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#ff2aa3]/45 bg-gradient-to-tr from-[#6d28d9]/40 to-[#ec008c]/40 tu-glow-icon">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-lg border border-[#a855f7]/30 bg-[#180e26]">
               {pendingAction ? (
                 <Sparkles className="h-7 w-7 text-[#ff79c6]" />
               ) : (
@@ -140,7 +140,7 @@ export function AuthPromptModal({
             </div>
 
             <div>
-              <h2 className="font-display text-xl font-extrabold text-white">
+              <h2 className="font-display text-xl font-bold text-white">
                 {title}
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed text-[#b8a9cc]">
@@ -155,7 +155,7 @@ export function AuthPromptModal({
                   setView('prompt');
                   onCreateAccount();
                 }}
-                className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] active:scale-[0.99] cursor-pointer"
+                className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white transition hover:bg-[#ff1b99] active:scale-[0.99] cursor-pointer"
               >
                 Create Account
               </button>

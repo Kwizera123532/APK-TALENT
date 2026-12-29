@@ -171,7 +171,7 @@ export function AuthScreen({
                 setError(null);
               }}
               aria-label="Back"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition hover:bg-white/10 cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white transition hover:bg-white/10 cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
@@ -182,14 +182,14 @@ export function AuthScreen({
           <button
             type="button"
             onClick={() => setShowLangMenu((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-4 py-2 text-xs font-semibold text-white/90 backdrop-blur-md transition hover:bg-white/10 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-4 py-2 text-xs font-semibold text-white/90 transition hover:bg-white/10 cursor-pointer"
           >
             <Globe className="h-4 w-4 text-[#ff3ba7]" />
             <span>{currentLangLabel}</span>
             <ChevronDown className="h-4 w-4" />
           </button>
           {showLangMenu && (
-            <div className="absolute right-0 z-30 mt-2 w-40 overflow-hidden rounded-2xl border border-[#a855f7]/30 bg-[#12091e] shadow-2xl">
+            <div className="absolute right-0 z-30 mt-2 w-40 overflow-hidden rounded-2xl border border-[#a855f7]/30 bg-[#12091e]">
               {APP_LANGUAGES.map((lang) => (
                 <button
                   key={lang.code}
@@ -214,7 +214,7 @@ export function AuthScreen({
 
       {/* Main Content */}
       <div className="relative z-10 mx-auto flex w-full max-w-[400px] flex-1 flex-col items-center justify-center px-6 pt-2 pb-10 text-center">
-        <div className="mb-4 h-20 w-20 overflow-hidden rounded-[22px] border border-[#ff2aa3]/60 bg-black p-0.5 tu-glow-icon">
+        <div className="mb-4 h-20 w-20 overflow-hidden rounded-lg border border-[#ff2aa3]/60 bg-black p-0.5">
           <img
             src={OFFICIAL_APP_ICON}
             alt={strings.appName}
@@ -243,7 +243,7 @@ export function AuthScreen({
                   setError(null);
                   setMode('signup');
                 }}
-                className="flex h-[52px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-base font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] active:scale-[0.99] cursor-pointer"
+                className="flex h-[52px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-base font-bold text-white transition hover:bg-[#ff1b99] active:scale-[0.99] cursor-pointer"
               >
                 {createAccountLabel}
               </button>
@@ -444,7 +444,7 @@ export function AuthScreen({
             <button
               type="submit"
               disabled={submitting || !authConfigured}
-              className="mt-1 flex h-[50px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] disabled:opacity-50 cursor-pointer"
+              className="mt-1 flex h-[50px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white transition hover:bg-[#ff1b99] disabled:opacity-50 cursor-pointer"
             >
               {submitting
                 ? isSw

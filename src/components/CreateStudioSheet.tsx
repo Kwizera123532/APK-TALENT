@@ -521,7 +521,7 @@ export function CreateStudioSheet({
               <X className="h-4 w-4" />
             </button>
             {selectedFileName && (
-              <span className="absolute bottom-2.5 left-2.5 max-w-[85%] truncate rounded-full bg-black/75 px-3 py-1 text-[10px] font-semibold text-white/90 backdrop-blur-sm">
+              <span className="absolute bottom-2.5 left-2.5 max-w-[85%] truncate rounded-full bg-black/75 px-3 py-1 text-[10px] font-semibold text-white/90">
                 {selectedFileName}
                 {selectedFile ? ` • ${formatBytesCompact(selectedFile.size)}` : ''}
                 {selectedDurationSec !== null ? ` • ${Math.round(selectedDurationSec)}s` : ''}
@@ -533,12 +533,12 @@ export function CreateStudioSheet({
             type="button"
             disabled={validatingMedia}
             onClick={() => mediaFileRef.current?.click()}
-            className="flex h-44 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#a855f7]/40 bg-gradient-to-b from-[#130a20] to-[#0b0612] px-4 text-center transition hover:border-[#ec008c]/80 hover:bg-[#1a0d2b] disabled:opacity-70 cursor-pointer"
+            className="flex h-44 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#a855f7]/40 bg-[#0e0717] px-4 text-center transition hover:border-[#ec008c]/80 hover:bg-[#1a0d2b] disabled:opacity-70 cursor-pointer"
           >
             <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-white">
               <Play className="h-6 w-6 fill-white ml-0.5" />
             </span>
-            <p className="font-display text-base font-extrabold text-white">
+            <p className="font-display text-base font-bold text-white">
               {validatingMedia ? 'Checking video...' : 'Tap to Upload'}
             </p>
             <p className="text-xs text-[#a89bb8]">
@@ -970,7 +970,7 @@ export function CreateStudioSheet({
           type="button"
           disabled={publishingPct !== null || validatingMedia}
           onClick={() => void handlePublish()}
-          className="h-13 w-full rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] font-display text-base font-extrabold text-white tu-glow-pink transition hover:brightness-110 active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+          className="h-13 w-full rounded-lg bg-[#ec008c] font-display text-sm font-semibold text-white transition hover:brightness-110 active:scale-[0.98] disabled:opacity-60 cursor-pointer"
         >
           {validatingMedia
             ? 'Checking video...'

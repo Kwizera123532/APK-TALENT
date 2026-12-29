@@ -210,7 +210,7 @@ export function OnboardingScreen({
           />
         </div>
 
-        <div className="space-y-4 rounded-3xl border border-tu-outline bg-tu-surface p-5 shadow-lg">
+        <div className="space-y-4 rounded-xl border border-tu-outline bg-tu-surface p-5 shadow-lg">
           {validationError && (
             <div className="rounded-xl bg-[#FF4D4F]/15 px-3 py-2.5 text-xs font-medium text-[#FF4D4F]">
               {validationError}
@@ -429,7 +429,7 @@ export function OnboardingScreen({
                         }}
                         className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                           selected
-                            ? 'bg-[#EC008C] text-white tu-glow-pink'
+                            ? 'bg-[#EC008C] text-white'
                             : 'border border-tu-outline bg-tu-elevated text-tu-secondary hover:text-tu-primary'
                         }`}
                       >
@@ -445,7 +445,7 @@ export function OnboardingScreen({
           <button
             type="button"
             onClick={handleNext}
-            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#EC008C] font-display text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] cursor-pointer"
+            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#EC008C] font-display text-sm font-bold text-white transition hover:bg-[#ff1b99] cursor-pointer"
           >
             {step === 1 && <CheckCircle2 className="h-5 w-5" />}
             <span>
@@ -463,7 +463,7 @@ export function OnboardingScreen({
 
       {showTerms && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md space-y-3 rounded-3xl border border-tu-outline bg-tu-surface p-6">
+          <div className="w-full max-w-md space-y-3 rounded-xl border border-tu-outline bg-tu-surface p-6">
             <h3 className="font-display text-lg font-bold">
               {isSw ? 'Masharti & Sera ya Faragha' : 'Terms & Privacy Policy'}
             </h3>

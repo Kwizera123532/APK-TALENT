@@ -118,7 +118,7 @@ export function PartnerProgramPanel({
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#ff79c6]">
               Creator Partner Program
             </p>
-            <h2 className="mt-0.5 font-display text-lg font-extrabold text-white">
+            <h2 className="mt-0.5 font-display text-lg font-bold text-white">
               Global Monetization Qualification
             </h2>
             <p className="mt-1 text-[11px] text-[#d8c8eb]">
@@ -142,7 +142,7 @@ export function PartnerProgramPanel({
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#9333ea] to-[#ec008c]"
+              className="h-full rounded-full bg-[#9333ea]"
               style={{ width: `${eligibility.followersPct}%` }}
             />
           </div>
@@ -158,7 +158,7 @@ export function PartnerProgramPanel({
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff79c6]"
+              className="h-full rounded-full bg-[#ec008c]"
               style={{ width: `${eligibility.viewsPct}%` }}
             />
           </div>
@@ -190,7 +190,7 @@ export function PartnerProgramPanel({
             if (res.error) onToast(res.error);
             else onToast('Partner Program application submitted for admin review.');
           }}
-          className="h-11 w-full rounded-2xl bg-gradient-to-r from-[#9333ea] to-[#ec008c] font-display text-xs font-extrabold text-white tu-glow-pink cursor-pointer"
+          className="h-11 w-full rounded-2xl bg-[#9333ea] font-display text-xs font-bold text-white cursor-pointer"
         >
           Apply for Partner Program
         </button>
@@ -296,7 +296,7 @@ export function PartnerProgramPanel({
           ].map((stat) => (
             <div key={stat.label} className="rounded-xl bg-black/35 px-3 py-2">
               <p className="text-[10px] text-[#a89bb8]">{stat.label}</p>
-              <p className="font-display text-sm font-extrabold text-white tabular-nums">{stat.val}</p>
+              <p className="font-display text-sm font-bold text-white tabular-nums">{stat.val}</p>
             </div>
           ))}
         </div>
@@ -361,7 +361,7 @@ export function PartnerProgramPanel({
             if (res.error) onToast(res.error);
             else onToast('Premium checkout initiated.');
           }}
-          className="h-10 w-full rounded-xl bg-gradient-to-r from-[#ec008c] to-[#9333ea] text-xs font-extrabold text-white cursor-pointer"
+          className="h-10 w-full rounded-xl bg-[#ec008c] text-xs font-bold text-white cursor-pointer"
         >
           {platformConfig.livePaymentsEnabled
             ? 'Subscribe to Premium ($15.00/mo)'

@@ -52,6 +52,10 @@ import {
   toggleSaveOfflineData,
   updateProfileData,
   type TalentStoreData,
+  deleteGiftCatalogItemData,
+  updateFollowerMilestoneData,
+  updateNotificationPrefsData,
+  upsertGiftCatalogItemData,
 } from './data/store';
 import {
   activateMonetizationData,
@@ -701,7 +705,7 @@ export function App() {
   if (session && !twoFactorUnlocked && privateAccount?.twoFactorEnabled) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-black p-6 text-white">
-        <div className="w-full max-w-sm space-y-4 rounded-3xl tu-card-purple p-6 text-center">
+        <div className="w-full max-w-sm space-y-4 rounded-xl tu-card-purple p-6 text-center">
           <Lock className="mx-auto h-14 w-14 text-[#ec008c]" />
           <h2 className="font-display text-2xl font-bold">
             Two-Factor Verification
@@ -739,7 +743,7 @@ export function App() {
                 setToast('PIN si sahihi / Invalid 2FA PIN');
               }
             }}
-            className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink disabled:opacity-40 cursor-pointer"
+            className="h-11 w-full rounded-lg bg-[#ec008c] font-display text-sm font-semibold text-white disabled:opacity-40 cursor-pointer"
           >
             Unlock
           </button>
@@ -851,15 +855,9 @@ export function App() {
   };
 
   return (
-    <div className="flex h-[100dvh] w-full items-center justify-center bg-[#06020b] text-white overflow-hidden overscroll-none">
-      {/* Ambient desktop backdrop glow */}
-      <div className="pointer-events-none fixed inset-0 hidden sm:block">
-        <div className="absolute -left-24 top-1/4 h-[420px] w-[420px] rounded-full bg-[#6d28d9]/22 blur-[120px]" />
-        <div className="absolute -right-24 bottom-1/4 h-[420px] w-[420px] rounded-full bg-[#ec008c]/18 blur-[120px]" />
-      </div>
-
+    <div className="flex h-[100dvh] w-full items-center justify-center bg-[#000000] text-white overflow-hidden overscroll-none">
       {/* Authentic Mobile / TikTok-Stage Viewport Container */}
-      <div className="relative flex h-full w-full max-w-[460px] flex-col overflow-hidden overscroll-none bg-black sm:h-[94dvh] sm:max-h-[900px] sm:rounded-[36px] sm:border sm:border-[#a855f7]/25 sm:shadow-[0_24px_80px_rgba(0,0,0,0.9)]">
+      <div className="relative flex h-full w-full max-w-[460px] flex-col overflow-hidden overscroll-none bg-black sm:h-[96dvh] sm:max-h-[920px] sm:rounded-2xl sm:border sm:border-[#a855f7]/25">
         {/* Offline Banner */}
         {!isOnline && (
           <div className="relative z-40 flex shrink-0 items-center gap-2 bg-[#ec008c]/25 px-4 py-1.5 text-[11px] font-semibold text-white">
@@ -891,6 +889,8 @@ export function App() {
               unreadMessagesCount={unreadMessagesCount}
               unreadNotifsCount={unreadNotifsCount}
               commentsByPost={store.comments}
+              giftCatalog={store.giftCatalog ?? []}
+              authAccessToken={store.session?.sessionToken ?? null}
               onLikePost={(postId) => {
                 if (!requireAuthOrPrompt({ type: 'LIKE_POST', postId })) return;
                 setStore((prev) =>
@@ -1172,28 +1172,28 @@ export function App() {
 
           {activeTab === 'studio' && isGuest && (
             <div className="flex h-full flex-col items-center justify-center bg-black px-6 pb-28 text-center">
-              <div className="w-full max-w-sm space-y-4 rounded-3xl tu-card-purple p-6">
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#ec008c]/45 bg-[#ec008c]/15">
-                  <Film className="h-7 w-7 text-[#ff79c6]" />
+              <div className="w-full max-w-sm space-y-4 rounded-xl tu-card-purple p-6">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg border border-[#a855f7]/30 bg-[#180e26]">
+                  <Film className="h-6 w-6 text-[#ec008c]" />
                 </div>
-                <h2 className="font-display text-2xl font-extrabold text-white">
+                <h2 className="font-display text-xl font-semibold text-white">
                   Creator Studio
                 </h2>
-                <p className="text-xs leading-relaxed text-[#b8a9cc]">
+                <p className="text-xs leading-relaxed text-[#a89bb8]">
                   Sign in or create a free Talent Unbound account to unlock creator analytics, your wallet, payouts, ad campaigns, and LIVE Studio.
                 </p>
                 <div className="space-y-2.5 pt-1">
                   <button
                     type="button"
                     onClick={() => openAuthScreen('signup')}
-                    className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
+                    className="h-11 w-full rounded-lg bg-[#ec008c] font-display text-sm font-semibold text-white cursor-pointer"
                   >
                     Create Account
                   </button>
                   <button
                     type="button"
                     onClick={() => openAuthScreen('login')}
-                    className="h-11 w-full rounded-2xl border border-[#a855f7]/40 bg-[#1a1029] font-display text-sm font-semibold text-white cursor-pointer"
+                    className="h-10 w-full rounded-lg border border-[#a855f7]/30 bg-[#180e26] font-display text-sm font-medium text-white cursor-pointer"
                   >
                     Log In
                   </button>
@@ -1316,6 +1316,34 @@ export function App() {
                 setStore((prev) => {
                   const res = adminUpdatePlatformConfigData(prev, uid, patch);
                   setToast(res.ok ? 'Platform configuration updated' : res.error ?? 'Denied');
+                  return res.next;
+                });
+              }}
+              giftCatalog={store.giftCatalog ?? []}
+              videoGiftRecords={store.videoGiftRecords ?? []}
+              creatorEarningsLedger={store.creatorEarningsLedger ?? []}
+              giftEligibilityHistory={store.giftEligibilityHistory ?? []}
+              followerMilestones={store.followerMilestones ?? []}
+              achievedMilestones={uid ? (store.achievedMilestonesByUid?.[uid] ?? []) : []}
+              notificationDeliveries={store.notificationDeliveries ?? []}
+              onAdminUpsertGiftCatalogItem={(item) => {
+                const res = upsertGiftCatalogItemData(store, uid, item);
+                if (res.error) return { error: res.error };
+                setStore(res.next);
+                setToast('Video Gift catalog updated');
+                return {};
+              }}
+              onAdminDeleteGiftCatalogItem={(giftId) => {
+                setStore((prev) => {
+                  const res = deleteGiftCatalogItemData(prev, uid, giftId);
+                  setToast(res.error ?? 'Gift removed from catalog');
+                  return res.next;
+                });
+              }}
+              onAdminUpdateFollowerMilestone={(milestone) => {
+                setStore((prev) => {
+                  const res = updateFollowerMilestoneData(prev, uid, milestone);
+                  setToast(res.error ?? 'Milestone configuration updated');
                   return res.next;
                 });
               }}
@@ -1570,6 +1598,11 @@ export function App() {
                   };
                 });
                 setToast('Notification preferences saved');
+              }}
+              notificationPrefs={uid ? store.notificationPrefsByUid?.[uid] : undefined}
+              onUpdateNotificationPrefs={(patch) => {
+                setStore((prev) => updateNotificationPrefsData(prev, uid, patch));
+                setToast('Notification preference updated');
               }}
               onUpdatePrivacy={(patch) => {
                 setStore((prev) => updatePrivacySettingsData(prev, uid, patch));
@@ -1838,7 +1871,7 @@ export function App() {
 
         {/* Snackbar Toast */}
         {toast && (
-          <div className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#ec008c]/40 bg-[#1a0d29]/95 px-4 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-md">
+          <div className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-lg border border-[#a855f7]/35 bg-[#0e0717] px-4 py-2 text-xs font-semibold text-white">
             {toast}
           </div>
         )}
@@ -1861,7 +1894,7 @@ export function App() {
 
       {/* Supabase Password Recovery Modal */}
       {passwordRecoveryOpen && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/90 p-5 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/85 p-5">
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -1896,7 +1929,7 @@ export function App() {
                 setRecoverySubmitting(false);
               }
             }}
-            className="w-full max-w-sm space-y-3 rounded-3xl border border-[#ec008c]/45 bg-[#12091e] p-6 text-white shadow-2xl"
+            className="w-full max-w-sm space-y-3 rounded-xl border border-[#a855f7]/30 bg-[#0e0717] p-5 text-white"
           >
             <h2 className="font-display text-xl font-extrabold tu-gradient-text">
               {store.language === 'sw' ? 'Weka Nenosiri Jipya' : 'Set New Password'}
@@ -1942,7 +1975,7 @@ export function App() {
               <button
                 type="submit"
                 disabled={recoverySubmitting}
-                className="h-11 flex-1 rounded-xl bg-[#ec008c] font-display text-xs font-bold text-white tu-glow-pink disabled:opacity-50 cursor-pointer"
+                className="h-10 flex-1 rounded-lg bg-[#ec008c] font-display text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
               >
                 {recoverySubmitting
                   ? store.language === 'sw'
@@ -2017,7 +2050,7 @@ export function App() {
       {/* CHAT WITH TU (AI Support) & CHAT TO HUMAN (Live Team) */}
       {showSupportMode && !isGuest && (
         <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/95">
-          <div className="h-full w-full max-w-[460px] bg-black sm:h-[94dvh] sm:max-h-[900px] sm:rounded-[36px] sm:border sm:border-[#a855f7]/30 overflow-hidden">
+          <div className="h-full w-full max-w-[460px] bg-black sm:h-[96dvh] sm:max-h-[920px] sm:rounded-2xl sm:border sm:border-[#a855f7]/25 overflow-hidden">
             <SupportCenterView
               initialMode={showSupportMode}
               myUserId={uid}

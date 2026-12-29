@@ -21,6 +21,10 @@ import type {
   PrivateAccount,
   PublicProfile,
 } from '../types/talent';
+import {
+  readLocalAdConsentPreference,
+  writeLocalAdConsentPreference,
+} from '../utils/globalAdsEngine';
 
 export type SettingsDetailKey =
   | 'content_preferences'
@@ -141,6 +145,9 @@ export function SettingsDetailView({
 }: SettingsDetailViewProps) {
   const [faqQuery, setFaqQuery] = useState('');
   const [reportText, setReportText] = useState('');
+  const [personalizedAds, setPersonalizedAds] = useState<boolean>(() =>
+    readLocalAdConsentPreference(),
+  );
 
   const titles: Record<SettingsDetailKey, string> = {
     content_preferences: 'Content Preferences',
@@ -259,7 +266,7 @@ export function SettingsDetailView({
                   onClick={() => onUpdatePrivacy({ screenTimeMinutes: mins })}
                   className={`rounded-xl py-2.5 text-xs font-bold cursor-pointer ${
                     privacy.screenTimeMinutes === mins
-                      ? 'bg-[#ec008c] text-white tu-glow-pink'
+                      ? 'bg-[#ec008c] text-white'
                       : 'bg-white/10 text-white/80'
                   }`}
                 >
@@ -509,7 +516,7 @@ export function SettingsDetailView({
             <button
               type="button"
               onClick={onDownloadData}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#ec008c] text-xs font-bold text-white tu-glow-pink cursor-pointer"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#ec008c] text-xs font-bold text-white cursor-pointer"
             >
               <Download className="h-4 w-4" />
               <span>Download JSON Export</span>
@@ -601,6 +608,28 @@ export function SettingsDetailView({
                     </button>
                   ))}
                 </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl tu-card-purple p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold text-white">Ad Privacy &amp; Consent</p>
+                  <p className="text-[11px] text-[#a89bb8]">
+                    Declining personalization switches feed ads to contextual-only mode.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !personalizedAds;
+                    writeLocalAdConsentPreference(next);
+                    setPersonalizedAds(next);
+                  }}
+                  className="shrink-0 rounded-md border border-[#a855f7]/35 bg-[#180e26] px-3 py-1.5 text-[11px] font-semibold text-white cursor-pointer hover:border-[#ec008c]"
+                >
+                  {personalizedAds ? 'Personalized' : 'Contextual Only'}
+                </button>
               </div>
             </div>
           </div>

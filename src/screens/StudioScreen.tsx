@@ -32,8 +32,11 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AdminModerationPanel } from '../components/AdminModerationPanel';
 import { CoinBankWalletPanel } from '../components/CoinBankWalletPanel';
+import { CreatorMonetizationHub } from '../components/CreatorMonetizationHub';
+import { GiftEligibilityCard } from '../components/GiftEligibilityCard';
 import { CreatorAvatar } from '../components/MediaHelpers';
 import { PartnerProgramPanel } from '../components/PartnerProgramPanel';
 import { WorkWithArtistsView } from '../components/WorkWithArtistsView';
@@ -49,15 +52,21 @@ import {
   type AdCampaign,
   type ArtistSound,
   type AuditLogEntry,
+  type CreatorEarningsLedgerEntry,
   type CreatorStory,
+  type FollowerMilestoneConfig,
+  type GiftEligibilityEvent,
   type LiveStream,
   type ModerationReport,
+  type NotificationDeliveryLog,
   type PrivateAccount,
   type PublicProfile,
   type SocialPost,
   type SoundSubmission,
   type StoryCleanupLog,
   type UserRole,
+  type VideoGiftCatalogItem,
+  type VideoGiftRecord,
   type WalletTransaction,
 } from '../types/talent';
 import { computeWalletLedgerSummary } from '../utils/ledgerUtils';
@@ -224,6 +233,27 @@ interface StudioScreenProps {
     action: 'ASSIGNED' | 'TRANSFERRED' | 'CLOSED',
   ) => void;
   onAdminUpdatePlatformConfig?: (patch: Partial<PlatformConfiguration>) => void;
+  giftCatalog?: VideoGiftCatalogItem[];
+  videoGiftRecords?: VideoGiftRecord[];
+  creatorEarningsLedger?: CreatorEarningsLedgerEntry[];
+  giftEligibilityHistory?: GiftEligibilityEvent[];
+  followerMilestones?: FollowerMilestoneConfig[];
+  achievedMilestones?: number[];
+  notificationDeliveries?: NotificationDeliveryLog[];
+  onAdminUpsertGiftCatalogItem?: (item: {
+    id: string;
+    name: string;
+    description: string;
+    imageUrl: string | null;
+    iconKey: string;
+    animationType: VideoGiftCatalogItem['animationType'];
+    priceCents: number;
+    currency: string;
+    active: boolean;
+    sortOrder: number;
+  }) => { error?: string } | void;
+  onAdminDeleteGiftCatalogItem?: (giftId: string) => void;
+  onAdminUpdateFollowerMilestone?: (milestone: FollowerMilestoneConfig) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -346,6 +376,16 @@ export function StudioScreen({
   onAdminReviewAppeal,
   onAdminAssignSupportTicket,
   onAdminUpdatePlatformConfig,
+  giftCatalog = [],
+  videoGiftRecords = [],
+  creatorEarningsLedger = [],
+  giftEligibilityHistory = [],
+  followerMilestones = [],
+  achievedMilestones = [],
+  notificationDeliveries = [],
+  onAdminUpsertGiftCatalogItem,
+  onAdminDeleteGiftCatalogItem,
+  onAdminUpdateFollowerMilestone,
   onToast,
 }: StudioScreenProps) {
   const featureGates = getFeatureGates();
@@ -358,6 +398,16 @@ export function StudioScreen({
   );
   const ledgerSummary = computeWalletLedgerSummary(transactions);
   const [view, setView] = useState<StudioTab>(initialTab);
+  const [showAdminStudio, setShowAdminStudio] = useState(false);
+
+  useEffect(() => {
+    if (!showAdminStudio) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowAdminStudio(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showAdminStudio]);
 
   useEffect(() => {
     let active = true;
@@ -445,7 +495,7 @@ export function StudioScreen({
               onClick={() => setView(t.id)}
               className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
                 active
-                  ? 'bg-[#ec008c] text-white tu-glow-pink'
+                  ? 'bg-[#ec008c] text-white'
                   : 'bg-[#1a1029] text-[#b8a9cc] hover:text-white'
               }`}
             >
@@ -462,7 +512,7 @@ export function StudioScreen({
       <>
         {showDeposit && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4">
-            <div className="w-full max-w-md space-y-3 rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+            <div className="w-full max-w-md space-y-3 rounded-t-2xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-xl">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-lg font-bold">
                   {strings.depositCardBtn}
@@ -539,7 +589,7 @@ export function StudioScreen({
 
         {showCreateAd && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4">
-            <div className="w-full max-w-md space-y-3 rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+            <div className="w-full max-w-md space-y-3 rounded-t-2xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-xl">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-lg font-bold">
                   Create Ad Campaign
@@ -626,7 +676,7 @@ export function StudioScreen({
 
         {showWithdraw && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4">
-            <div className="w-full max-w-md space-y-3 rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+            <div className="w-full max-w-md space-y-3 rounded-t-2xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-xl">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-lg font-bold">
                   Withdraw Earnings
@@ -702,7 +752,7 @@ export function StudioScreen({
 
         {selectedReceipt && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-            <div className="w-full max-w-sm space-y-3 rounded-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
+            <div className="w-full max-w-sm space-y-3 rounded-xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
               <div className="flex items-center justify-between border-b border-white/10 pb-3">
                 <div className="flex items-center gap-2">
                   <ReceiptText className="h-5 w-5 text-[#ff79c6]" />
@@ -789,7 +839,7 @@ export function StudioScreen({
 
         {selectedLesson && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 sm:items-center sm:p-4">
-            <div className="w-full max-w-md space-y-3 rounded-t-3xl border border-[#a855f7]/40 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+            <div className="w-full max-w-md space-y-3 rounded-t-2xl border border-[#a855f7]/40 bg-[#12091e] p-5 text-white sm:rounded-xl">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="text-[10px] font-bold uppercase text-[#ff79c6]">
@@ -914,7 +964,7 @@ export function StudioScreen({
           <div className="tu-wallet-hero rounded-[24px] p-5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
-                <span className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#ec008c] to-[#9333ea] text-white tu-glow-pink">
+                <span className="flex h-13 w-13 shrink-0 items-center justify-center rounded-lg bg-[#ec008c] text-white">
                   <Wallet className="h-6 w-6" />
                 </span>
                 <div className="min-w-0">
@@ -929,7 +979,7 @@ export function StudioScreen({
               <button
                 type="button"
                 onClick={() => setShowWithdraw(true)}
-                className="shrink-0 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] px-5 py-2.5 font-display text-xs font-extrabold text-white tu-glow-pink hover:brightness-110 cursor-pointer"
+                className="shrink-0 rounded-lg bg-[#ec008c] px-4 py-2 font-display text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
               >
                 Withdraw
               </button>
@@ -939,6 +989,30 @@ export function StudioScreen({
             </p>
           </div>
 
+          {myProfile && (
+            <GiftEligibilityCard
+              followersCount={myProfile.followersCount}
+              userId={myProfile.userId}
+              suspended={Boolean(myProfile.suspended)}
+              milestones={followerMilestones}
+              achievedThresholds={achievedMilestones}
+              giftsReceived={videoGiftRecords.filter((g) => g.recipientId === myProfile.userId)}
+              giftsSent={videoGiftRecords.filter((g) => g.senderId === myProfile.userId)}
+              earningsLedger={creatorEarningsLedger}
+            />
+          )}
+
+          {myProfile && (
+            <CreatorMonetizationHub
+              followersCount={myProfile.followersCount}
+              qualifiedViews3Mo={activeQualificationPeriod?.periodQualifiedViews ?? 0}
+              identityVerified={ageVerifications[myProfile.userId]?.identityStatus === 'VERIFIED'}
+              isAdult18Plus={Boolean(ageVerifications[myProfile.userId]?.isAdultDeclared)}
+              suspended={Boolean(myProfile.suspended)}
+              onToast={onToast}
+            />
+          )}
+
           {/* 2x2 Stat Grid: Gifts | Diamonds | Rewards | Total Earned (Real Computed Values) */}
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
@@ -946,7 +1020,7 @@ export function StudioScreen({
                 <Gift className="h-4.5 w-4.5" />
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Gifts</p>
-              <p className="font-display text-lg font-extrabold text-white tabular-nums">
+              <p className="font-display text-lg font-bold text-white tabular-nums">
                 ${metrics.giftsEarnedUsd.toFixed(2)}
               </p>
             </div>
@@ -955,7 +1029,7 @@ export function StudioScreen({
                 <Gem className="h-4.5 w-4.5" />
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Diamonds</p>
-              <p className="font-display text-lg font-extrabold text-white tabular-nums">
+              <p className="font-display text-lg font-bold text-white tabular-nums">
                 {Math.round(metrics.giftsEarnedUsd * 10)}
               </p>
             </div>
@@ -964,7 +1038,7 @@ export function StudioScreen({
                 <Star className="h-4.5 w-4.5" />
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Rewards</p>
-              <p className="font-display text-lg font-extrabold text-white tabular-nums">
+              <p className="font-display text-lg font-bold text-white tabular-nums">
                 ${metrics.adCreditUsd.toFixed(2)}
               </p>
             </div>
@@ -973,7 +1047,7 @@ export function StudioScreen({
                 <TrendingUp className="h-4.5 w-4.5" />
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Total Earned</p>
-              <p className="font-display text-lg font-extrabold text-white tabular-nums">
+              <p className="font-display text-lg font-bold text-white tabular-nums">
                 ${metrics.totalEarningsUsd.toFixed(2)}
               </p>
             </div>
@@ -1128,11 +1202,11 @@ export function StudioScreen({
         </div>
       ) : view === 'advertise' ? (
         <div className="space-y-4 px-4">
-          <div className="relative overflow-hidden rounded-[26px] border border-[#a855f7]/35 tu-header-glow p-6 text-center">
-            <div className="mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-[#6d28d9] to-[#ec008c] tu-glow-icon">
+          <div className="relative overflow-hidden rounded-xl border border-[#a855f7]/35 tu-header-glow p-6 text-center">
+            <div className="mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-lg bg-[#180e26] border border-[#a855f7]/30">
               <Megaphone className="h-10 w-10 text-white" />
             </div>
-            <h2 className="font-display text-xl font-extrabold text-white">
+            <h2 className="font-display text-xl font-bold text-white">
               Promote with Talent Unbound
             </h2>
             <p className="mt-1 text-xs text-[#d8c8eb]">
@@ -1144,7 +1218,7 @@ export function StudioScreen({
             <button
               type="button"
               onClick={() => setShowCreateAd(true)}
-              className="mt-4 h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] cursor-pointer"
+              className="mt-4 h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white transition hover:bg-[#ff1b99] cursor-pointer"
             >
               Create Ad Campaign
             </button>
@@ -1358,7 +1432,7 @@ export function StudioScreen({
               <ShieldCheck className="h-8 w-8 shrink-0 text-[#10d981]" />
             )}
             <div>
-              <p className="font-display text-base font-extrabold text-white">
+              <p className="font-display text-base font-bold text-white">
                 {myProfile?.suspended ? 'Account Restricted' : 'Good Standing'}
               </p>
               <p className="text-xs text-[#a89bb8]">
@@ -1443,7 +1517,7 @@ export function StudioScreen({
                 isLiveRing
               />
               <div className="min-w-0">
-                <p className="truncate font-display text-base font-extrabold text-white">
+                <p className="truncate font-display text-base font-bold text-white">
                   {myProfile?.displayName || 'Talent Unbound'}
                 </p>
                 <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[#9333ea]/30 px-2.5 py-0.5 text-[10px] font-bold text-[#e9d5ff]">
@@ -1455,7 +1529,7 @@ export function StudioScreen({
             <button
               type="button"
               onClick={() => setView('advertise')}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#ec008c] to-[#9333ea] px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#ec008c] px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
             >
               <Megaphone className="h-3.5 w-3.5" />
               <span>Promote</span>
@@ -1466,14 +1540,14 @@ export function StudioScreen({
           <button
             type="button"
             onClick={onOpenLiveStudio}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#ec008c]/50 bg-gradient-to-r from-[#2e0c4a] via-[#4a0e4e] to-[#7a0948] p-4 text-left tu-glow-pink transition hover:brightness-110 cursor-pointer"
+            className="flex w-full items-center justify-between gap-3 rounded-lg border border-[#ec008c]/40 bg-[#0e0717] p-4 text-left transition hover:brightness-110 cursor-pointer"
           >
             <div className="flex items-center gap-3 min-w-0">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#ec008c] text-white">
                 <Radio className="h-5 w-5" />
               </span>
               <div className="min-w-0">
-                <p className="font-display text-sm font-extrabold text-white">
+                <p className="font-display text-sm font-bold text-white">
                   Open LIVE Studio
                 </p>
                 <p className="truncate text-[11px] text-white/80">
@@ -1491,11 +1565,11 @@ export function StudioScreen({
             className="flex w-full items-center justify-between gap-3 rounded-2xl tu-card-purple p-4 text-left transition hover:border-[#ec008c]/65 cursor-pointer"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-[#9333ea] to-[#ec008c] text-white">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#180e26] border border-[#a855f7]/30 text-[#ec008c]">
                 <Music2 className="h-5 w-5" />
               </span>
               <div className="min-w-0">
-                <p className="font-display text-sm font-extrabold text-white">
+                <p className="font-display text-sm font-bold text-white">
                   Work With Artists
                 </p>
                 <p className="truncate text-[11px] text-[#c4b5d8]">
@@ -1517,7 +1591,7 @@ export function StudioScreen({
               <p className="text-[11px] font-medium text-[#a89bb8]">
                 Total Views
               </p>
-              <p className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
+              <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
                 {formatCompactCount(metrics.totalViews)}
               </p>
               <p className="mt-1 text-[10px] font-semibold text-[#c4b5d8]">
@@ -1526,7 +1600,7 @@ export function StudioScreen({
             </div>
             <div className="rounded-2xl tu-card-purple p-4">
               <p className="text-[11px] font-medium text-[#a89bb8]">New Followers</p>
-              <p className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
+              <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
                 {formatCompactCount(metrics.followersCount)}
               </p>
               <p className="mt-1 text-[10px] font-semibold text-[#c4b5d8]">
@@ -1543,7 +1617,7 @@ export function StudioScreen({
                   Engagement Rate ({range})
                 </p>
                 <div className="mt-1 flex items-baseline gap-2">
-                  <span className="font-display text-2xl font-extrabold text-white tabular-nums">
+                  <span className="font-display text-2xl font-bold text-white tabular-nums">
                     {metrics.engagementRatePct.toFixed(1)}%
                   </span>
                   <span className="text-[11px] text-[#a89bb8]">
@@ -1608,7 +1682,7 @@ export function StudioScreen({
                   onClick={() => setRange(r)}
                   className={`flex-1 rounded-full py-1.5 text-xs font-bold transition cursor-pointer ${
                     range === r
-                      ? 'bg-[#ec008c] text-white tu-glow-pink'
+                      ? 'bg-[#ec008c] text-white'
                       : 'bg-white/10 text-[#a89bb8] hover:text-white'
                   }`}
                 >
@@ -1628,7 +1702,7 @@ export function StudioScreen({
                 <p className="text-xs font-semibold text-[#a89bb8]">
                   Creator Fan Gift Progress
                 </p>
-                <p className="font-display text-lg font-extrabold text-white tabular-nums">
+                <p className="font-display text-lg font-bold text-white tabular-nums">
                   {metrics.creatorProgramPct}%
                 </p>
               </div>
@@ -1657,7 +1731,7 @@ export function StudioScreen({
           <button
             type="button"
             onClick={onOpenLiveStudio}
-            className="flex h-13 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#7c3aed] via-[#9333ea] to-[#ec008c] font-display text-base font-extrabold text-white shadow-[0_0_24px_rgba(147,51,234,0.45)] transition hover:brightness-110 active:scale-[0.98] cursor-pointer"
+            className="flex h-13 w-full items-center justify-center gap-2 rounded-lg bg-[#ec008c] font-display text-sm font-semibold text-white transition hover:brightness-110 active:scale-[0.98] cursor-pointer"
           >
             <Radio className="h-5 w-5" />
             <span>Go Live</span>
@@ -1672,7 +1746,7 @@ export function StudioScreen({
                 </span>
                 <div>
                   <p className="text-xs font-medium text-[#a89bb8]">My Wallet</p>
-                  <p className="font-display text-2xl font-extrabold text-white tabular-nums">
+                  <p className="font-display text-2xl font-bold text-white tabular-nums">
                     ${metrics.walletBalanceUsd.toFixed(2)}
                   </p>
                 </div>
@@ -1680,7 +1754,7 @@ export function StudioScreen({
               <button
                 type="button"
                 onClick={() => setShowWithdraw(true)}
-                className="rounded-xl bg-[#ec008c] px-5 py-2.5 font-display text-xs font-bold text-white tu-glow-pink hover:bg-[#ff1b99] cursor-pointer"
+                className="rounded-xl bg-[#ec008c] px-5 py-2.5 font-display text-xs font-bold text-white hover:bg-[#ff1b99] cursor-pointer"
               >
                 Withdraw
               </button>
@@ -1795,42 +1869,110 @@ export function StudioScreen({
             </p>
           </div>
 
-          {/* Role-Gated Global Admin & Operations Console (24 sections) */}
+          {/* Role-Gated Global Admin Studio Launcher & Full-Viewport Workspace */}
           {(isAdminUser || canAccessAdminConsole(myProfile?.role)) && (
-            <AdminModerationPanel
-              myProfile={myProfile}
-              allProfiles={allProfiles}
-              allPosts={allPosts ?? myPosts}
-              allStories={allStories}
-              liveStreams={liveStreams}
-              reports={reports}
-              auditLogs={auditLogs}
-              storyCleanupLogs={storyCleanupLogs}
-              allTransactions={allTransactions}
-              ageVerifications={ageVerifications}
-              partnerApplications={partnerApplications}
-              qualifiedViewEvents={qualifiedViewEvents}
-              premiumSubscriptions={premiumSubscriptions}
-              verificationApplications={verificationApplications}
-              coinLedger={coinLedger}
-              bankWithdrawals={bankWithdrawals}
-              appeals={appeals}
-              aiSupportMessages={aiSupportMessages}
-              supportTickets={supportTickets}
-              supportAssignments={supportAssignments}
-              platformConfig={platformConfig}
-              onVerifyCreator={onAdminVerifyCreator}
-              onChangeRole={onAdminChangeRole}
-              onToggleSuspend={onAdminToggleSuspend}
-              onModerateContent={onAdminModerateContent}
-              onResolveReport={onAdminResolveReport}
-              onReviewPartnerApp={onAdminReviewPartnerApp}
-              onReviewVerificationApp={onAdminReviewVerificationApp}
-              onTransitionBankWithdrawal={onAdminTransitionBankWithdrawal}
-              onReviewAppeal={onAdminReviewAppeal}
-              onAssignSupportTicket={onAdminAssignSupportTicket}
-              onUpdatePlatformConfig={onAdminUpdatePlatformConfig}
-            />
+            <>
+              <div className="rounded-lg border border-[#a855f7]/25 bg-[#0e0717] p-4 text-white space-y-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-white">
+                      Talent Unbound Admin Studio
+                    </h3>
+                    <p className="mt-0.5 text-xs text-[#a89bb8]">
+                      Desktop operations console for users, verification, moderation, analytics, and security.
+                    </p>
+                  </div>
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#a855f7]/35 bg-[#180e26] text-xs font-bold text-[#ec008c]">
+                    T
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-md border border-[#a855f7]/20 bg-[#180e26] px-3 py-2">
+                    <p className="text-[10px] font-medium text-[#a89bb8]">Users</p>
+                    <p className="text-base font-semibold text-white tabular-nums">
+                      {allProfiles.length.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-[#a855f7]/20 bg-[#180e26] px-3 py-2">
+                    <p className="text-[10px] font-medium text-[#a89bb8]">Open Reports</p>
+                    <p className="text-base font-semibold text-[#f43f5e] tabular-nums">
+                      {reports.filter((r) => r.status === 'OPEN' || r.status === 'REVIEWED').length}
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-[#a855f7]/20 bg-[#180e26] px-3 py-2">
+                    <p className="text-[10px] font-medium text-[#a89bb8]">Verifications</p>
+                    <p className="text-base font-semibold text-[#a855f7] tabular-nums">
+                      {verificationApplications.filter((v) => v.status === 'PENDING').length}
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-[#a855f7]/20 bg-[#180e26] px-3 py-2">
+                    <p className="text-[10px] font-medium text-[#a89bb8]">Qualified Views</p>
+                    <p className="text-base font-semibold text-[#2da8ff] tabular-nums">
+                      {qualifiedViewEvents.filter((e) => e.classification === 'QUALIFIED').length.toLocaleString()}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAdminStudio(true)}
+                  className="flex h-10 w-full items-center justify-center rounded-md bg-[#ec008c] text-xs font-semibold text-white hover:bg-[#ff2aa3] cursor-pointer"
+                >
+                  Open Admin Studio
+                </button>
+              </div>
+
+              {showAdminStudio &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                  <div className="fixed inset-0 z-[65] bg-[#000000]">
+                    <AdminModerationPanel
+                      myProfile={myProfile}
+                      allProfiles={allProfiles}
+                      allPosts={allPosts ?? myPosts}
+                      allStories={allStories}
+                      liveStreams={liveStreams}
+                      reports={reports}
+                      auditLogs={auditLogs}
+                      storyCleanupLogs={storyCleanupLogs}
+                      allTransactions={allTransactions}
+                      ageVerifications={ageVerifications}
+                      partnerApplications={partnerApplications}
+                      qualifiedViewEvents={qualifiedViewEvents}
+                      premiumSubscriptions={premiumSubscriptions}
+                      verificationApplications={verificationApplications}
+                      coinLedger={coinLedger}
+                      bankWithdrawals={bankWithdrawals}
+                      appeals={appeals}
+                      aiSupportMessages={aiSupportMessages}
+                      supportTickets={supportTickets}
+                      supportAssignments={supportAssignments}
+                      platformConfig={platformConfig}
+                      onClose={() => setShowAdminStudio(false)}
+                      onVerifyCreator={onAdminVerifyCreator}
+                      onChangeRole={onAdminChangeRole}
+                      onToggleSuspend={onAdminToggleSuspend}
+                      onModerateContent={onAdminModerateContent}
+                      onResolveReport={onAdminResolveReport}
+                      onReviewPartnerApp={onAdminReviewPartnerApp}
+                      onReviewVerificationApp={onAdminReviewVerificationApp}
+                      onTransitionBankWithdrawal={onAdminTransitionBankWithdrawal}
+                      onReviewAppeal={onAdminReviewAppeal}
+                      onAssignSupportTicket={onAdminAssignSupportTicket}
+                      onUpdatePlatformConfig={onAdminUpdatePlatformConfig}
+                      giftCatalog={giftCatalog}
+                      videoGiftRecords={videoGiftRecords}
+                      creatorEarningsLedger={creatorEarningsLedger}
+                      giftEligibilityHistory={giftEligibilityHistory}
+                      followerMilestones={followerMilestones}
+                      notificationDeliveries={notificationDeliveries}
+                      onUpsertGiftCatalogItem={onAdminUpsertGiftCatalogItem}
+                      onDeleteGiftCatalogItem={onAdminDeleteGiftCatalogItem}
+                      onUpdateFollowerMilestone={onAdminUpdateFollowerMilestone}
+                    />
+                  </div>,
+                  document.body,
+                )}
+            </>
           )}
         </div>
       )}

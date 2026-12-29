@@ -31,7 +31,7 @@ export function CreatorAvatar({
   if (squareGlow) {
     return (
       <div
-        className="shrink-0 overflow-hidden rounded-[26px] border border-[#ff2aa3]/55 bg-black p-0.5 tu-glow-icon"
+        className="shrink-0 overflow-hidden rounded-xl border border-[#ff2aa3]/55 bg-black p-0.5"
         style={{ width: size, height: size }}
       >
         <img
@@ -39,7 +39,7 @@ export function CreatorAvatar({
           alt={`${name} icon`}
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className="h-full w-full rounded-[22px] object-cover"
+          className="h-full w-full rounded-lg object-cover"
         />
       </div>
     );
@@ -47,7 +47,7 @@ export function CreatorAvatar({
 
   const inner = (
     <div
-      className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#EC008C] to-[#7C3AED] font-display font-bold text-white"
+      className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[#ec008c] font-display font-bold text-white"
       style={{ fontSize: Math.max(12, Math.round(size * 0.4)) }}
     >
       {resolved && !imgFailed ? (
@@ -67,7 +67,7 @@ export function CreatorAvatar({
   if (isLiveRing) {
     return (
       <div
-        className="shrink-0 rounded-full bg-gradient-to-tr from-[#EC008C] via-[#FF3BA7] to-[#9333EA] p-[2.5px] tu-glow-pink"
+        className="shrink-0 rounded-full bg-[#ec008c] p-[2.5px]"
         style={{ width: size + 6, height: size + 6 }}
       >
         <div className="h-full w-full rounded-full bg-black p-[2px]">
@@ -138,7 +138,7 @@ export function PostMediaGraphic({
   if (!src || failed) {
     return (
       <div
-        className={`flex items-center justify-center bg-gradient-to-br from-[#EC008C]/30 via-[#160D24] to-[#7C3AED]/30 p-4 text-center text-sm text-white/85 ${className}`}
+        className={`flex items-center justify-center bg-[#180e26] p-4 text-center text-sm text-white/85 ${className}`}
       >
         <span className="line-clamp-3">{alt}</span>
       </div>

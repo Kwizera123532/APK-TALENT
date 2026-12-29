@@ -85,17 +85,27 @@ export async function fetchCoinPacks(): Promise<CoinPack[]> {
   }
 }
 
-export async function createPayPalCoinOrder(packId: string): Promise<
+export async function createPayPalCoinOrder(
+  packId: string,
+  options?: { accessToken?: string | null; billingChannel?: 'web' | 'google_play' | 'android_direct' | 'ios_appstore' },
+): Promise<
   | { ok: true; orderId: string; approvalUrl: string | null; env: 'live' | 'sandbox'; pack: CoinPack }
   | { ok: false; code?: string; error: string; missing?: string[] }
 > {
   try {
     const returnUrl =
       typeof window !== 'undefined' ? window.location.origin : undefined;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'x-tu-distribution-channel': options?.billingChannel ?? 'web',
+    };
+    if (options?.accessToken) {
+      headers.Authorization = `Bearer ${options.accessToken}`;
+    }
     const res = await fetch('/api/payments/paypal/create-order', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ packId, returnUrl }),
+      headers,
+      body: JSON.stringify({ packId, returnUrl, billingChannel: options?.billingChannel ?? 'web' }),
     });
     const data = (await res.json()) as {
       ok?: boolean;

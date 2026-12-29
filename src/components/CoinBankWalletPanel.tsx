@@ -267,7 +267,7 @@ export function CoinBankWalletPanel({
           type="button"
           disabled={checkoutBusy}
           onClick={() => void handleBuyCoins()}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#ec008c] to-[#9333ea] text-xs font-extrabold text-white tu-glow-pink disabled:opacity-60 cursor-pointer"
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#ec008c] text-xs font-bold text-white disabled:opacity-60 cursor-pointer"
         >
           {checkoutBusy ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -430,7 +430,7 @@ export function CoinBankWalletPanel({
               onToast('Bank withdrawal request submitted for admin review.');
             }
           }}
-          className="h-11 w-full rounded-xl bg-[#ec008c] text-xs font-extrabold text-white tu-glow-pink cursor-pointer"
+          className="h-11 w-full rounded-xl bg-[#ec008c] text-xs font-bold text-white cursor-pointer"
         >
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="h-4 w-4" /> Submit Bank Withdrawal Request

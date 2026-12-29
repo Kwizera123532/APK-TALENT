@@ -180,6 +180,8 @@ export type NotificationType =
   | 'AD'
   | 'PAYOUT'
   | 'SOUND'
+  | 'MILESTONE'
+  | 'NEW_POST'
   | 'SYSTEM'
   | 'SECURITY';
 
@@ -539,4 +541,121 @@ export interface SoundSubmission {
   status: 'PAID';
   createdAt: number;
 }
+
+export type BillingChannel = 'web' | 'google_play' | 'android_direct' | 'ios_appstore';
+export type VideoGiftStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'REFUNDED' | 'DISPUTED' | 'REVERSED';
+
+export interface VideoGiftCatalogItem {
+  id: string;
+  name: string;
+  description: string;
+  imageUrl: string | null;
+  iconKey: string;
+  animationType: 'pulse' | 'float' | 'burst' | 'spark' | 'none';
+  priceCents: number;
+  currency: string;
+  active: boolean;
+  sortOrder: number;
+  updatedAt: number;
+}
+
+export interface VideoGiftRecord {
+  id: string;
+  postId: string;
+  senderId: string;
+  senderName: string;
+  recipientId: string;
+  recipientName: string;
+  giftId: string;
+  giftName: string;
+  grossCents: number;
+  providerFeeCents: number;
+  platformFeeCents: number;
+  creatorNetCents: number;
+  currency: string;
+  paymentProvider: 'paypal' | 'google_play' | 'other_store';
+  billingChannel: BillingChannel;
+  providerOrderId: string | null;
+  providerCaptureId: string | null;
+  idempotencyKey: string;
+  status: VideoGiftStatus;
+  failureReason?: string | null;
+  refundReason?: string | null;
+  createdAt: number;
+  completedAt?: number | null;
+  refundedAt?: number | null;
+}
+
+export interface CreatorEarningsLedgerEntry {
+  id: string;
+  creatorId: string;
+  videoGiftId: string | null;
+  entryType: 'GIFT_EARNED' | 'REFUND_REVERSAL' | 'DISPUTE_HOLD' | 'DISPUTE_WON' | 'PAYOUT_SETTLED';
+  grossCents: number;
+  providerFeeCents: number;
+  platformFeeCents: number;
+  netCents: number;
+  currency: string;
+  balanceBucket: 'PENDING' | 'AVAILABLE';
+  idempotencyKey: string;
+  providerTransactionId: string | null;
+  note: string;
+  createdAt: number;
+}
+
+export interface GiftEligibilityEvent {
+  id: string;
+  userId: string;
+  previousEligible: boolean;
+  nextEligible: boolean;
+  followersCount: number;
+  reason: string;
+  createdAt: number;
+}
+
+export interface FollowerMilestoneConfig {
+  threshold: number;
+  label: string;
+  unlocksVideoGifts: boolean;
+  active: boolean;
+  sortOrder: number;
+}
+
+export interface UserNotificationPreferences {
+  followEnabled: boolean;
+  newPostEnabled: boolean;
+  milestoneEnabled: boolean;
+  giftEnabled: boolean;
+  pushEnabled: boolean;
+  updatedAt: number;
+}
+
+export interface PushDeviceToken {
+  deviceId: string;
+  platform: 'android' | 'web' | 'ios';
+  token: string;
+  active: boolean;
+  lastSeenAt: number;
+  invalidatedAt?: number | null;
+}
+
+export interface NotificationDeliveryLog {
+  id: string;
+  notificationId: string;
+  userId: string;
+  channel: 'in_app' | 'fcm' | 'web_push';
+  status:
+    | 'QUEUED'
+    | 'SENT'
+    | 'FAILED'
+    | 'SKIPPED_PREF'
+    | 'SKIPPED_BLOCKED'
+    | 'SKIPPED_NO_CREDENTIALS'
+    | 'INVALID_TOKEN';
+  errorMessage?: string | null;
+  dedupKey: string;
+  attempts: number;
+  createdAt: number;
+}
+
 

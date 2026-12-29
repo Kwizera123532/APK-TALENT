@@ -38,17 +38,28 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(req, 401, { error: 'Authentication required.' });
   }
 
+  const channel = (req.headers.get('x-tu-distribution-channel') ?? 'web').trim().toLowerCase();
+  if (channel === 'google_play') {
+    return jsonResponse(req, 403, {
+      ok: false,
+      code: 'STORE_BILLING_REQUIRED',
+      error: 'Digital TU Coin purchases on Google Play builds must use Google Play Billing.',
+    });
+  }
+
   const clientId = (Deno.env.get('TU_PAYPAL_CLIENT_ID') ?? Deno.env.get('PAYPAL_CLIENT_ID') ?? '').trim();
   const clientSecret = (Deno.env.get('TU_PAYPAL_CLIENT_SECRET') ?? Deno.env.get('PAYPAL_CLIENT_SECRET') ?? '').trim();
+  const webhookId = (Deno.env.get('TU_PAYPAL_WEBHOOK_ID') ?? Deno.env.get('PAYPAL_WEBHOOK_ID') ?? '').trim();
   const liveEnabled = (Deno.env.get('TU_LIVE_PAYMENTS_ENABLED') ?? 'false').toLowerCase() === 'true';
   const rawEnv = (Deno.env.get('TU_PAYPAL_ENV') ?? 'sandbox').trim().toLowerCase();
   const paypalBase = rawEnv === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
 
-  if (!clientId || !clientSecret || !liveEnabled) {
+  if (!clientId || !clientSecret || !webhookId || !liveEnabled) {
     return jsonResponse(req, 503, {
       ok: false,
       code: 'PAYPAL_NOT_READY',
-      error: 'Live PayPal payments are not enabled in Supabase secrets yet.',
+      error:
+        'Live PayPal payments are paused until TU_PAYPAL_CLIENT_ID, TU_PAYPAL_CLIENT_SECRET, TU_PAYPAL_WEBHOOK_ID, and TU_LIVE_PAYMENTS_ENABLED=true are configured.',
     });
   }
 
@@ -136,44 +147,38 @@ Deno.serve(async (req: Request) => {
     }
 
     const totalCoins = pack.coins + pack.bonusCoins;
-    const referenceId = `pp_${capture.id ?? orderId}`;
+    const providerRef = `pp_${capture.id ?? orderId}`;
     const idemKey = `paypal_order:${orderId}`;
 
-    // Idempotent ledger insert (unique constraint prevents double credit on retry)
-    const { error: ledgerErr } = await admin.from('tu_wallet_ledger').insert({
-      user_id: user.userId,
-      reference_id: referenceId,
-      idempotency_key: idemKey,
-      entry_type: 'DEPOSIT',
-      currency: 'USD',
-      amount_cents: Math.round(pack.priceUsd * 100),
-      platform_fee_cents: 0,
-      status: 'COMPLETED',
-      description: `PayPal coin purchase: ${totalCoins} TU Coins`,
-      metadata: {
-        provider: 'paypal',
-        order_id: orderId,
-        capture_id: capture.id ?? null,
-        pack_id: pack.id,
-        coins: totalCoins,
-      },
+    // Credit ONLY virtual non-withdrawable TU Coins ledger (never tu_wallet_ledger or Creator Earnings)
+    const { data: creditRows, error: rpcErr } = await admin.rpc('tu_credit_coins_atomic', {
+      p_user_id: user.userId,
+      p_coins: totalCoins,
+      p_usd_cents: Math.round(pack.priceUsd * 100),
+      p_idempotency_key: idemKey,
+      p_provider_ref: providerRef,
+      p_reason: `PayPal coin purchase: ${totalCoins} TU Coins (${pack.id})`,
     });
 
-    if (ledgerErr && !String(ledgerErr.message).toLowerCase().includes('duplicate')) {
-      console.error('Ledger insert failed:', ledgerErr.message);
+    if (rpcErr) {
+      console.error('tu_credit_coins_atomic failed:', rpcErr.message);
       return jsonResponse(req, 500, {
-        error: 'Payment captured, but recording the ledger entry failed. Contact support with your PayPal receipt.',
+        error: 'Payment captured, but crediting the TU Coin ledger failed. Contact support with your PayPal receipt.',
       });
     }
 
+    const row = Array.isArray(creditRows) ? creditRows[0] : creditRows;
     return jsonResponse(req, 200, {
       ok: true,
-      duplicate: Boolean(ledgerErr),
+      ledger: 'tu_coin_ledger',
+      withdrawable: false,
+      duplicate: Boolean(row?.duplicate),
       orderId,
       captureId: capture.id ?? null,
       packId: pack.id,
       amountUsd: pack.priceUsd,
       coinsCredited: totalCoins,
+      newCoinsBalance: Number(row?.new_coins_balance ?? 0),
     });
   } catch (err) {
     console.error('paypal-capture-order error:', err instanceof Error ? err.message : 'unknown');

@@ -40,7 +40,7 @@ export function StartupSplash({ onFinish }: StartupSplashProps) {
 
       {/* Real PNG App Logo */}
       <div className="relative flex flex-col items-center gap-4">
-        <div className="overflow-hidden rounded-[28px] border border-[#ff2aa3]/55 bg-black p-1 tu-glow-icon">
+        <div className="overflow-hidden rounded-xl border border-[#ff2aa3]/55 bg-black p-1">
           <img
             src="/pwa-512x512.png"
             alt="Talent Unbound Logo"

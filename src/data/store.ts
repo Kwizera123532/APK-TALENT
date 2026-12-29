@@ -11,27 +11,46 @@ import {
   type AuditLogEntry,
   type AuthCredentialRecord,
   type AuthSession,
+  type BillingChannel,
   type CachedPostEntity,
   type ChatMessage,
   type Conversation,
+  type CreatorEarningsLedgerEntry,
   type CreatorStory,
   type DeletionRequestRecord,
+  type FollowerMilestoneConfig,
+  type GiftEligibilityEvent,
   type LiveMessage,
   type LiveStream,
   type MediaType,
   type ModerationReport,
+  type NotificationDeliveryLog,
   type NotificationType,
   type PostComment,
   type PrivateAccount,
   type PublicProfile,
+  type PushDeviceToken,
   type SocialPost,
   type SoundSubmission,
   type StoryCleanupLog,
   type TransactionType,
+  type UserNotificationPreferences,
   type UserRole,
+  type VideoGiftCatalogItem,
+  type VideoGiftRecord,
   type VirtualGift,
   type WalletTransaction,
 } from '../types/talent';
+import {
+  DEFAULT_FOLLOWER_MILESTONES,
+  DEFAULT_NOTIFICATION_PREFS,
+  computeGiftFinancialBreakdown,
+  detectNewMilestones,
+  evaluateGiftEligibility,
+  formatGiftDeepLink,
+  shouldDeliverNotification,
+  validateGiftCatalogInput,
+} from '../utils/videoGiftsUtils';
 import { normalizeHandle } from '../utils/authValidators';
 import { isValidStoryStoragePath, STORY_TTL_MS } from '../utils/ledgerUtils';
 import {
@@ -125,6 +144,15 @@ export interface TalentStoreData {
   supportMessages?: Record<string, HumanSupportMessage[]>;
   supportAssignments?: HumanSupportAssignment[];
   platformConfig?: PlatformConfiguration;
+  giftCatalog?: VideoGiftCatalogItem[];
+  videoGiftRecords?: VideoGiftRecord[];
+  creatorEarningsLedger?: CreatorEarningsLedgerEntry[];
+  giftEligibilityHistory?: GiftEligibilityEvent[];
+  followerMilestones?: FollowerMilestoneConfig[];
+  achievedMilestonesByUid?: Record<string, number[]>;
+  notificationPrefsByUid?: Record<string, UserNotificationPreferences>;
+  notificationDeliveries?: NotificationDeliveryLog[];
+  deviceTokensByUid?: Record<string, PushDeviceToken[]>;
 }
 
 const STORAGE_KEY = 'talent_unbound_store_v3';
@@ -193,6 +221,15 @@ export function createInitialSeed(): TalentStoreData {
     supportMessages: {},
     supportAssignments: [],
     platformConfig: { ...DEFAULT_PLATFORM_CONFIG },
+    giftCatalog: [],
+    videoGiftRecords: [],
+    creatorEarningsLedger: [],
+    giftEligibilityHistory: [],
+    followerMilestones: DEFAULT_FOLLOWER_MILESTONES.map((m) => ({ ...m })),
+    achievedMilestonesByUid: {},
+    notificationPrefsByUid: {},
+    notificationDeliveries: [],
+    deviceTokensByUid: {},
   };
 }
 
@@ -254,6 +291,18 @@ export function loadStore(): TalentStoreData {
       platformConfig: parsed.platformConfig
         ? { ...DEFAULT_PLATFORM_CONFIG, ...parsed.platformConfig }
         : { ...DEFAULT_PLATFORM_CONFIG },
+      giftCatalog: Array.isArray(parsed.giftCatalog) ? parsed.giftCatalog : [],
+      videoGiftRecords: Array.isArray(parsed.videoGiftRecords) ? parsed.videoGiftRecords : [],
+      creatorEarningsLedger: Array.isArray(parsed.creatorEarningsLedger) ? parsed.creatorEarningsLedger : [],
+      giftEligibilityHistory: Array.isArray(parsed.giftEligibilityHistory) ? parsed.giftEligibilityHistory : [],
+      followerMilestones:
+        Array.isArray(parsed.followerMilestones) && parsed.followerMilestones.length > 0
+          ? parsed.followerMilestones
+          : DEFAULT_FOLLOWER_MILESTONES.map((m) => ({ ...m })),
+      achievedMilestonesByUid: parsed.achievedMilestonesByUid ?? {},
+      notificationPrefsByUid: parsed.notificationPrefsByUid ?? {},
+      notificationDeliveries: Array.isArray(parsed.notificationDeliveries) ? parsed.notificationDeliveries : [],
+      deviceTokensByUid: parsed.deviceTokensByUid ?? {},
     };
     return pruneExpiredStoriesData(hydrated, now).next;
   } catch {
@@ -884,9 +933,59 @@ export function createPostData(
     createdAt: now,
     updatedAt: now,
   };
+
+  // Notify opted-in non-blocked followers ONLY for published public Shorts (never drafts/private)
+  let notifications = state.notifications;
+  const notificationDeliveries = [...(state.notificationDeliveries ?? [])];
+  if (post.visibility === 'public' && post.mediaType === 'VIDEO') {
+    const authorBlockedBy = (followerId: string) =>
+      (state.privateAccounts[followerId]?.blockedUids ?? []).includes(uid) ||
+      (state.privateAccounts[uid]?.blockedUids ?? []).includes(followerId);
+    const dedupExisting = new Set(notificationDeliveries.map((d) => d.dedupKey));
+    const maxFanout = 200;
+    let notified = 0;
+
+    for (const [followerId, list] of Object.entries(state.followedUids)) {
+      if (notified >= maxFanout) break;
+      if (followerId === uid || !list.includes(uid)) continue;
+      if (authorBlockedBy(followerId)) continue;
+      const prefs = state.notificationPrefsByUid?.[followerId];
+      const check = shouldDeliverNotification('NEW_POST', prefs, { channel: 'in_app', isBlocked: false });
+      if (!check.allowed) continue;
+      const dedupKey = `new_post:${post.id}:${followerId}`;
+      if (dedupExisting.has(dedupKey)) continue;
+      dedupExisting.add(dedupKey);
+      notified += 1;
+      notifications = appendNotification(
+        { ...state, notifications },
+        {
+          recipientId: followerId,
+          senderId: uid,
+          senderName: author?.displayName || state.session?.displayName || 'Creator',
+          type: 'NEW_POST',
+          title: `New Short from ${author?.displayName || 'Creator'}`,
+          body: post.caption ? post.caption.slice(0, 100) : 'Watch their newly published Short.',
+          targetId: formatGiftDeepLink(post.id),
+        },
+      );
+      notificationDeliveries.unshift({
+        id: makeId('del'),
+        notificationId: post.id,
+        userId: followerId,
+        channel: 'in_app',
+        status: 'SENT',
+        dedupKey,
+        attempts: 1,
+        createdAt: now,
+      });
+    }
+  }
+
   return {
     ...state,
     posts: [post, ...state.posts],
+    notifications,
+    notificationDeliveries: notificationDeliveries.slice(0, 500),
   };
 }
 
@@ -1056,17 +1155,28 @@ export function followCreatorData(
   targetUid: string,
 ): TalentStoreData {
   if (!uid || !state.privateAccounts[uid] || uid === targetUid) return state;
+  const followerAccount = state.privateAccounts[uid];
+  const targetAccount = state.privateAccounts[targetUid];
+  const isBlocked =
+    (followerAccount?.blockedUids ?? []).includes(targetUid) ||
+    (targetAccount?.blockedUids ?? []).includes(uid);
   const currentFollowed = state.followedUids[uid] ?? [];
   const alreadyFollowing = currentFollowed.includes(targetUid);
+  // Prevent new follow if blocked (allow unfollowing)
+  if (!alreadyFollowing && isBlocked) return state;
+
   const delta = alreadyFollowing ? -1 : 1;
   const now = Date.now();
   const nextFollowed = alreadyFollowing
     ? currentFollowed.filter((id) => id !== targetUid)
     : [targetUid, ...currentFollowed];
 
+  const prevTargetFollowers = state.profiles.find((p) => p.userId === targetUid)?.followersCount ?? 0;
+  const nextTargetFollowers = Math.max(0, prevTargetFollowers + delta);
+
   const profiles = state.profiles.map((p) => {
     if (p.userId === targetUid) {
-      return { ...p, followersCount: Math.max(0, p.followersCount + delta), updatedAt: now };
+      return { ...p, followersCount: nextTargetFollowers, updatedAt: now };
     }
     if (p.userId === uid) {
       return { ...p, followingCount: Math.max(0, p.followingCount + delta), updatedAt: now };
@@ -1074,22 +1184,127 @@ export function followCreatorData(
     return p;
   });
 
-  const notifications = !alreadyFollowing
-    ? appendNotification(state, {
-        recipientId: targetUid,
-        senderId: uid,
-        senderName: state.session?.displayName || 'Creator',
-        type: 'FOLLOW',
-        title: 'New Follower',
-        body: `${state.session?.displayName || 'A creator'} started following you.`,
-      })
-    : state.notifications;
+  const followerProfile = state.profiles.find((p) => p.userId === uid);
+  const followerName = followerProfile?.displayName || state.session?.displayName || 'Creator';
+  const followerHandle = followerProfile?.handle ? ` (${followerProfile.handle})` : '';
+
+  let notifications = state.notifications;
+  const notificationDeliveries = [...(state.notificationDeliveries ?? [])];
+  const achievedMap = { ...(state.achievedMilestonesByUid ?? {}) };
+  const eligibilityHistory = [...(state.giftEligibilityHistory ?? [])];
+
+  if (!alreadyFollowing) {
+    const targetPrefs = state.notificationPrefsByUid?.[targetUid];
+    const followAllowed = shouldDeliverNotification('FOLLOW', targetPrefs, {
+      channel: 'in_app',
+      isBlocked: false,
+    });
+    if (followAllowed.allowed) {
+      const dedupKey = `follow:${uid}:${targetUid}:${Math.floor(now / 60_000)}`;
+      const alreadySent = notificationDeliveries.some((d) => d.dedupKey === dedupKey);
+      if (!alreadySent) {
+        notifications = appendNotification(
+          { ...state, notifications },
+          {
+            recipientId: targetUid,
+            senderId: uid,
+            senderName: followerName,
+            type: 'FOLLOW',
+            title: 'New Follower',
+            body: `${followerName}${followerHandle} started following you.`,
+            targetId: uid,
+          },
+        );
+        notificationDeliveries.unshift({
+          id: makeId('del'),
+          notificationId: `follow_${uid}_${targetUid}`,
+          userId: targetUid,
+          channel: 'in_app',
+          status: 'SENT',
+          dedupKey,
+          attempts: 1,
+          createdAt: now,
+        });
+      }
+    }
+
+    // Automatic once-only follower milestone evaluation & Video Gifts unlock at 1,000
+    const milestones = state.followerMilestones ?? DEFAULT_FOLLOWER_MILESTONES;
+    const prevAchieved = achievedMap[targetUid] ?? [];
+    const newlyHit = detectNewMilestones(nextTargetFollowers, milestones, prevAchieved);
+    if (newlyHit.length > 0) {
+      achievedMap[targetUid] = [...prevAchieved, ...newlyHit.map((m) => m.threshold)];
+      const milestoneAllowed = shouldDeliverNotification('MILESTONE', targetPrefs, {
+        channel: 'in_app',
+        isBlocked: false,
+      });
+      for (const m of newlyHit) {
+        if (m.unlocksVideoGifts) {
+          eligibilityHistory.unshift({
+            id: makeId('ge'),
+            userId: targetUid,
+            previousEligible: false,
+            nextEligible: true,
+            followersCount: nextTargetFollowers,
+            reason: `Reached ${m.threshold.toLocaleString()} genuine followers — Video Gifts unlocked`,
+            createdAt: now,
+          });
+        }
+        if (milestoneAllowed.allowed) {
+          notifications = appendNotification(
+            { ...state, notifications },
+            {
+              recipientId: targetUid,
+              senderId: 'system',
+              senderName: 'TALENT UNBOUND',
+              type: 'MILESTONE',
+              title: `Milestone Reached: ${m.threshold.toLocaleString()} Followers!`,
+              body: m.unlocksVideoGifts
+                ? `Congratulations! You reached ${m.threshold.toLocaleString()} followers and unlocked Video Gifts & Creator Support on your videos.`
+                : `Congratulations! Your community just reached ${m.threshold.toLocaleString()} followers.`,
+              targetId: m.unlocksVideoGifts ? '/?tab=profile&section=gifts' : '/?tab=profile',
+            },
+          );
+          notificationDeliveries.unshift({
+            id: makeId('del'),
+            notificationId: `milestone_${targetUid}_${m.threshold}`,
+            userId: targetUid,
+            channel: 'in_app',
+            status: 'SENT',
+            dedupKey: `milestone:${targetUid}:${m.threshold}`,
+            attempts: 1,
+            createdAt: now,
+          });
+        }
+      }
+    }
+  } else {
+    const giftThreshold =
+      (state.followerMilestones ?? DEFAULT_FOLLOWER_MILESTONES).find((m) => m.unlocksVideoGifts && m.active)
+        ?.threshold ?? 1000;
+    const prevElig = evaluateGiftEligibility(prevTargetFollowers, { thresholdRequired: giftThreshold }).eligible;
+    const nextElig = evaluateGiftEligibility(nextTargetFollowers, { thresholdRequired: giftThreshold }).eligible;
+    if (prevElig && !nextElig) {
+      eligibilityHistory.unshift({
+        id: makeId('ge'),
+        userId: targetUid,
+        previousEligible: true,
+        nextEligible: false,
+        followersCount: nextTargetFollowers,
+        reason: `Dropped below ${giftThreshold.toLocaleString()} genuine followers`,
+        createdAt: now,
+      });
+    }
+  }
 
   return {
     ...state,
     profiles,
     notifications,
     followedUids: { ...state.followedUids, [uid]: nextFollowed },
+    achievedMilestonesByUid: achievedMap,
+    giftEligibilityHistory: eligibilityHistory.slice(0, 500),
+    notificationDeliveries: notificationDeliveries.slice(0, 500),
   };
 }
 
@@ -1894,4 +2109,280 @@ export function claimSoundUseRewardData(
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Video Gifts Catalog, Milestones, Ledger & Push Preferences Helpers
+// ---------------------------------------------------------------------------
+
+export function upsertGiftCatalogItemData(
+  state: TalentStoreData,
+  actorUid: string,
+  input: Parameters<typeof validateGiftCatalogInput>[0],
+): { next: TalentStoreData; error?: string } {
+  const actor = state.profiles.find((p) => p.userId === actorUid);
+  if (!actor || actor.role !== 'SUPER_ADMIN') {
+    return { next: state, error: 'Only SUPER_ADMIN can modify the Video Gift catalog.' };
+  }
+  const validated = validateGiftCatalogInput(input);
+  if (!validated.valid) {
+    return { next: state, error: validated.error };
+  }
+  const existing = state.giftCatalog ?? [];
+  const idx = existing.findIndex((g) => g.id === validated.normalized.id);
+  const nextCatalog =
+    idx >= 0
+      ? existing.map((g, i) => (i === idx ? validated.normalized : g))
+      : [...existing, validated.normalized];
+  nextCatalog.sort((a, b) => a.sortOrder - b.sortOrder || a.priceCents - b.priceCents);
+  return { next: { ...state, giftCatalog: nextCatalog } };
+}
+
+export function deleteGiftCatalogItemData(
+  state: TalentStoreData,
+  actorUid: string,
+  giftId: string,
+): { next: TalentStoreData; error?: string } {
+  const actor = state.profiles.find((p) => p.userId === actorUid);
+  if (!actor || actor.role !== 'SUPER_ADMIN') {
+    return { next: state, error: 'Only SUPER_ADMIN can delete gifts from the catalog.' };
+  }
+  return {
+    next: {
+      ...state,
+      giftCatalog: (state.giftCatalog ?? []).filter((g) => g.id !== giftId),
+    },
+  };
+}
+
+export function updateFollowerMilestoneData(
+  state: TalentStoreData,
+  actorUid: string,
+  milestone: FollowerMilestoneConfig,
+): { next: TalentStoreData; error?: string } {
+  const actor = state.profiles.find((p) => p.userId === actorUid);
+  if (!actor || actor.role !== 'SUPER_ADMIN') {
+    return { next: state, error: 'Only SUPER_ADMIN can configure follower milestones.' };
+  }
+  const threshold = Math.max(1, Math.round(milestone.threshold));
+  const current = [...(state.followerMilestones ?? DEFAULT_FOLLOWER_MILESTONES)];
+  const idx = current.findIndex((m) => m.threshold === threshold);
+  const normalized: FollowerMilestoneConfig = {
+    threshold,
+    label: milestone.label.trim().slice(0, 80) || `${threshold.toLocaleString()} Followers`,
+    unlocksVideoGifts: Boolean(milestone.unlocksVideoGifts),
+    active: Boolean(milestone.active),
+    sortOrder: milestone.sortOrder,
+  };
+  if (idx >= 0) current[idx] = normalized;
+  else current.push(normalized);
+  current.sort((a, b) => a.threshold - b.threshold);
+  return { next: { ...state, followerMilestones: current } };
+}
+
+export function recordVerifiedVideoGiftData(
+  state: TalentStoreData,
+  params: {
+    postId: string;
+    senderId: string;
+    recipientId: string;
+    giftId: string;
+    providerOrderId: string;
+    providerCaptureId: string;
+    providerFeeCents: number;
+    billingChannel: BillingChannel;
+    idempotencyKey: string;
+  },
+): { next: TalentStoreData; duplicate?: boolean; error?: string } {
+  const existing = state.videoGiftRecords ?? [];
+  if (
+    existing.some(
+      (r) =>
+        r.idempotencyKey === params.idempotencyKey ||
+        (params.providerCaptureId && r.providerCaptureId === params.providerCaptureId),
+    )
+  ) {
+    return { next: state, duplicate: true };
+  }
+  if (params.senderId === params.recipientId) {
+    return { next: state, error: 'Self-gifting is forbidden.' };
+  }
+  const gift = (state.giftCatalog ?? []).find((g) => g.id === params.giftId && g.active);
+  if (!gift) {
+    return { next: state, error: 'Gift not found or inactive.' };
+  }
+  const recipient = state.profiles.find((p) => p.userId === params.recipientId);
+  const sender = state.profiles.find((p) => p.userId === params.senderId);
+  if (!recipient || !evaluateGiftEligibility(recipient.followersCount).eligible) {
+    return { next: state, error: 'Recipient has not reached the 1,000-follower Video Gifts threshold.' };
+  }
+
+  const split = computeGiftFinancialBreakdown(gift.priceCents, params.providerFeeCents);
+  const now = Date.now();
+  const recordId = makeId('vg');
+  const record: VideoGiftRecord = {
+    id: recordId,
+    postId: params.postId,
+    senderId: params.senderId,
+    senderName: sender?.displayName || 'Supporter',
+    recipientId: params.recipientId,
+    recipientName: recipient.displayName,
+    giftId: gift.id,
+    giftName: gift.name,
+    grossCents: split.grossCents,
+    providerFeeCents: split.providerFeeCents,
+    platformFeeCents: split.platformFeeCents,
+    creatorNetCents: split.creatorNetCents,
+    currency: gift.currency,
+    paymentProvider: params.billingChannel === 'google_play' ? 'google_play' : 'paypal',
+    billingChannel: params.billingChannel,
+    providerOrderId: params.providerOrderId,
+    providerCaptureId: params.providerCaptureId,
+    idempotencyKey: params.idempotencyKey,
+    status: 'COMPLETED',
+    createdAt: now,
+    completedAt: now,
+  };
+
+  const ledgerEntry: CreatorEarningsLedgerEntry = {
+    id: makeId('cel'),
+    creatorId: params.recipientId,
+    videoGiftId: recordId,
+    entryType: 'GIFT_EARNED',
+    grossCents: split.grossCents,
+    providerFeeCents: split.providerFeeCents,
+    platformFeeCents: split.platformFeeCents,
+    netCents: split.creatorNetCents,
+    currency: gift.currency,
+    balanceBucket: 'PENDING',
+    idempotencyKey: `gift_settled:${recordId}`,
+    providerTransactionId: params.providerCaptureId,
+    note: `Verified Video Gift: ${gift.name}`,
+    createdAt: now,
+  };
+
+  const notifications = appendNotification(state, {
+    recipientId: params.recipientId,
+    senderId: params.senderId,
+    senderName: sender?.displayName || 'Supporter',
+    type: 'GIFT',
+    title: `New Video Gift: ${gift.name}`,
+    body: `${sender?.displayName || 'A supporter'} sent you ${gift.name}. Net earnings recorded after 15% platform fee & PayPal fee.`,
+    targetId: formatGiftDeepLink(params.postId),
+  });
+
+  return {
+    next: {
+      ...state,
+      videoGiftRecords: [record, ...existing],
+      creatorEarningsLedger: [ledgerEntry, ...(state.creatorEarningsLedger ?? [])],
+      notifications,
+    },
+  };
+}
+
+export function reverseVideoGiftData(
+  state: TalentStoreData,
+  providerCaptureId: string,
+  newStatus: 'REFUNDED' | 'DISPUTED' | 'REVERSED',
+  reason: string,
+): { next: TalentStoreData; duplicate?: boolean; error?: string } {
+  const records = state.videoGiftRecords ?? [];
+  const target = records.find((r) => r.providerCaptureId === providerCaptureId);
+  if (!target) return { next: state, error: 'Gift capture not found.' };
+  const idem = `gift_rev:${target.id}:${newStatus}`;
+  const ledger = state.creatorEarningsLedger ?? [];
+  if (ledger.some((e) => e.idempotencyKey === idem)) {
+    return { next: state, duplicate: true };
+  }
+  const now = Date.now();
+  const nextRecords = records.map((r) =>
+    r.id === target.id
+      ? {
+          ...r,
+          status: newStatus,
+          refundReason: reason,
+          refundedAt: newStatus === 'DISPUTED' ? r.refundedAt : now,
+        }
+      : r,
+  );
+  const reversal: CreatorEarningsLedgerEntry = {
+    id: makeId('cel'),
+    creatorId: target.recipientId,
+    videoGiftId: target.id,
+    entryType: newStatus === 'DISPUTED' ? 'DISPUTE_HOLD' : 'REFUND_REVERSAL',
+    grossCents: -target.grossCents,
+    providerFeeCents: -target.providerFeeCents,
+    platformFeeCents: -target.platformFeeCents,
+    netCents: -target.creatorNetCents,
+    currency: target.currency,
+    balanceBucket: 'AVAILABLE',
+    idempotencyKey: idem,
+    providerTransactionId: providerCaptureId,
+    note: `Provider ${newStatus}: ${reason}`,
+    createdAt: now,
+  };
+  return {
+    next: {
+      ...state,
+      videoGiftRecords: nextRecords,
+      creatorEarningsLedger: [reversal, ...ledger],
+    },
+  };
+}
+
+export function updateNotificationPrefsData(
+  state: TalentStoreData,
+  uid: string,
+  partial: Partial<UserNotificationPreferences>,
+): TalentStoreData {
+  if (!uid) return state;
+  const current = state.notificationPrefsByUid?.[uid] ?? DEFAULT_NOTIFICATION_PREFS;
+  return {
+    ...state,
+    notificationPrefsByUid: {
+      ...(state.notificationPrefsByUid ?? {}),
+      [uid]: { ...current, ...partial, updatedAt: Date.now() },
+    },
+  };
+}
+
+export function registerPushDeviceTokenData(
+  state: TalentStoreData,
+  uid: string,
+  device: Omit<PushDeviceToken, 'lastSeenAt' | 'active'>,
+): TalentStoreData {
+  if (!uid || !device.deviceId || !device.token) return state;
+  const existing = (state.deviceTokensByUid?.[uid] ?? []).filter(
+    (d) => d.deviceId !== device.deviceId,
+  );
+  return {
+    ...state,
+    deviceTokensByUid: {
+      ...(state.deviceTokensByUid ?? {}),
+      [uid]: [
+        { ...device, active: true, lastSeenAt: Date.now(), invalidatedAt: null },
+        ...existing,
+      ],
+    },
+  };
+}
+
+export function invalidatePushDeviceTokenData(
+  state: TalentStoreData,
+  uid: string,
+  deviceId: string,
+): TalentStoreData {
+  if (!uid || !deviceId) return state;
+  const existing = state.deviceTokensByUid?.[uid] ?? [];
+  return {
+    ...state,
+    deviceTokensByUid: {
+      ...(state.deviceTokensByUid ?? {}),
+      [uid]: existing.map((d) =>
+        d.deviceId === deviceId ? { ...d, active: false, invalidatedAt: Date.now() } : d,
+      ),
+    },
+  };
+}
+
 

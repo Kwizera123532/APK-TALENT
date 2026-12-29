@@ -3,6 +3,7 @@ import {
   Bookmark,
   EyeOff,
   Flag,
+  Gift,
   Heart,
   MessageCircle,
   Music2,
@@ -17,12 +18,13 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CreatorAvatar,
   CreatorBadgesRow,
   PostMediaGraphic,
 } from '../components/MediaHelpers';
+import { SponsoredAdCard } from '../components/SponsoredAdCard';
 import type { AppStrings } from '../i18n/appStrings';
 import {
   OFFICIAL_APP_ICON,
@@ -33,6 +35,19 @@ import {
   type PublicProfile,
   type SocialPost,
 } from '../types/talent';
+import { VideoGiftModal } from '../components/VideoGiftModal';
+import type {
+  VideoGiftCatalogItem,
+} from '../types/talent';
+import { evaluateGiftEligibility } from '../utils/videoGiftsUtils';
+import {
+  DEFAULT_GLOBAL_AD_CONFIG,
+  buildFeedWithAdSlots,
+  fetchGlobalAdDecision,
+  readLocalAdConsentPreference,
+  type GlobalAdConfig,
+  type SponsoredAdCreative,
+} from '../utils/globalAdsEngine';
 import { rankForYouPosts } from '../utils/recommendationEngine';
 import { formatCompactCount } from '../utils/securityUtils';
 import { canDeleteComment, canDeletePost } from '../utils/securityPolicy';
@@ -76,6 +91,8 @@ interface FeedScreenProps {
   onViewCreatorProfile: (creatorUid: string) => void;
   onOpenCreatePost?: () => void;
   onOpenAuth?: (mode: 'signup' | 'login') => void;
+  giftCatalog?: VideoGiftCatalogItem[];
+  authAccessToken?: string | null;
 }
 
 export function FeedScreen({
@@ -117,6 +134,8 @@ export function FeedScreen({
   onViewCreatorProfile,
   onOpenCreatePost,
   onOpenAuth,
+  giftCatalog = [],
+  authAccessToken = null,
 }: FeedScreenProps) {
   const [feedTab, setFeedTab] = useState<'foryou' | 'following' | 'friends' | 'global'>('foryou');
   const [commentPostId, setCommentPostId] = useState<string | null>(null);
@@ -125,6 +144,25 @@ export function FeedScreen({
   const [reportReason, setReportReason] = useState('Inappropriate content');
   const [isMuted, setIsMuted] = useState(true);
   const [pausedPostIds, setPausedPostIds] = useState<Record<string, boolean>>({});
+  const [giftTargetPostId, setGiftTargetPostId] = useState<string | null>(null);
+  const [adConfig, setAdConfig] = useState<GlobalAdConfig>(DEFAULT_GLOBAL_AD_CONFIG);
+  const [adCreatives, setAdCreatives] = useState<SponsoredAdCreative[]>([]);
+  const [hiddenAdIds, setHiddenAdIds] = useState<string[]>([]);
+  const personalizedAdConsent = readLocalAdConsentPreference();
+
+  useEffect(() => {
+    let active = true;
+    void fetchGlobalAdDecision({
+      personalizedConsent: personalizedAdConsent,
+    }).then((res) => {
+      if (!active) return;
+      setAdConfig(res.config);
+      setAdCreatives(res.creatives);
+    });
+    return () => {
+      active = false;
+    };
+  }, [personalizedAdConsent]);
 
   const sourcePosts: SocialPost[] =
     isOnline || posts.length > 0
@@ -196,6 +234,21 @@ export function FeedScreen({
           : unblocked;
 
   const displayPosts = filteredPosts.length > 0 ? filteredPosts : unblocked;
+  const feedItems = useMemo(
+    () =>
+      buildFeedWithAdSlots(
+        displayPosts,
+        adCreatives,
+        {
+          viewerCountry: 'ZZ',
+          viewerAge: 18,
+          personalizedConsent: personalizedAdConsent,
+          hiddenCreativeIds: hiddenAdIds,
+        },
+        adConfig,
+      ),
+    [displayPosts, adCreatives, personalizedAdConsent, hiddenAdIds, adConfig],
+  );
   const savedSet = new Set(
     cachedOfflinePosts.filter((p) => p.savedOffline).map((p) => p.postId),
   );
@@ -228,7 +281,7 @@ export function FeedScreen({
             <button
               type="button"
               onClick={onOpenDiscover}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm hover:bg-white/15 cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white hover:bg-white/15 cursor-pointer"
               aria-label="Search"
             >
               <Search className="h-5 w-5" />
@@ -238,7 +291,7 @@ export function FeedScreen({
             <button
               type="button"
               onClick={onOpenNotifications}
-              className="relative flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm hover:bg-white/15 cursor-pointer"
+              className="relative flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white hover:bg-white/15 cursor-pointer"
               aria-label="Notifications"
             >
               <Bell className="h-5 w-5" />
@@ -284,7 +337,7 @@ export function FeedScreen({
                 >
                   <span className="inline-flex items-center gap-1">
                     {tab.id === 'global' && activeLive && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#ec008c] animate-pulse" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#ec008c]" />
                     )}
                     {tab.label}
                   </span>
@@ -327,14 +380,14 @@ export function FeedScreen({
       <div className="h-full w-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain no-scrollbar">
         {displayPosts.length === 0 ? (
           <div className="flex h-full w-full flex-col items-center justify-center px-6 pb-20 text-center">
-            <div className="mb-4 h-20 w-20 overflow-hidden rounded-[22px] border border-[#ff2aa3]/55 bg-black p-0.5 tu-glow-icon">
+            <div className="mb-4 h-20 w-20 overflow-hidden rounded-lg border border-[#ff2aa3]/55 bg-black p-0.5">
               <img
                 src="/pwa-192x192.png"
                 alt="Talent Unbound"
                 className="h-full w-full rounded-[18px] object-cover"
               />
             </div>
-            <p className="font-display text-xl font-extrabold text-white">
+            <p className="font-display text-xl font-bold text-white">
               {preferredLanguage === 'sw' ? 'Hakuna video bado' : 'No videos yet'}
             </p>
             <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-[#a89bb8]">
@@ -352,7 +405,7 @@ export function FeedScreen({
                   <button
                     type="button"
                     onClick={() => onOpenAuth('signup')}
-                    className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
+                    className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white cursor-pointer"
                   >
                     {preferredLanguage === 'sw' ? 'Unda Akaunti' : 'Create Account'}
                   </button>
@@ -369,7 +422,7 @@ export function FeedScreen({
                   <button
                     type="button"
                     onClick={onOpenCreatePost}
-                    className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
+                    className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white cursor-pointer"
                   >
                     {preferredLanguage === 'sw' ? 'Chapisha Video ya Kwanza' : 'Post First Video'}
                   </button>
@@ -378,7 +431,27 @@ export function FeedScreen({
             </div>
           </div>
         ) : (
-          displayPosts.map((post) => {
+          feedItems.map((item) => {
+            if (item.kind === 'ad') {
+              return (
+                <SponsoredAdCard
+                  key={item.key}
+                  creative={item.creative}
+                  consentMode={item.consentMode}
+                  sponsoredLabel={strings.sponsoredLabel}
+                  isMuted={isMuted}
+                  onToggleMute={() => setIsMuted((m) => !m)}
+                  onHideAd={(creativeId) =>
+                    setHiddenAdIds((prev) => (prev.includes(creativeId) ? prev : [...prev, creativeId]))
+                  }
+                  onReportAd={(creativeId, reason) => {
+                    onReportPost(`ad:${creativeId}`, reason);
+                    setHiddenAdIds((prev) => (prev.includes(creativeId) ? prev : [...prev, creativeId]));
+                  }}
+                />
+              );
+            }
+            const post = item.post;
             const author = profiles.find((p) => p.userId === post.authorId);
             const isLiked = likedPostIds.includes(post.id);
             const isFollowed = followedUids.includes(post.authorId);
@@ -416,7 +489,7 @@ export function FeedScreen({
                   />
                   {pausedPostIds[post.id] && (
                     <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20">
-                      <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 backdrop-blur-sm border border-white/20">
+                      <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 border border-white/20">
                         <Play className="h-7 w-7 fill-white text-white ml-0.5" />
                       </span>
                     </span>
@@ -433,7 +506,7 @@ export function FeedScreen({
                     <button
                       type="button"
                       onClick={() => onViewCreatorProfile(post.authorId)}
-                      className="block rounded-full border-2 border-[#ec008c] p-[1px] tu-glow-pink cursor-pointer"
+                      className="block rounded-full border-2 border-[#ec008c] p-[1px] cursor-pointer"
                     >
                       <CreatorAvatar
                         name={post.authorName}
@@ -498,6 +571,33 @@ export function FeedScreen({
                     </span>
                   </button>
 
+                  {/* Send Gift / Support Creator (ONLY visible for eligible creators >= 1,000 genuine followers) */}
+                  {author &&
+                    author.userId !== currentUserId &&
+                    evaluateGiftEligibility(author.followersCount, {
+                      suspendedOverride: Boolean(author.suspended),
+                    }).eligible && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isGuest && onOpenAuth) {
+                            onOpenAuth('login');
+                            return;
+                          }
+                          setGiftTargetPostId(post.id);
+                        }}
+                        className="flex flex-col items-center gap-1 cursor-pointer"
+                        aria-label="Send Gift to Support Creator"
+                      >
+                        <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[#ec008c] bg-[#180e26] text-[#ec008c]">
+                          <Gift className="h-5 w-5" />
+                        </span>
+                        <span className="text-[10px] font-bold text-white drop-shadow">
+                          Gift
+                        </span>
+                      </button>
+                    )}
+
                   {/* Save Offline / Bookmark */}
                   <button
                     type="button"
@@ -518,7 +618,7 @@ export function FeedScreen({
                   <button
                     type="button"
                     onClick={() => setReportPostId(post.id)}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-tr from-[#6d28d9] to-[#ec008c] p-1.5 text-white shadow-lg cursor-pointer"
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-[#ec008c] p-1.5 text-white cursor-pointer"
                     aria-label={strings.reportContent}
                   >
                     <Music2 className="h-4 w-4 animate-tu-spin" />
@@ -549,7 +649,7 @@ export function FeedScreen({
                       </span>
                     )}
                     {feedTab === 'foryou' && reasonByPostId.get(post.id) && (
-                      <span className="inline-block rounded-full bg-black/50 border border-white/15 px-2 py-0.5 text-[9px] font-semibold text-white/85 backdrop-blur-sm">
+                      <span className="inline-block rounded-full bg-black/50 border border-white/15 px-2 py-0.5 text-[9px] font-semibold text-white/85">
                         {reasonByPostId.get(post.id)}
                       </span>
                     )}
@@ -559,7 +659,7 @@ export function FeedScreen({
                     onClick={() => onViewCreatorProfile(post.authorId)}
                     className="flex items-center text-left cursor-pointer"
                   >
-                    <span className="font-display text-base font-extrabold text-white drop-shadow">
+                    <span className="font-display text-base font-bold text-white drop-shadow">
                       {post.authorHandle}
                     </span>
                     <CreatorBadgesRow
@@ -589,8 +689,8 @@ export function FeedScreen({
 
       {/* Comments Drawer Sheet */}
       {commentPostId && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-xs">
-          <div className="w-full max-w-[480px] rounded-t-3xl border border-[#a855f7]/30 bg-[#0e0717] p-5 text-white shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/65-xs">
+          <div className="w-full max-w-[480px] rounded-t-2xl border border-[#a855f7]/30 bg-[#0e0717] p-5 text-white">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <h3 className="font-display text-lg font-bold">
                 {strings.commentsLabel} (
@@ -728,7 +828,7 @@ export function FeedScreen({
       {/* Report / Block Sheet */}
       {reportPostId && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4">
-          <div className="w-full max-w-sm space-y-3 rounded-t-3xl border border-[#a855f7]/30 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+          <div className="w-full max-w-sm space-y-3 rounded-t-2xl border border-[#a855f7]/30 bg-[#12091e] p-5 text-white sm:rounded-xl">
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-2 font-display text-lg font-bold">
                 <Flag className="h-5 w-5 text-[#ec008c]" />
@@ -808,6 +908,24 @@ export function FeedScreen({
           </div>
         </div>
       )}
+
+      {giftTargetPostId && (() => {
+        const targetPost = posts.find((p) => p.id === giftTargetPostId) ?? null;
+        const targetRecipient = targetPost
+          ? profiles.find((p) => p.userId === targetPost.authorId) ?? null
+          : null;
+        return (
+          <VideoGiftModal
+            open={Boolean(targetPost && targetRecipient)}
+            post={targetPost}
+            recipient={targetRecipient}
+            currentUserId={currentUserId}
+            authAccessToken={authAccessToken}
+            giftCatalog={giftCatalog}
+            onClose={() => setGiftTargetPostId(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

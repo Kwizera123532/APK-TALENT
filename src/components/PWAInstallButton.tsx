@@ -76,8 +76,8 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         </button>
 
         {showIOSGuide && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-xs space-y-4 rounded-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-center text-white shadow-2xl">
+          <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-4-xs">
+            <div className="w-full max-w-xs space-y-4 rounded-xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-center text-white">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#ff79c6]">
                   Install App (iOS)
@@ -93,7 +93,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
               <img
                 src={OFFICIAL_APP_ICON}
                 alt="Talent Unbound"
-                className="mx-auto h-16 w-16 rounded-2xl border border-[#ff2aa3]/50 object-cover tu-glow-icon"
+                className="mx-auto h-16 w-16 rounded-2xl border border-[#ff2aa3]/50 object-cover"
               />
               <p className="text-xs leading-relaxed text-[#d8c8eb]">
                 1. Tap the <Share className="mx-0.5 inline h-3.5 w-3.5 text-[#ff79c6]" />{' '}
@@ -106,7 +106,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="h-11 w-full rounded-xl bg-[#ec008c] text-xs font-bold text-white tu-glow-pink cursor-pointer"
+                className="h-11 w-full rounded-xl bg-[#ec008c] text-xs font-bold text-white cursor-pointer"
               >
                 Got It
               </button>

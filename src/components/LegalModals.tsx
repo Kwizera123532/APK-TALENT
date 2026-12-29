@@ -38,8 +38,8 @@ export function LegalModal({
   if (!doc) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs">
-      <div className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white shadow-2xl space-y-4">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4-xs">
+      <div className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white space-y-4">
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
           <div className="flex items-center gap-2 min-w-0">
             <img
