@@ -39,17 +39,14 @@ const ALLOWED_VIDEO_MIME_TYPES = new Set([
 ]);
 
 export interface R2PresignResponse {
-  videoUploadUrl: string;
-  videoUrl: string;
-  videoKey: string;
-  videoContentType: string;
-  thumbnailUploadUrl: string | null;
-  thumbnailUrl: string | null;
-  thumbnailKey: string | null;
-  thumbnailContentType: string | null;
-  maxBytes: number;
-  maxDurationSeconds: number;
-  expiresInSeconds: number;
+  upload_url: string;
+  object_key: string;
+  media_path: string;
+  method: 'PUT';
+  required_headers: { 'Content-Type': string };
+  expires_in: number;
+  max_bytes: number;
+  max_duration_seconds: number;
 }
 
 export interface SupabaseVideoMetadataInput {
@@ -74,10 +71,13 @@ export interface R2UploadProgressEvent {
 
 export interface R2UploadResult {
   ok: true;
+  /** Private R2 object reference (r2:<object-key>), never a public URL. */
+  mediaPath: string;
+  /** @deprecated Alias retained for the current CreateStudioSheet contract. */
   videoUrl: string;
-  thumbnailUrl: string | null;
+  thumbnailUrl: null;
   videoKey: string;
-  savedVideoId: string | null;
+  savedVideoId: null;
 }
 
 export interface R2UploadFailure {
@@ -411,142 +411,73 @@ export async function uploadVideoToR2(params: {
   if (!check.ok) {
     return { ok: false, error: check.error ?? 'Video failed validation.', code: 'VALIDATION_FAILED' };
   }
-
   if (!params.accessToken || params.accessToken.trim().length < 10) {
-    return {
-      ok: false,
-      error:
-        'Sign in with a configured Supabase account to upload videos to Cloudflare R2.',
-      code: 'AUTH_REQUIRED',
-    };
+    return { ok: false, error: 'Sign in with a configured Talent Unbound account to upload videos.', code: 'AUTH_REQUIRED' };
   }
 
-  params.onProgress?.({
-    percent: 4,
-    stage: 'preparing',
-    message: 'Requesting secure Cloudflare R2 upload link...',
-  });
-
-  const thumbType =
-    params.thumbnailBlob &&
-    params.thumbnailBlob.size > 0 &&
-    params.thumbnailBlob.size <= MAX_THUMBNAIL_UPLOAD_BYTES
-      ? params.thumbnailBlob.type || 'image/jpeg'
-      : null;
-
-  const presignRes = await callTalentUnboundEdgeFunction<R2PresignResponse>(
-    TALENT_UNBOUND_R2_UPLOAD_FUNCTION,
-    {
-      accessToken: params.accessToken,
-      body: {
-        contentType: params.file.type.trim().toLowerCase(),
-        fileSizeBytes: params.file.size,
-        durationSeconds: params.durationSeconds,
-        thumbnailContentType: thumbType,
-        thumbnailSizeBytes: thumbType && params.thumbnailBlob ? params.thumbnailBlob.size : null,
-      },
-      timeoutMs: 15_000,
+  params.onProgress?.({ percent: 2, stage: 'preparing', message: 'Requesting private Cloudflare R2 upload link...' });
+  const presignRes = await callTalentUnboundEdgeFunction<R2PresignResponse>('tu-r2-media', {
+    accessToken: params.accessToken,
+    body: {
+      action: 'presign-upload',
+      content_type: params.file.type.trim().toLowerCase(),
+      size_bytes: params.file.size,
+      duration_seconds: params.durationSeconds,
     },
-  );
-
-  if (!presignRes.ok || !presignRes.data?.videoUploadUrl || !presignRes.data?.videoUrl) {
+    timeoutMs: 20_000,
+  });
+  const presign = presignRes.data;
+  if (!presignRes.ok || !presign?.upload_url || !presign.object_key || !presign.media_path) {
     return {
       ok: false,
-      error:
-        presignRes.error ??
-        'Could not obtain Cloudflare R2 upload link from Supabase Edge Function.',
+      error: presignRes.error ?? 'Could not obtain a private R2 upload link.',
       code: 'PRESIGN_FAILED',
     };
   }
-
-  const presign = presignRes.data;
-  if (!isAllowedR2PublicVideoUrl(presign.videoUrl)) {
-    return {
-      ok: false,
-      error: 'Server returned an invalid video URL. Videos must be stored in Cloudflare R2 over HTTPS.',
-      code: 'INVALID_PUBLIC_URL',
-    };
+  if (presign.method !== 'PUT' || !presign.upload_url.startsWith('https://') ||
+      !presign.object_key.startsWith(`${params.accessToken ? '' : ''}`) && !presign.media_path.startsWith('r2:')) {
+    return { ok: false, error: 'R2 returned an invalid private upload response.', code: 'INVALID_PRESIGN_RESPONSE' };
   }
 
   try {
     await uploadFileToPresignedUrl(
-      presign.videoUploadUrl,
+      presign.upload_url,
       params.file,
-      presign.videoContentType || params.file.type.trim().toLowerCase(),
-      (videoPct) => {
-        const mapped = Math.round(5 + videoPct * 0.8); // 5% -> 85%
-        params.onProgress?.({
-          percent: mapped,
-          stage: 'uploading_video',
-          message: `Uploading video to Cloudflare R2... ${videoPct}%`,
-        });
-      },
+      presign.required_headers?.['Content-Type'] || params.file.type.trim().toLowerCase(),
+      (pct) => params.onProgress?.({
+        percent: Math.round(5 + pct * 0.82),
+        stage: 'uploading_video',
+        message: `Uploading video securely to Cloudflare R2... ${pct}%`,
+      }),
     );
   } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Cloudflare R2 upload failed.', code: 'UPLOAD_FAILED' };
+  }
+
+  params.onProgress?.({ percent: 90, stage: 'saving_metadata', message: 'Verifying uploaded video...' });
+  const verifyRes = await callTalentUnboundEdgeFunction<{ ok: boolean; media_path: string; size_bytes: number; content_type: string }>(
+    'tu-r2-media',
+    {
+      accessToken: params.accessToken,
+      body: { action: 'verify-upload', object_key: presign.object_key },
+      timeoutMs: 20_000,
+    },
+  );
+  if (!verifyRes.ok || !verifyRes.data?.ok || verifyRes.data.media_path !== presign.media_path) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Cloudflare R2 video upload failed.',
-      code: 'UPLOAD_FAILED',
+      error: verifyRes.error ?? 'The uploaded video could not be verified by the R2 server.',
+      code: 'UPLOAD_VERIFY_FAILED',
     };
   }
 
-  let finalThumbnailUrl: string | null = null;
-  if (
-    presign.thumbnailUploadUrl &&
-    presign.thumbnailUrl &&
-    params.thumbnailBlob &&
-    thumbType
-  ) {
-    params.onProgress?.({
-      percent: 88,
-      stage: 'uploading_thumbnail',
-      message: 'Uploading video thumbnail...',
-    });
-    try {
-      await uploadFileToPresignedUrl(
-        presign.thumbnailUploadUrl,
-        params.thumbnailBlob,
-        presign.thumbnailContentType || thumbType,
-      );
-      finalThumbnailUrl = presign.thumbnailUrl;
-    } catch {
-      // Non-fatal: keep uploaded video even if thumbnail PUT fails
-      finalThumbnailUrl = null;
-    }
-  }
-
-  params.onProgress?.({
-    percent: 94,
-    stage: 'saving_metadata',
-    message: 'Saving video details to database...',
-  });
-
-  const dbRes = await saveVideoMetadataToSupabase(params.accessToken, {
-    videoUrl: presign.videoUrl,
-    thumbnailUrl: finalThumbnailUrl,
-    caption: params.caption,
-    hashtags: params.hashtags,
-  });
-
-  if (!dbRes.ok) {
-    return {
-      ok: false,
-      error: `Video uploaded to R2, but saving metadata failed: ${dbRes.error}`,
-      code: 'DB_SAVE_FAILED',
-    };
-  }
-
-  params.onProgress?.({
-    percent: 100,
-    stage: 'done',
-    message: 'Upload complete!',
-  });
-
+  params.onProgress?.({ percent: 100, stage: 'done', message: 'Video uploaded and verified. Saving post...' });
   return {
     ok: true,
-    videoUrl: presign.videoUrl,
-    thumbnailUrl: finalThumbnailUrl,
-    videoKey: presign.videoKey,
-    savedVideoId: dbRes.id,
+    mediaPath: verifyRes.data.media_path,
+    videoUrl: verifyRes.data.media_path,
+    thumbnailUrl: null,
+    videoKey: presign.object_key,
+    savedVideoId: null,
   };
 }
