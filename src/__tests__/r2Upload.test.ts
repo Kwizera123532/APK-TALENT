@@ -17,13 +17,13 @@ describe('Cloudflare R2 Video Limits & Metadata Safeguards', () => {
     expect(MAX_VIDEO_UPLOAD_BYTES).toBe(100 * 1024 * 1024);
 
     const exactLimit = validateVideoForR2Upload(
-      { name: 'clip.mp4', type: 'video/mp4', size: 15 * 1024 * 1024 },
+      { name: 'clip.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 },
       45,
     );
     expect(exactLimit.ok).toBe(true);
 
     const tooLarge = validateVideoForR2Upload(
-      { name: 'big.mp4', type: 'video/mp4', size: 15 * 1024 * 1024 + 1 },
+      { name: 'big.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 + 1 },
       30,
     );
     expect(tooLarge.ok).toBe(false);
