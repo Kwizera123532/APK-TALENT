@@ -33,8 +33,6 @@ interface AuthScreenProps {
     password: string;
   }) => Promise<{ error?: string }>;
   onRegisterAccount: (data: {
-    displayName: string;
-    handle: string;
     email: string;
     password: string;
   }) => Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }>;
