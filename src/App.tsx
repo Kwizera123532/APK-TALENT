@@ -646,7 +646,7 @@ export function App() {
     setAuthPromptOpen(false);
     setTwoFactorUnlocked(true);
     setStore((prev) => {
-      const next = bootstrapSession(prev, newSession, true, res.preferredHandle ?? input.handle, {
+      const next = bootstrapSession(prev, newSession, true, res.preferredHandle, {
         verifiedBootstrapRole: res.roleState?.role ?? 'CREATOR',
         verifiedCreator: res.roleState?.verifiedCreator ?? false,
         suspended: res.roleState?.suspended ?? false,
