@@ -361,6 +361,39 @@ export async function resendVerificationEmail(
   }
 }
 
+export async function sendMagicLinkForExistingAccount(
+  email: string,
+  deps?: { client?: SupabaseClient | null },
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const normalized = email.trim().toLowerCase();
+  if (!isValidEmailInput(normalized)) {
+    return { ok: false, error: 'Enter your account email to receive a secure sign-in link.' };
+  }
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
+    };
+  }
+  try {
+    const { error } = await client.auth.signInWithOtp({
+      email: normalized,
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: getSafeAuthRedirectUrl(),
+      },
+    });
+    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
+    return {
+      ok: true,
+      message: 'A secure sign-in link has been sent. Open it on this device to sign in to Talent Unbound.',
+    };
+  } catch (err) {
+    return { ok: false, error: mapSupabaseAuthError(err) };
+  }
+}
+
 export async function sendPasswordResetEmail(
   email: string,
   deps?: { client?: SupabaseClient | null },
