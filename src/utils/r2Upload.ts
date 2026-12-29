@@ -21,8 +21,6 @@ import {
   MAX_VIDEO_DURATION_SECONDS,
   MAX_VIDEO_UPLOAD_BYTES,
   isAllowedR2PublicVideoUrl,
-  validateUploadFile,
-  validateVideoDuration,
 } from './securityPolicy';
 
 export {
@@ -37,7 +35,23 @@ const ALLOWED_VIDEO_MIME_TYPES = new Set([
   'video/quicktime',
 ]);
 
-export interface VideoUploadPolicy {\n  premium: boolean;\n  max_bytes: number;\n  max_duration_seconds: number;\n  daily_limit: number | null;\n  uploads_used_today: number;\n  uploads_remaining_today: number | null;\n}\n\nexport async function getVideoUploadPolicy(accessToken: string): Promise<VideoUploadPolicy | null> {\n  const result = await callTalentUnboundEdgeFunction<VideoUploadPolicy>('tu-r2-media', {\n    accessToken, body: { action: 'get-policy' }, timeoutMs: 15000,\n  });\n  return result.ok && result.data ? result.data : null;\n}\n\nexport interface R2PresignResponse {
+export interface VideoUploadPolicy {
+  premium: boolean;
+  max_bytes: number;
+  max_duration_seconds: number;
+  daily_limit: number | null;
+  uploads_used_today: number;
+  uploads_remaining_today: number | null;
+}
+
+export async function getVideoUploadPolicy(accessToken: string): Promise<VideoUploadPolicy | null> {
+  const result = await callTalentUnboundEdgeFunction<VideoUploadPolicy>('tu-r2-media', {
+    accessToken, body: { action: 'get-policy' }, timeoutMs: 15000,
+  });
+  return result.ok && result.data ? result.data : null;
+}
+
+export interface R2PresignResponse {
   upload_url: string;
   object_key: string;
   media_path: string;
@@ -88,6 +102,7 @@ export interface R2UploadFailure {
 export function validateVideoForR2Upload(
   file: { name?: string; type: string; size: number },
   durationSeconds?: number | null,
+  policy?: VideoUploadPolicy | null,
 ): { ok: boolean; error?: string } {
   const mime = (file.type || '').trim().toLowerCase();
   if (!ALLOWED_VIDEO_MIME_TYPES.has(mime)) {
@@ -96,15 +111,26 @@ export function validateVideoForR2Upload(
       error: 'Unsupported video format. Please choose an MP4, MOV, or WebM video.',
     };
   }
-  const baseCheck = validateUploadFile({
-    name: file.name,
-    type: mime,
-    size: file.size,
-  });
-  if (!baseCheck.ok) return baseCheck;
-
+  const maxBytes = policy?.max_bytes ?? (300 * 1024 * 1024);
+  const maxSeconds = policy?.max_duration_seconds ?? 60;
+  if (!Number.isFinite(file.size) || file.size <= 0 || file.size > maxBytes) {
+    return {
+      ok: false,
+      error: policy?.premium
+        ? 'Video exceeds the 5 GB Cloudflare R2 single-upload ceiling.'
+        : 'Standard accounts can upload videos up to 300 MB.',
+    };
+  }
   if (durationSeconds !== undefined) {
-    return validateVideoDuration(durationSeconds);
+    if (typeof durationSeconds !== 'number' || !Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+      return { ok: false, error: 'Could not read video duration.' };
+    }
+    if (durationSeconds > maxSeconds) {
+      return {
+        ok: false,
+        error: policy?.premium ? 'Premium videos must be 2 minutes or shorter.' : 'Standard videos must be 1 minute or shorter.',
+      };
+    }
   }
   return { ok: true };
 }
