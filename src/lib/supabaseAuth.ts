@@ -361,6 +361,88 @@ export async function resendVerificationEmail(
   }
 }
 
+export async function requestEmailLoginCode(
+  email: string,
+  deps?: { client?: SupabaseClient | null },
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const normalized = email.trim().toLowerCase();
+  if (!isValidEmailInput(normalized)) {
+    return { ok: false, error: 'Enter a valid account email address.' };
+  }
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
+    };
+  }
+  try {
+    const { data, error } = await client.functions.invoke<{
+      ok?: boolean;
+      message?: string;
+      error?: string;
+    }>('tu-email-login', {
+      body: { action: 'request', email: normalized },
+    });
+    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
+    if (data?.error) return { ok: false, error: data.error };
+    return {
+      ok: true,
+      message: data?.message ?? 'If an active account exists, a sign-in code has been sent.',
+    };
+  } catch (err) {
+    return { ok: false, error: mapSupabaseAuthError(err) };
+  }
+}
+
+export async function verifyEmailLoginCode(
+  email: string,
+  token: string,
+  deps?: { client?: SupabaseClient | null },
+): Promise<SupabaseAuthResult> {
+  const normalized = email.trim().toLowerCase();
+  const code = token.trim();
+  if (!isValidEmailInput(normalized)) {
+    return { ok: false, error: 'Enter a valid account email address.' };
+  }
+  if (!/^\\d{6}$/.test(code)) {
+    return { ok: false, error: 'Enter the 6-digit sign-in code.' };
+  }
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
+    };
+  }
+  try {
+    const { data: otpData, error: otpError } = await client.functions.invoke<{
+      ok?: boolean;
+      token_hash?: string;
+      error?: string;
+    }>('tu-email-login', {
+      body: { action: 'verify', email: normalized, token: code },
+    });
+    if (otpError) return { ok: false, error: mapSupabaseAuthError(otpError) };
+    if (otpData?.error) return { ok: false, error: otpData.error };
+    if (!otpData?.token_hash) {
+      return { ok: false, error: 'The sign-in code could not be verified. Request a new code.' };
+    }
+
+    const { data, error } = await client.auth.verifyOtp({
+      token_hash: otpData.token_hash,
+      type: 'email',
+    });
+    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
+    if (!data.session) {
+      return { ok: false, error: 'The code was accepted but no secure session was returned.' };
+    }
+    return hydrateFromSupabaseSession(client, data.session);
+  } catch (err) {
+    return { ok: false, error: mapSupabaseAuthError(err) };
+  }
+}
+
 export async function sendMagicLinkForExistingAccount(
   email: string,
   deps?: { client?: SupabaseClient | null },
