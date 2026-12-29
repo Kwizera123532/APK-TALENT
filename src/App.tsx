@@ -18,7 +18,8 @@ import { SupportCenterView } from './components/SupportCenterView';
 import {
   addCommentData,
   addStoryData,
-  authenticateAccountData,
+  applyVerifiedServerRoleData,
+  bootstrapSession,
   buildUserDataExport,
   claimSoundUseRewardData,
   createPostData,
@@ -35,7 +36,6 @@ import {
   pruneExpiredStoriesData,
   publishArtistSoundData,
   recordWatchHistoryData,
-  registerAccountData,
   saveDraftData,
   saveStore,
   sendDirectMessageData,
@@ -76,8 +76,20 @@ import {
   inviteGuestToStreamData,
   updateGuestStatusData,
   updatePrivacySettingsData,
-  verifyAccountPasswordData,
 } from './data/storeSecurity';
+import type { Session as SupabaseSession } from '@supabase/supabase-js';
+import {
+  claimOfficialSuperAdmin,
+  fetchServerRoleState,
+  getSupabaseAuthStatus,
+  mapSupabaseUserToSession,
+  requestPasswordReset,
+  signInWithSupabase,
+  signOutFromSupabase,
+  signUpWithSupabase,
+  verifyCurrentPasswordWithSupabase,
+} from './lib/supabaseAuth';
+import { getSupabaseClient } from './lib/supabaseClient';
 import {
   adminAssignSupportTicketData,
   adminReviewAppealData,
@@ -153,6 +165,57 @@ export function App() {
   const [authMode, setAuthMode] = useState<AuthScreenMode>('welcome');
   const [showSplash, setShowSplash] = useState(true);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
+  const activeSupabaseSessionRef = useRef<SupabaseSession | null>(null);
+  const authStatus = getSupabaseAuthStatus();
+
+  const hydrateSupabaseSession = async (
+    sbSession: SupabaseSession | null,
+    options?: { forceOnboarding?: boolean; preferredHandle?: string },
+  ) => {
+    activeSupabaseSessionRef.current = sbSession;
+    if (!sbSession?.user) {
+      setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
+      return;
+    }
+    const { authSession, preferredHandle } = mapSupabaseUserToSession(sbSession);
+    const resolvedHandle = options?.preferredHandle || preferredHandle || undefined;
+    setStore((prev) =>
+      bootstrapSession(prev, authSession, Boolean(options?.forceOnboarding), resolvedHandle),
+    );
+    // Authoritative role lookup from public.tu_user_roles (never elevate by email alone)
+    const serverRole = await fetchServerRoleState(sbSession.user.id);
+    if (activeSupabaseSessionRef.current?.user?.id === sbSession.user.id && !serverRole.error) {
+      setStore((prev) =>
+        applyVerifiedServerRoleData(prev, sbSession.user.id, serverRole),
+      );
+    }
+  };
+
+  // Persistent Supabase Auth session hydration & live auth state listener
+  useEffect(() => {
+    const client = getSupabaseClient();
+    if (!client) {
+      // Never retain an unverified legacy local-only session when real Supabase Auth is enabled
+      setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
+      return;
+    }
+
+    let cancelled = false;
+    client.auth.getSession().then(({ data }) => {
+      if (cancelled) return;
+      void hydrateSupabaseSession(data.session ?? null);
+    });
+
+    const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => {
+      if (cancelled) return;
+      void hydrateSupabaseSession(nextSession);
+    });
+
+    return () => {
+      cancelled = true;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     saveStore(store);
@@ -401,23 +464,40 @@ export function App() {
     handle: string;
     email: string;
     password: string;
-  }): Promise<{ error?: string }> => {
-    const res = await registerAccountData(store, input);
-    if (res.error || !res.uid) {
+  }): Promise<{ error?: string; message?: string }> => {
+    const res = await signUpWithSupabase({
+      ...input,
+      lang: store.language,
+    });
+    if (!res.ok) {
       return { error: res.error ?? 'Imeshindikana kuunda akaunti.' };
     }
-    const newUid = res.uid;
+    if (res.needsEmailConfirmation || !res.session) {
+      return {
+        message:
+          res.message ??
+          'Account created! Check your email to confirm your account before signing in.',
+      };
+    }
+
+    activeSupabaseSessionRef.current = res.session;
+    const { authSession, preferredHandle } = mapSupabaseUserToSession(res.session);
+    const newUid = authSession.uid;
     const actionToResume = pendingAction;
     setAuthPromptOpen(false);
     setTwoFactorUnlocked(true);
-    setStore(() => {
-      const next = res.next;
+    setStore((prev) => {
+      const next = bootstrapSession(prev, authSession, true, preferredHandle || undefined);
       const isDoneOnboarding = next.onboardingDoneByUid[newUid] ?? false;
       if (isDoneOnboarding && actionToResume) {
         return executePendingAction(actionToResume, next, newUid);
       }
       return next;
     });
+    const serverRole = await fetchServerRoleState(newUid);
+    if (!serverRole.error) {
+      setStore((prev) => applyVerifiedServerRoleData(prev, newUid, serverRole));
+    }
     return {};
   };
 
@@ -425,15 +505,22 @@ export function App() {
     email: string;
     password: string;
   }): Promise<{ error?: string }> => {
-    const res = await authenticateAccountData(store, input);
-    if (res.error || !res.uid) {
+    const res = await signInWithSupabase({
+      ...input,
+      lang: store.language,
+    });
+    if (!res.ok || !res.session) {
       return { error: res.error ?? 'Imeshindikana kuingia.' };
     }
-    const authedUid = res.uid;
+
+    activeSupabaseSessionRef.current = res.session;
+    const { authSession, preferredHandle } = mapSupabaseUserToSession(res.session);
+    const authedUid = authSession.uid;
     const actionToResume = pendingAction;
     setAuthPromptOpen(false);
-    setStore(() => {
-      const next = res.next;
+
+    setStore((prev) => {
+      const next = bootstrapSession(prev, authSession, false, preferredHandle || undefined);
       const acct = next.privateAccounts[authedUid];
       const needs2FA = Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
       if (needs2FA) {
@@ -446,10 +533,51 @@ export function App() {
       }
       return next;
     });
+
+    const serverRole = await fetchServerRoleState(authedUid);
+    if (!serverRole.error) {
+      setStore((prev) => applyVerifiedServerRoleData(prev, authedUid, serverRole));
+    }
     return {};
   };
 
+  const handleResetPassword = async (
+    email: string,
+  ): Promise<{ error?: string; message?: string }> => {
+    const res = await requestPasswordReset(email, store.language);
+    if (!res.ok) return { error: res.error };
+    return { message: res.message };
+  };
+
+  const handleClaimSuperAdmin = async (
+    bootstrapToken: string,
+  ): Promise<{ ok: boolean; error?: string; message?: string }> => {
+    const accessToken = activeSupabaseSessionRef.current?.access_token ?? '';
+    const userId = activeSupabaseSessionRef.current?.user?.id ?? '';
+    if (!accessToken || !userId) {
+      return { ok: false, error: 'Sign in with your verified Supabase Auth account first.' };
+    }
+    const res = await claimOfficialSuperAdmin({ accessToken, bootstrapToken });
+    if (!res.ok) {
+      return { ok: false, error: res.error ?? 'Bootstrap failed.' };
+    }
+    // Re-query public.tu_user_roles directly to confirm authoritative server activation
+    const verified = await fetchServerRoleState(userId);
+    if (verified.error || !verified.found || verified.role !== 'SUPER_ADMIN') {
+      return {
+        ok: false,
+        error:
+          'Bootstrap responded, but SUPER_ADMIN could not be confirmed yet in tu_user_roles. Sign out and back in or check Supabase logs.',
+      };
+    }
+    setStore((prev) => applyVerifiedServerRoleData(prev, userId, verified));
+    setToast('SUPER_ADMIN verified and active');
+    return { ok: true, message: res.message };
+  };
+
   const handleSignOut = () => {
+    void signOutFromSupabase();
+    activeSupabaseSessionRef.current = null;
     setStore((prev) => ({ ...prev, session: null }));
     setPendingAction(null);
     setAuthPromptOpen(false);
@@ -898,9 +1026,12 @@ export function App() {
                 currentLanguage={store.language}
                 recentDeletions={store.deletionRequests}
                 initialMode={authMode}
+                authConfigured={authStatus.configured && authStatus.isolated}
+                authConfigError={authStatus.error}
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
+                onResetPassword={handleResetPassword}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
               />
@@ -1282,9 +1413,12 @@ export function App() {
                 currentLanguage={store.language}
                 recentDeletions={store.deletionRequests}
                 initialMode={authMode}
+                authConfigured={authStatus.configured && authStatus.isolated}
+                authConfigError={authStatus.error}
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
+                onResetPassword={handleResetPassword}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
               />
@@ -1401,8 +1535,13 @@ export function App() {
                 });
               }}
               onVerifyPassword={(password) =>
-                verifyAccountPasswordData(store, uid, password)
+                verifyCurrentPasswordWithSupabase(
+                  session?.email ?? '',
+                  password,
+                  store.language,
+                )
               }
+              onClaimSuperAdmin={handleClaimSuperAdmin}
               onDeleteAccount={() => {
                 const { next, record } = deleteAccountData(
                   store,

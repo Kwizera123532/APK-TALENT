@@ -73,7 +73,13 @@ async function startServer() {
   function buildIntegrationStatus() {
     const paypal = getPayPalConfig();
     const supabaseConfigured = Boolean(
-      (process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? '').trim(),
+      (
+        process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
+        process.env.SUPABASE_PUBLISHABLE_KEY ??
+        process.env.VITE_SUPABASE_ANON_KEY ??
+        process.env.SUPABASE_ANON_KEY ??
+        ''
+      ).trim(),
     );
     const supabaseServiceConfigured = Boolean((process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim());
     const r2Configured = Boolean(
@@ -174,6 +180,77 @@ async function startServer() {
   // Read-only integration readiness (booleans only — NEVER exposes secrets)
   app.get('/api/integrations/status', (_req: Request, res: Response) => {
     res.json(buildIntegrationStatus());
+  });
+
+  // One-time Official Super Admin bootstrap proxy (avoids preview CORS while NEVER exposing TU_SUPER_ADMIN_BOOTSTRAP_TOKEN)
+  app.post('/api/auth/bootstrap-super-admin', async (req: Request, res: Response) => {
+    const authHeader = (req.headers.authorization ?? '').trim();
+    if (!authHeader.startsWith('Bearer ') || authHeader.slice(7).trim().length < 20) {
+      res.status(401).json({
+        ok: false,
+        code: 'AUTH_REQUIRED',
+        error: 'Sign in with your verified Supabase Auth account first.',
+      });
+      return;
+    }
+
+    const rawToken = typeof req.body?.bootstrapToken === 'string' ? req.body.bootstrapToken.trim() : '';
+    if (rawToken.length < 24 || rawToken.length > 256) {
+      res.status(400).json({
+        ok: false,
+        code: 'INVALID_BOOTSTRAP_TOKEN',
+        error: 'Provide the one-time server bootstrap token (minimum 24 characters).',
+      });
+      return;
+    }
+
+    const serverPublishableKey = (
+      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
+      process.env.SUPABASE_PUBLISHABLE_KEY ??
+      process.env.VITE_SUPABASE_ANON_KEY ??
+      process.env.SUPABASE_ANON_KEY ??
+      ''
+    ).trim();
+
+    if (!serverPublishableKey) {
+      res.status(503).json({
+        ok: false,
+        code: 'SUPABASE_KEY_MISSING',
+        error: 'Server is missing VITE_SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY) for project zrrswraouvjceoacrkhw.',
+      });
+      return;
+    }
+    if (/^sb_secret_/i.test(serverPublishableKey)) {
+      res.status(500).json({
+        ok: false,
+        code: 'UNSAFE_KEY_CONFIGURATION',
+        error: 'Refused to forward a secret service-role key from this endpoint.',
+      });
+      return;
+    }
+
+    try {
+      const upstream = await fetch(
+        'https://zrrswraouvjceoacrkhw.supabase.co/functions/v1/bootstrap-super-admin',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: authHeader,
+            apikey: serverPublishableKey,
+          },
+          body: JSON.stringify({ bootstrapToken: rawToken }),
+        },
+      );
+      const data = (await upstream.json().catch(() => ({}))) as Record<string, unknown>;
+      res.status(upstream.status).json(data);
+    } catch {
+      res.status(502).json({
+        ok: false,
+        code: 'UPSTREAM_UNREACHABLE',
+        error: 'Could not reach the deployed bootstrap-super-admin Edge Function.',
+      });
+    }
   });
 
   // Canonical server-side TU Coin packs

@@ -46,6 +46,7 @@ export function isDedicatedTalentUnboundSupabaseUrl(url: string | null | undefin
 export function resolveRuntimeSupabaseConfig(): {
   url: string;
   anonKey: string;
+  keySource: 'publishable' | 'anon' | 'none';
   configured: boolean;
   isolated: boolean;
   error?: string;
@@ -53,17 +54,26 @@ export function resolveRuntimeSupabaseConfig(): {
   const envUrl =
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) ||
     TALENT_UNBOUND_SUPABASE_URL;
-  const envAnonKey =
-    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) ||
+  const publishableKey =
     (typeof import.meta !== 'undefined' &&
       import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY) ||
     '';
+  const legacyAnonKey =
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) ||
+    '';
+  const envAnonKey = (publishableKey || legacyAnonKey).trim();
+  const keySource: 'publishable' | 'anon' | 'none' = publishableKey.trim()
+    ? 'publishable'
+    : legacyAnonKey.trim()
+      ? 'anon'
+      : 'none';
 
   const isolated = isDedicatedTalentUnboundSupabaseUrl(envUrl);
   if (!isolated) {
     return {
       url: TALENT_UNBOUND_SUPABASE_URL,
       anonKey: '',
+      keySource: 'none',
       configured: false,
       isolated: false,
       error: `Blocked non-dedicated Supabase URL. Expected project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}.`,
@@ -75,6 +85,7 @@ export function resolveRuntimeSupabaseConfig(): {
     return {
       url: envUrl,
       anonKey: '',
+      keySource: 'none',
       configured: false,
       isolated: true,
       error: 'Refused to load privileged service-role key in client runtime.',
@@ -84,7 +95,8 @@ export function resolveRuntimeSupabaseConfig(): {
   return {
     url: envUrl,
     anonKey: envAnonKey,
-    configured: Boolean(envAnonKey.trim().length > 10),
+    keySource,
+    configured: envAnonKey.length > 10,
     isolated: true,
   };
 }

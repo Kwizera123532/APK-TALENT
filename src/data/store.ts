@@ -263,7 +263,14 @@ export function loadStore(): TalentStoreData {
 
 export function saveStore(data: TalentStoreData): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    // Keep raw Supabase JWTs exclusively in Supabase Auth's managed storage
+    const sanitized: TalentStoreData = data.session?.sessionToken
+      ? {
+          ...data,
+          session: { ...data.session, sessionToken: undefined },
+        }
+      : data;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
   } catch {
     // Storage full or unavailable
   }
@@ -450,6 +457,38 @@ export function bootstrapSession(
     notifications,
     onboardingDoneByUid,
   };
+}
+
+/**
+ * Applies role/suspension/verification strictly from verified Supabase `public.tu_user_roles`.
+ * Never elevates based on email address; demotes stale local elevated roles if unverified.
+ */
+export function applyVerifiedServerRoleData(
+  state: TalentStoreData,
+  uid: string,
+  serverState: {
+    found: boolean;
+    role: UserRole;
+    suspended: boolean;
+    verifiedCreator: boolean;
+  },
+): TalentStoreData {
+  if (!uid) return state;
+  const resolvedRole: UserRole = serverState.found ? serverState.role : 'CREATOR';
+  const now = Date.now();
+  const profiles = state.profiles.map((p) => {
+    if (p.userId !== uid) return p;
+    return {
+      ...p,
+      role: resolvedRole,
+      suspended: serverState.found ? serverState.suspended : p.suspended,
+      verified: serverState.found
+        ? serverState.verifiedCreator || resolvedRole === 'SUPER_ADMIN'
+        : p.verified,
+      updatedAt: now,
+    };
+  });
+  return { ...state, profiles };
 }
 
 export async function registerAccountData(

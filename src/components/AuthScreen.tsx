@@ -25,17 +25,20 @@ interface AuthScreenProps {
   currentLanguage: AppLanguage;
   recentDeletions?: DeletionRequestRecord[];
   initialMode?: AuthScreenMode;
+  authConfigured?: boolean;
+  authConfigError?: string;
   onSelectLanguage: (lang: AppLanguage) => void;
   onRegisterAccount: (data: {
     displayName: string;
     handle: string;
     email: string;
     password: string;
-  }) => Promise<{ error?: string }>;
+  }) => Promise<{ error?: string; message?: string }>;
   onLoginAccount: (data: {
     email: string;
     password: string;
   }) => Promise<{ error?: string }>;
+  onResetPassword?: (email: string) => Promise<{ error?: string; message?: string }>;
   onContinueAsGuest?: () => void;
   onPublicDeleteAccount?: (email: string) => DeletionRequestRecord | null;
 }
@@ -44,9 +47,12 @@ export function AuthScreen({
   currentLanguage,
   recentDeletions = [],
   initialMode = 'welcome',
+  authConfigured = true,
+  authConfigError,
   onSelectLanguage,
   onRegisterAccount,
   onLoginAccount,
+  onResetPassword,
   onContinueAsGuest,
   onPublicDeleteAccount,
 }: AuthScreenProps) {
@@ -60,11 +66,13 @@ export function AuthScreen({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     setMode(initialMode);
     setError(null);
+    setInfoMessage(null);
   }, [initialMode]);
 
   const strings = stringsFor(currentLanguage);
@@ -95,6 +103,7 @@ export function AuthScreen({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
 
     if (mode === 'signup') {
       if (password !== confirmPassword) {
@@ -114,6 +123,7 @@ export function AuthScreen({
           password,
         });
         if (res.error) setError(res.error);
+        if (res.message) setInfoMessage(res.message);
       } finally {
         setSubmitting(false);
       }
@@ -128,6 +138,20 @@ export function AuthScreen({
       } finally {
         setSubmitting(false);
       }
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!onResetPassword) return;
+    setError(null);
+    setInfoMessage(null);
+    setSubmitting(true);
+    try {
+      const res = await onResetPassword(email);
+      if (res.error) setError(res.error);
+      if (res.message) setInfoMessage(res.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -261,6 +285,7 @@ export function AuthScreen({
                 type="button"
                 onClick={() => {
                   setError(null);
+                  setInfoMessage(null);
                   setMode('signup');
                 }}
                 className={`flex-1 rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
@@ -275,6 +300,7 @@ export function AuthScreen({
                 type="button"
                 onClick={() => {
                   setError(null);
+                  setInfoMessage(null);
                   setMode('login');
                 }}
                 className={`flex-1 rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
@@ -286,6 +312,15 @@ export function AuthScreen({
                 {logInLabel}
               </button>
             </div>
+
+            {!authConfigured && (
+              <div className="rounded-xl border border-[#ffb800]/45 bg-[#ffb800]/12 px-3 py-2 text-[11px] leading-relaxed text-[#fde68a]">
+                {authConfigError ??
+                  (isSw
+                    ? 'Supabase Auth haijasanidiwa bado. Weka VITE_SUPABASE_PUBLISHABLE_KEY ya mradi zrrswraouvjceoacrkhw.'
+                    : 'Supabase Auth is awaiting VITE_SUPABASE_PUBLISHABLE_KEY configuration for project zrrswraouvjceoacrkhw.')}
+              </div>
+            )}
 
             {mode === 'signup' && (
               <>
@@ -381,15 +416,34 @@ export function AuthScreen({
               </div>
             )}
 
+            {mode === 'login' && onResetPassword && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleForgotPassword}
+                  className="text-[11px] font-semibold text-[#d8b4fe] hover:text-white hover:underline disabled:opacity-50 cursor-pointer"
+                >
+                  {isSw ? 'Umesahau nenosiri?' : 'Forgot password?'}
+                </button>
+              </div>
+            )}
+
             {error && (
               <div className="rounded-xl border border-[#f43f5e]/45 bg-[#f43f5e]/15 px-3 py-2 text-xs font-medium text-[#fecdd3]">
                 {error}
               </div>
             )}
 
+            {infoMessage && (
+              <div className="rounded-xl border border-[#10d981]/45 bg-[#10d981]/15 px-3 py-2 text-xs font-medium text-[#a7f3d0]">
+                {infoMessage}
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || !authConfigured}
               className="mt-1 flex h-[50px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] disabled:opacity-50 cursor-pointer"
             >
               {submitting
@@ -403,8 +457,8 @@ export function AuthScreen({
 
             <p className="pt-1 text-center text-[10px] leading-relaxed text-[#a89bb8]">
               {isSw
-                ? 'Akaunti hii inahifadhiwa kwa usalama kwenye kifaa hiki. Nenosiri lako linafichwa (PBKDF2-SHA-256).'
-                : 'Your account is stored securely on this device with a salted PBKDF2-SHA-256 password hash.'}
+                ? 'Uthibitishaji salama kupitia Supabase Auth ya Talent Unbound (kipindi kinahifadhiwa kiotomatiki).'
+                : 'Secured by Supabase Auth on Talent Unbound’s dedicated project with persistent session handling.'}
             </p>
           </form>
         )}

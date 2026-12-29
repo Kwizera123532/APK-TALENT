@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { LegalModal, type LegalDocType } from '../components/LegalModals';
+import { OwnerBootstrapCard } from '../components/OwnerBootstrapCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import {
   CreatorAvatar,
@@ -127,6 +128,9 @@ interface ProfileScreenProps {
   onFreeUpCache: () => void;
   onDeletePost: (postId: string) => void;
   onVerifyPassword?: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  onClaimSuperAdmin?: (
+    bootstrapToken: string,
+  ) => Promise<{ ok: boolean; error?: string; message?: string }>;
   onDeleteAccount: (password?: string) => Promise<DeletionRequestRecord> | DeletionRequestRecord;
   onUnblockUser: (targetUid: string) => void;
   onUnmuteUser?: (targetUid: string) => void;
@@ -171,6 +175,7 @@ export function ProfileScreen({
   onFreeUpCache,
   onDeletePost,
   onVerifyPassword,
+  onClaimSuperAdmin,
   onDeleteAccount,
   onUnblockUser,
   onUnmuteUser,
@@ -1472,13 +1477,21 @@ export function ProfileScreen({
                 Your account is secure
               </p>
               <p className="text-[11px] text-[#e9d5ff]">
-                Role: {myProfile?.role ?? 'CREATOR'} • SHA-256 PIN ready
+                Role: {myProfile?.role ?? 'CREATOR'} • Supabase Auth
               </p>
             </div>
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#10d981] text-black text-xs font-black">
               ✓
             </span>
           </div>
+
+          {onClaimSuperAdmin && privateAccount?.email && (
+            <OwnerBootstrapCard
+              currentEmail={privateAccount.email}
+              currentRole={myProfile?.role}
+              onClaimSuperAdmin={onClaimSuperAdmin}
+            />
+          )}
 
           {blocked.length > 0 && (
             <div className="space-y-2 pt-2">
