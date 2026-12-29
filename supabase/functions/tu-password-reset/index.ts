@@ -15,7 +15,7 @@ const genericMessage = "If an active Talent Unbound account exists for this emai
 function validEmail(value: unknown): value is string {
   return typeof value === "string" &&
     value.length <= 254 &&
-    /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 async function digest(email: string, code: string, secret: string) {
@@ -111,7 +111,7 @@ Deno.serve(async (req) => {
     if (action === "reset") {
       const token = typeof body?.token === "string" ? body.token.trim() : "";
       const newPassword = typeof body?.new_password === "string" ? body.new_password : "";
-      if (!/^\\d{6}$/.test(token)) return json({ error: "Enter the 6-digit code from your email." }, 400);
+      if (!/^\d{6}$/.test(token)) return json({ error: "Enter the 6-digit code from your email." }, 400);
       if (newPassword.length < 8 || newPassword.length > 128) {
         return json({ error: "New password must be between 8 and 128 characters." }, 400);
       }
