@@ -289,7 +289,7 @@ export function App() {
 
       // Read social interaction state from Supabase so the feed is consistent across devices.
       const postIds = rows.map((row) => String(row.id));
-      const [likesResult, commentsResult, followsResult] = await Promise.all([
+      const [likesResult, commentsResult, followsResult, blocksResult] = await Promise.all([
         postIds.length
           ? client.from('tu_likes').select('post_id, user_id').in('post_id', postIds)
           : Promise.resolve({ data: [], error: null }),
@@ -297,11 +297,13 @@ export function App() {
           ? client.from('tu_comments').select('id, post_id, author_id, body, created_at').in('post_id', postIds).order('created_at', { ascending: true })
           : Promise.resolve({ data: [], error: null }),
         client.from('tu_follows').select('followed_id').eq('follower_id', userId),
+        client.from('tu_user_blocks').select('blocked_id').eq('blocker_id', userId),
       ]);
       if (!active) return;
       const likeRows = likesResult.error ? [] : (likesResult.data ?? []);
       const commentRows = commentsResult.error ? [] : (commentsResult.data ?? []);
       const followRows = followsResult.error ? [] : (followsResult.data ?? []);
+      const blockRows = blocksResult.error ? [] : (blocksResult.data ?? []);
       const likesByPost = new Map<string, number>();
       const commentsByPost = new Map<string, number>();
       const likedByCurrentUser: string[] = [];
@@ -315,6 +317,7 @@ export function App() {
         commentsByPost.set(id, (commentsByPost.get(id) ?? 0) + 1);
       }
       const followedByCurrentUser = followRows.map((row) => String(row.followed_id));
+      const blockedByCurrentUser = blockRows.map((row) => String(row.blocked_id));
       const commentAuthorIds = [...new Set(commentRows.map((row) => String(row.author_id)))];
       const commentProfileResult = commentAuthorIds.length
         ? await client.from('tu_profiles').select('user_id, display_name').in('user_id', commentAuthorIds)
@@ -390,6 +393,7 @@ export function App() {
           comments: { ...prev.comments, ...commentsByPostRows },
           likedPostIds: { ...prev.likedPostIds, [userId]: likedByCurrentUser },
           followedUids: { ...prev.followedUids, [userId]: followedByCurrentUser },
+          blockedUids: { ...prev.blockedUids, [userId]: blockedByCurrentUser },
         };
       });
     })();
@@ -1152,21 +1156,40 @@ export function App() {
                 setStore((prev) => followCreatorData(prev, uid, targetUid));
                 setToast(isFollowing ? 'Creator unfollowed.' : 'Creator followed.');
               }}
-              onBlockUser={(targetUid) => {
+              onBlockUser={async (targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId: targetUid, reason: 'Block user' })) return;
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken || targetUid === uid) return;
+                const isBlocked = blockedUids.includes(targetUid);
+                const result = isBlocked
+                  ? await client.from('tu_user_blocks').delete().eq('blocker_id', uid).eq('blocked_id', targetUid)
+                  : await client.from('tu_user_blocks').insert({ blocker_id: uid, blocked_id: targetUid });
+                if (result.error) {
+                  setToast('Block setting was not saved. Please try again.');
+                  return;
+                }
                 setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
-                setToast(
-                  blockedUids.includes(targetUid)
-                    ? 'User unblocked'
-                    : 'User blocked',
-                );
+                setToast(isBlocked ? 'User unblocked.' : 'User blocked.');
               }}
-              onReportPost={(postId, reason) => {
+              onReportPost={async (postId, reason) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId, reason })) return;
-                setStore((prev) =>
-                  submitReportData(prev, uid, 'POST', postId, reason),
-                );
-                setToast('Report submitted to moderation');
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken) {
+                  setToast('Unable to submit report securely. Please try again.');
+                  return;
+                }
+                const result = await client.from('tu_reports').insert({
+                  reporter_id: uid,
+                  target_type: 'POST',
+                  target_id: postId,
+                  reason: reason.trim().slice(0, 500),
+                });
+                if (result.error) {
+                  setToast('Report was not submitted. Please try again.');
+                  return;
+                }
+                setStore((prev) => submitReportData(prev, uid, 'POST', postId, reason));
+                setToast('Report submitted to moderation.');
               }}
               onOpenLiveRoom={(streamId) => {
                 setActiveLiveId(streamId);
