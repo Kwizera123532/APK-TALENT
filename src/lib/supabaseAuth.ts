@@ -130,7 +130,7 @@ export async function fetchServerVerifiedRole(
   try {
     const { data, error } = await client
       .from('tu_user_roles')
-      .select('role, account_status, suspended, verified_creator')
+      .select('role, account_status, restriction_expires_at')
       .eq('user_id', userId)
       .maybeSingle();
 
@@ -153,8 +153,12 @@ export async function fetchServerVerifiedRole(
 
     return {
       role,
-      verifiedCreator: Boolean((data as { verified_creator?: unknown }).verified_creator),
-      suspended: Boolean((data as { suspended?: unknown }).suspended) || accountStatus === 'SUSPENDED' || accountStatus === 'BANNED',
+      verifiedCreator: false,
+      suspended:
+        accountStatus === 'SUSPENDED' ||
+        accountStatus === 'BANNED' ||
+        (typeof (data as { restriction_expires_at?: unknown }).restriction_expires_at === 'string' &&
+          Date.parse(String((data as { restriction_expires_at?: unknown }).restriction_expires_at)) > Date.now()),
       accountStatus,
     };
   } catch {
