@@ -405,7 +405,7 @@ export async function verifyEmailLoginCode(
   if (!isValidEmailInput(normalized)) {
     return { ok: false, error: 'Enter a valid account email address.' };
   }
-  if (!/^\\d{6}$/.test(code)) {
+  if (!/^\d{6}$/.test(code)) {
     return { ok: false, error: 'Enter the 6-digit sign-in code.' };
   }
   const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
