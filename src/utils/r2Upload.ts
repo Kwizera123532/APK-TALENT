@@ -12,7 +12,6 @@
  */
 
 import {
-  TALENT_UNBOUND_R2_UPLOAD_FUNCTION,
   TALENT_UNBOUND_VIDEOS_TABLE,
   callTalentUnboundEdgeFunction,
   resolveRuntimeSupabaseConfig,
@@ -302,7 +301,7 @@ export function uploadFileToPresignedUrl(
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', parsed.toString(), true);
     xhr.setRequestHeader('Content-Type', contentType);
-    xhr.timeout = 120_000;
+    xhr.timeout = 600_000;
 
     xhr.upload.onprogress = (evt) => {
       if (evt.lengthComputable && evt.total > 0) {
