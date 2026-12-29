@@ -125,8 +125,6 @@ export function CreateStudioSheet({
   const [publishError, setPublishError] = useState<string | null>(null);
   const [videoPolicy, setVideoPolicy] = useState<VideoUploadPolicy | null>(null);
   const [loadingVideoPolicy, setLoadingVideoPolicy] = useState(true);
-  const [videoPolicy, setVideoPolicy] = useState<VideoUploadPolicy | null>(null);
-  const [loadingVideoPolicy, setLoadingVideoPolicy] = useState(true);
 
   const mediaFileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
