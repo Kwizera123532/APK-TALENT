@@ -257,7 +257,7 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
 
     const reset = await verifyPasswordResetCode(ADMIN_EMAIL, '123456', 'NewStrongPassword123', { client });
     expect(reset.ok).toBe(true);
-    expect(JSON.stringify(requestBody)).toContain('"action":"request"');
+    expect(JSON.stringify(requestBody)).toContain('"action":"reset"');
 
     const invalidCode = await verifyPasswordResetCode(ADMIN_EMAIL, '12x456', 'NewStrongPassword123', { client });
     expect(invalidCode.ok).toBe(false);
