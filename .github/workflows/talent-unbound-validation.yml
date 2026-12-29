@@ -8,6 +8,7 @@ on:
       - main
       - fix/production-auth-role-and-release-audit
       - fix/r2-private-upload-contract
+      - fix/social-actions-supabase-persistence
 
 permissions:
   contents: read
