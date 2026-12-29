@@ -131,6 +131,13 @@ import {
 } from './lib/supabaseClient';
 import { callTalentUnboundEdgeFunction } from './lib/supabaseConfig';
 import {
+  addPostComment,
+  submitContentReport,
+  toggleFollow,
+  togglePostLike,
+  toggleUserBlock,
+} from './lib/socialPersistence';
+import {
   claimPendingActionOnce,
   createPendingAction,
 } from './utils/guestAccess';
@@ -286,6 +293,43 @@ export function App() {
         : { data: [] as Array<{ user_id: string; display_name: string; handle: string | null; avatar_path: string | null }> };
       if (!active) return;
       const profileById = new Map((profileRows ?? []).map((profile) => [profile.user_id, profile]));
+      const postIds = rows.map((row) => String(row.id));
+      const [likeResult, commentResult, followResult] = await Promise.all([
+        postIds.length
+          ? client.from('tu_likes').select('post_id, user_id').in('post_id', postIds)
+          : Promise.resolve({ data: [], error: null }),
+        postIds.length
+          ? client.from('tu_comments').select('id, post_id, author_id, body, created_at').in('post_id', postIds).order('created_at', { ascending: true })
+          : Promise.resolve({ data: [], error: null }),
+        client.from('tu_follows').select('followed_id').eq('follower_id', userId),
+      ]);
+      if (!active) return;
+      const likes = likeResult.data ?? [];
+      const comments = commentResult.data ?? [];
+      const likeCountByPost = new Map<string, number>();
+      const likedByMe = new Set<string>();
+      for (const like of likes) {
+        const id = String(like.post_id);
+        likeCountByPost.set(id, (likeCountByPost.get(id) ?? 0) + 1);
+        if (String(like.user_id) === userId) likedByMe.add(id);
+      }
+      const commentsByPost: TalentStoreData['comments'] = {};
+      for (const comment of comments) {
+        const postId = String(comment.post_id);
+        const authorId = String(comment.author_id);
+        const author = profileById.get(authorId);
+        const entry = {
+          id: String(comment.id),
+          postId,
+          postVisibility: 'public' as const,
+          authorId,
+          authorName: author?.display_name || 'Creator',
+          text: String(comment.body ?? ''),
+          createdAt: Date.parse(String(comment.created_at ?? '')) || Date.now(),
+        };
+        (commentsByPost[postId] ??= []).push(entry);
+      }
+      const followed = (followResult.data ?? []).map((row) => String(row.followed_id));
 
       const hydratedPosts = await Promise.all(rows.map(async (row) => {
         const postId = String(row.id);
@@ -320,8 +364,8 @@ export function App() {
           visibility: row.visibility === 'followers' || row.visibility === 'private' ? row.visibility : 'public' as const,
           allowComments: Boolean(row.allow_comments),
           allowDownloads: Boolean(row.allow_downloads),
-          likesCount: 0,
-          commentsCount: 0,
+          likesCount: likeCountByPost.get(postId) ?? 0,
+          commentsCount: commentsByPost[postId]?.length ?? 0,
           viewsCount: 0,
           sharesCount: 0,
           boosted: false,
@@ -336,7 +380,13 @@ export function App() {
       setStore((prev) => {
         const remoteIds = new Set(hydratedPosts.map((post) => post.id));
         const keepLocal = prev.posts.filter((post) => !remoteIds.has(post.id) && !post.mediaUrl?.startsWith('r2:'));
-        return { ...prev, posts: [...hydratedPosts, ...keepLocal] };
+        return {
+          ...prev,
+          posts: [...hydratedPosts, ...keepLocal],
+          comments: { ...prev.comments, ...commentsByPost },
+          likedPostIds: { ...prev.likedPostIds, [userId]: [...likedByMe] },
+          followedUids: { ...prev.followedUids, [userId]: followed },
+        };
       });
     })();
 
@@ -975,16 +1025,23 @@ export function App() {
               commentsByPost={store.comments}
               onLikePost={(postId) => {
                 if (!requireAuthOrPrompt({ type: 'LIKE_POST', postId })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(likePostData(prev, uid, postId), uid, postId),
-                );
+                void togglePostLike(getSupabaseClient(), uid, postId, likedPostIds.includes(postId)).then((result) => {
+                  if (!result.ok) { setToast(result.error); return; }
+                  setStore((prev) =>
+                    recordWatchHistoryData(likePostData(prev, uid, postId), uid, postId),
+                  );
+                });
               }}
               onSharePost={handleSharePost}
               onAddComment={(postId, text) => {
                 if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId),
-                );
+                void addPostComment(getSupabaseClient(), uid, postId, text).then((result) => {
+                  if (!result.ok) { setToast(result.error); return; }
+                  setStore((prev) =>
+                    recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId),
+                  );
+                  setToast('Comment posted');
+                });
               }}
               onDeleteComment={(postId, commentId) => {
                 if (isGuest) return;
@@ -1033,24 +1090,28 @@ export function App() {
               }}
               onFollowCreator={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
-                setStore((prev) => followCreatorData(prev, uid, targetUid));
-                setToast('Follow updated!');
+                void toggleFollow(getSupabaseClient(), uid, targetUid, followedUids.includes(targetUid)).then((result) => {
+                  if (!result.ok) { setToast(result.error); return; }
+                  setStore((prev) => followCreatorData(prev, uid, targetUid));
+                  setToast('Follow updated!');
+                });
               }}
               onBlockUser={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId: targetUid, reason: 'Block user' })) return;
-                setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
-                setToast(
-                  blockedUids.includes(targetUid)
-                    ? 'User unblocked'
-                    : 'User blocked',
-                );
+                const currentlyBlocked = blockedUids.includes(targetUid);
+                void toggleUserBlock(getSupabaseClient(), uid, targetUid, currentlyBlocked).then((result) => {
+                  if (!result.ok) { setToast(result.error); return; }
+                  setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
+                  setToast(currentlyBlocked ? 'User unblocked' : 'User blocked');
+                });
               }}
               onReportPost={(postId, reason) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId, reason })) return;
-                setStore((prev) =>
-                  submitReportData(prev, uid, 'POST', postId, reason),
-                );
-                setToast('Report submitted to moderation');
+                void submitContentReport(getSupabaseClient(), uid, 'POST', postId, reason).then((result) => {
+                  if (!result.ok) { setToast(result.error); return; }
+                  setStore((prev) => submitReportData(prev, uid, 'POST', postId, reason));
+                  setToast('Report submitted to moderation');
+                });
               }}
               onOpenLiveRoom={(streamId) => {
                 setActiveLiveId(streamId);
