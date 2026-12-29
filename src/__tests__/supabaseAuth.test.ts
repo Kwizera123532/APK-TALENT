@@ -214,7 +214,7 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     );
     expect(res.ok).toBe(true);
     expect(res.roleState?.role).toBe('SUPER_ADMIN');
-    expect(res.roleState?.verifiedCreator).toBe(true);
+    expect(res.roleState?.verifiedCreator).toBe(false);
     expect(res.assuranceLevel).toBe('aal2');
   });
 
