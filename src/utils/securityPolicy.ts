@@ -274,7 +274,7 @@ export function validateUploadFile(file: {
   if (isVideo && file.size > MAX_VIDEO_UPLOAD_BYTES) {
     return {
       ok: false,
-      error: `Video is ${formatBytesCompact(file.size)}, which exceeds the 15 MB maximum upload limit. Please compress or trim it to 15 MB or smaller.`,
+      error: `Video is ${formatBytesCompact(file.size)}, which exceeds the 100 MB maximum upload limit. Please compress or trim it to 100 MB or smaller.`,
     };
   }
   return { ok: true };
