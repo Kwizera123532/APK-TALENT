@@ -13,40 +13,45 @@ import {
 } from '../../supabase/functions/_shared/r2Signer';
 
 describe('Cloudflare R2 Video Limits & Metadata Safeguards', () => {
-  it('enforces the standard 300 MB upload limit and supports Premium up to the R2 5 GiB ceiling', () => {
-    expect(MAX_VIDEO_UPLOAD_BYTES).toBe(5 * 1024 * 1024 * 1024);
-
+  it('enforces a hard 100 MiB upload cap for every account tier', () => {
+    expect(MAX_VIDEO_UPLOAD_BYTES).toBe(100 * 1024 * 1024);
     const exactLimit = validateVideoForR2Upload(
-      { name: 'clip.mp4', type: 'video/mp4', size: 300 * 1024 * 1024 },
-      45,
+      { name: 'clip.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 }, 180,
     );
     expect(exactLimit.ok).toBe(true);
-
     const tooLarge = validateVideoForR2Upload(
-      { name: 'big.mp4', type: 'video/mp4', size: 300 * 1024 * 1024 + 1 },
-      30,
+      { name: 'big.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 + 1 }, 30,
     );
     expect(tooLarge.ok).toBe(false);
-    expect(String(tooLarge.error)).toContain('300 MB');
+    expect(String(tooLarge.error)).toContain('100 MB');
+    const premium = { premium: true, max_bytes: 5 * 1024 * 1024 * 1024, max_duration_seconds: 300, daily_limit: null, uploads_used_today: 9, uploads_remaining_today: null };
+    expect(validateVideoForR2Upload(
+      { name: 'premium.mp4', type: 'video/mp4', size: 101 * 1024 * 1024 }, 120, premium,
+    ).ok).toBe(false);
   });
 
-  it('enforces the Premium 120-second maximum duration', () => {
-    expect(MAX_VIDEO_DURATION_SECONDS).toBe(120);
-
-    expect(validateVideoDuration(120).ok).toBe(true);
+  it('enforces a hard 180-second duration cap for every account tier', () => {
+    expect(MAX_VIDEO_DURATION_SECONDS).toBe(180);
+    expect(validateVideoDuration(180).ok).toBe(true);
     expect(validateVideoDuration(12.5).ok).toBe(true);
     expect(validateVideoDuration(0).ok).toBe(false);
     expect(validateVideoDuration(-3).ok).toBe(false);
-
-    const tooLong = validateVideoDuration(120.2);
+    const tooLong = validateVideoDuration(180.2);
     expect(tooLong.ok).toBe(false);
-    expect(String(tooLong.error)).toContain('120-second');
+    expect(String(tooLong.error)).toContain('180-second');
   });
 
-  it('enforces Premium duration and size independently from the Standard plan', () => {
-    const premium = { premium: true, max_bytes: 5 * 1024 * 1024 * 1024, max_duration_seconds: 120, daily_limit: null, uploads_used_today: 9, uploads_remaining_today: null };
-    expect(validateVideoForR2Upload({ name: 'premium.mp4', type: 'video/mp4', size: 2 * 1024 * 1024 * 1024 }, 120, premium).ok).toBe(true);
-    expect(validateVideoForR2Upload({ name: 'premium.mp4', type: 'video/mp4', size: 2 * 1024 * 1024 * 1024 }, 120.1, premium).ok).toBe(false);
+  it('caps Premium upload policies at 100 MiB and 180 seconds too', () => {
+    const premium = { premium: true, max_bytes: 5 * 1024 * 1024 * 1024, max_duration_seconds: 300, daily_limit: null, uploads_used_today: 9, uploads_remaining_today: null };
+    expect(validateVideoForR2Upload(
+      { name: 'premium.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 }, 180, premium,
+    ).ok).toBe(true);
+    expect(validateVideoForR2Upload(
+      { name: 'premium.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 + 1 }, 180, premium,
+    ).ok).toBe(false);
+    expect(validateVideoForR2Upload(
+      { name: 'premium.mp4', type: 'video/mp4', size: 1024 }, 180.1, premium,
+    ).ok).toBe(false);
   });
 
   it('rejects unsafe file extensions and non-video MIME types', () => {
