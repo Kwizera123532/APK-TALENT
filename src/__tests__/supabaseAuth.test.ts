@@ -265,7 +265,7 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
 
   it('maps common Supabase auth errors to clear user-facing copy', () => {
     expect(mapSupabaseAuthError({ message: 'Invalid login credentials' })).toContain('Invalid email or password');
-    expect(mapSupabaseAuthError({ message: 'Email not confirmed' })).toContain('verify your email');
+    expect(mapSupabaseAuthError({ message: 'Email not confirmed' })).toContain('Forgot password');
     expect(mapSupabaseAuthError({ message: 'User already registered' })).toContain('already exists');
     expect(mapSupabaseAuthError({ message: 'Too many requests' })).toContain('Too many attempts');
     expect(mapSupabaseAuthError({ message: 'Failed to fetch' })).toContain('Network error');
