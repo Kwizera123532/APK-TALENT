@@ -116,10 +116,8 @@ import {
   claimSuperAdminWithBootstrapToken,
   fetchServerVerifiedRole,
   hydrateFromSupabaseSession,
-  resendVerificationEmail,
-  sendPasswordResetEmail,
-  requestEmailLoginCode,
-  verifyEmailLoginCode,
+  requestPasswordResetCode,
+  verifyPasswordResetCode,
   signInWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
@@ -624,8 +622,6 @@ export function App() {
   };
 
   const handleRegisterAccount = async (input: {
-    displayName: string;
-    handle: string;
     email: string;
     password: string;
   }): Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }> => {
@@ -701,50 +697,14 @@ export function App() {
     return {};
   };
 
-  const handleRequestLoginCode = async (email: string) =>
-    requestEmailLoginCode(email);
+  const handleRequestPasswordResetCode = async (email: string) =>
+    requestPasswordResetCode(email);
 
-  const handleVerifyLoginCode = async (
+  const handleVerifyPasswordResetCode = async (
     email: string,
     code: string,
-  ): Promise<{ error?: string }> => {
-    const res = await verifyEmailLoginCode(email, code);
-    if (!res.ok || !res.session) {
-      return { error: res.error ?? 'Could not verify the sign-in code.' };
-    }
-    const authedSession = res.session;
-    const authedUid = authedSession.uid;
-    const actionToResume = pendingAction;
-    setSupabaseAccessToken(res.accessToken ?? null);
-    setAuthAssuranceLevel(res.assuranceLevel ?? 'unknown');
-    setAuthPromptOpen(false);
-    setStore((prev) => {
-      const next = bootstrapSession(prev, authedSession, false, res.preferredHandle, {
-        verifiedBootstrapRole: res.roleState?.role ?? 'CREATOR',
-        verifiedCreator: res.roleState?.verifiedCreator ?? false,
-        suspended: res.roleState?.suspended ?? false,
-        syncServerRole: true,
-      });
-      const acct = next.privateAccounts[authedUid];
-      const needs2FA = Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
-      if (needs2FA) {
-        setTwoFactorUnlocked(false);
-        return next;
-      }
-      setTwoFactorUnlocked(true);
-      if (actionToResume) {
-        return executePendingAction(actionToResume, next, authedUid);
-      }
-      return next;
-    });
-    return {};
-  };
-
-  const handleResendVerification = async (email: string) =>
-    resendVerificationEmail(email);
-
-  const handleResetPassword = async (email: string) =>
-    sendPasswordResetEmail(email);
+    newPassword: string,
+  ) => verifyPasswordResetCode(email, code, newPassword);
 
   const handleClaimOwnerBootstrap = async (
     bootstrapToken: string,
@@ -1317,10 +1277,8 @@ export function App() {
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
-                onRequestLoginCode={handleRequestLoginCode}
-                onVerifyLoginCode={handleVerifyLoginCode}
-                onResendVerification={handleResendVerification}
-                onResetPassword={handleResetPassword}
+                onRequestPasswordResetCode={handleRequestPasswordResetCode}
+                onVerifyPasswordResetCode={handleVerifyPasswordResetCode}
                 authConfigError={authConfigError}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
