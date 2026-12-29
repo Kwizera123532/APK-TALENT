@@ -1559,7 +1559,8 @@ export function App() {
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
-              onSendLoginLink={handleSendLoginLink}
+              onRequestLoginCode={handleRequestLoginCode}
+              onVerifyLoginCode={handleVerifyLoginCode}
                 onResendVerification={handleResendVerification}
                 onResetPassword={handleResetPassword}
                 authConfigError={authConfigError}
