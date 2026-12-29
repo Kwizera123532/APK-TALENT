@@ -8,6 +8,7 @@ on:
       - main
       - fix/production-auth-role-and-release-audit
       - fix/r2-private-upload-contract
+      - fix/production-social-read-hydration
 
 permissions:
   contents: read
