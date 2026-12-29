@@ -236,13 +236,13 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     });
     const sent = await sendMagicLinkForExistingAccount(ADMIN_EMAIL, { client });
     expect(sent.ok).toBe(true);
-    expect(request).toEqual({
+    expect(JSON.stringify(request)).toBe(JSON.stringify({
       email: ADMIN_EMAIL,
       options: {
         shouldCreateUser: false,
         emailRedirectTo: undefined,
       },
-    });
+    }));
     const invalid = await sendMagicLinkForExistingAccount('not-an-email', { client });
     expect(invalid.ok).toBe(false);
   });
