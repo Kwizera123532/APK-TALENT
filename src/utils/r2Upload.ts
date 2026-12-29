@@ -37,7 +37,7 @@ const ALLOWED_VIDEO_MIME_TYPES = new Set([
   'video/quicktime',
 ]);
 
-export interface R2PresignResponse {
+export interface VideoUploadPolicy {\n  premium: boolean;\n  max_bytes: number;\n  max_duration_seconds: number;\n  daily_limit: number | null;\n  uploads_used_today: number;\n  uploads_remaining_today: number | null;\n}\n\nexport async function getVideoUploadPolicy(accessToken: string): Promise<VideoUploadPolicy | null> {\n  const result = await callTalentUnboundEdgeFunction<VideoUploadPolicy>('tu-r2-media', {\n    accessToken, body: { action: 'get-policy' }, timeoutMs: 15000,\n  });\n  return result.ok && result.data ? result.data : null;\n}\n\nexport interface R2PresignResponse {
   upload_url: string;
   object_key: string;
   media_path: string;
@@ -458,7 +458,7 @@ export async function uploadVideoToR2(params: {
     'tu-r2-media',
     {
       accessToken: params.accessToken,
-      body: { action: 'verify-upload', object_key: presign.object_key },
+      body: { action: 'verify-upload', object_key: presign.object_key, duration_seconds: params.durationSeconds },
       timeoutMs: 20_000,
     },
   );
