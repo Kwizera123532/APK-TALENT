@@ -112,14 +112,14 @@ export function validateVideoForR2Upload(
       error: 'Unsupported video format. Please choose an MP4, MOV, or WebM video.',
     };
   }
-  const maxBytes = policy?.max_bytes ?? (300 * 1024 * 1024);
-  const maxSeconds = policy?.max_duration_seconds ?? 60;
+  const maxBytes = Math.min(policy?.max_bytes ?? MAX_VIDEO_UPLOAD_BYTES, MAX_VIDEO_UPLOAD_BYTES);
+  const maxSeconds = Math.min(policy?.max_duration_seconds ?? MAX_VIDEO_DURATION_SECONDS, MAX_VIDEO_DURATION_SECONDS);
   if (!Number.isFinite(file.size) || file.size <= 0 || file.size > maxBytes) {
     return {
       ok: false,
       error: policy?.premium
-        ? 'Video exceeds the 5 GB Cloudflare R2 single-upload ceiling.'
-        : 'Standard accounts can upload videos up to 300 MB.',
+        ? 'Video exceeds the 100 MB maximum upload size.'
+        : 'Videos must be 100 MB or smaller.',
     };
   }
   const fileCheck = validateUploadFile({ name: file.name, type: mime, size: file.size });
@@ -131,7 +131,7 @@ export function validateVideoForR2Upload(
     if (durationSeconds > maxSeconds) {
       return {
         ok: false,
-        error: policy?.premium ? 'Premium videos must be 2 minutes or shorter.' : 'Standard videos must be 1 minute or shorter.',
+        error: 'Videos must be 3 minutes or shorter.',
       };
     }
   }
