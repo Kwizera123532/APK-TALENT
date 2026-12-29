@@ -72,6 +72,32 @@ export function extractJwtAssuranceLevel(
   }
 }
 
+async function mapSupabaseFunctionInvokeError(err: unknown): Promise<string> {
+  // supabase-js wraps non-2xx Edge Function responses in FunctionsHttpError.
+  // The actionable JSON body is stored in error.context (a Response), not
+  // error.message. Read a clone so the SDK's original response remains intact.
+  if (err && typeof err === 'object' && 'context' in err) {
+    const context = (err as { context?: unknown }).context;
+    if (typeof Response !== 'undefined' && context instanceof Response) {
+      try {
+        const payload = await context.clone().json() as {
+          error?: unknown;
+          message?: unknown;
+        };
+        if (typeof payload.error === 'string' && payload.error.trim()) {
+          return mapSupabaseAuthError(payload.error);
+        }
+        if (typeof payload.message === 'string' && payload.message.trim()) {
+          return mapSupabaseAuthError(payload.message);
+        }
+      } catch {
+        // Fall through to the SDK error message when the body is not JSON.
+      }
+    }
+  }
+  return mapSupabaseAuthError(err);
+}
+
 export function mapSupabaseAuthError(err: unknown): string {
   const raw =
     err && typeof err === 'object' && 'message' in err
@@ -213,7 +239,7 @@ export async function signUpWithSupabase(
     }>('tu-email-signup', {
       body: { email, password },
     });
-    if (createError) return { ok: false, error: mapSupabaseAuthError(createError) };
+    if (createError) return { ok: false, error: await mapSupabaseFunctionInvokeError(createError) };
     if (created?.error || created?.ok !== true) {
       return { ok: false, error: created?.error ?? 'Account could not be created. Please try again.' };
     }
@@ -314,7 +340,7 @@ export async function requestPasswordResetCode(
     }>('tu-password-reset', {
       body: { action: 'request', email: normalized },
     });
-    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
+    if (error) return { ok: false, error: await mapSupabaseFunctionInvokeError(error) };
     if (data?.error) return { ok: false, error: data.error };
     return { ok: data?.ok === true, message: data?.message, error: data?.ok === true ? undefined : 'Could not request a password reset code.' };
   } catch (err) {
