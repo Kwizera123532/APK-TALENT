@@ -26,6 +26,8 @@ interface AuthScreenProps {
   recentDeletions?: DeletionRequestRecord[];
   initialMode?: AuthScreenMode;
   onSelectLanguage: (lang: AppLanguage) => void;
+  onRequestLoginCode?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
+  onVerifyLoginCode?: (email: string, code: string) => Promise<{ error?: string }>;
   onLoginAccount: (data: {
     email: string;
     password: string;
@@ -50,6 +52,8 @@ export function AuthScreen({
   onSelectLanguage,
   onRegisterAccount,
   onLoginAccount,
+  onRequestLoginCode,
+  onVerifyLoginCode,
   onResendVerification,
   onResetPassword,
   authConfigError = null,
@@ -68,11 +72,15 @@ export function AuthScreen({
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [loginCode, setLoginCode] = useState('');
+  const [loginCodeSent, setLoginCodeSent] = useState(false);
 
   useEffect(() => {
     setMode(initialMode);
     setError(null);
     setInfoMessage(null);
+    setLoginCode('');
+    setLoginCodeSent(false);
   }, [initialMode]);
 
   const strings = stringsFor(currentLanguage);
@@ -163,6 +171,42 @@ export function AuthScreen({
       } else {
         setError(res.error ?? 'Could not complete email request.');
       }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRequestLoginCode = async () => {
+    setError(null);
+    setInfoMessage(null);
+    if (!onRequestLoginCode) return;
+    setSubmitting(true);
+    try {
+      const res = await onRequestLoginCode(email);
+      if (res.ok) {
+        setLoginCodeSent(true);
+        setLoginCode('');
+        setInfoMessage(res.message ?? 'If an active account exists, a sign-in code has been sent.');
+      } else {
+        setError(res.error ?? 'Could not send a sign-in code.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyLoginCode = async () => {
+    setError(null);
+    setInfoMessage(null);
+    if (!onVerifyLoginCode) return;
+    if (!/^\d{6}$/.test(loginCode.trim())) {
+      setError(isSw ? 'Weka namba 6 za uthibitisho.' : 'Enter the 6-digit sign-in code.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await onVerifyLoginCode(email, loginCode.trim());
+      if (res.error) setError(res.error);
     } finally {
       setSubmitting(false);
     }
@@ -364,11 +408,68 @@ export function AuthScreen({
                 required
                 autoComplete="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setLoginCode('');
+                  setLoginCodeSent(false);
+                }}
                 placeholder="you@example.com"
                 className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
               />
             </div>
+
+            {mode === 'login' && onRequestLoginCode && onVerifyLoginCode && (
+              <div className="space-y-2 rounded-xl border border-[#a855f7]/25 bg-[#120a1d] p-3">
+                {!loginCodeSent ? (
+                  <button
+                    type="button"
+                    disabled={submitting || !email.trim()}
+                    onClick={handleRequestLoginCode}
+                    className="w-full rounded-xl border border-[#ec008c]/45 bg-[#ec008c]/15 px-3 py-3 text-xs font-bold text-white hover:bg-[#ec008c]/25 disabled:opacity-50 cursor-pointer"
+                  >
+                    {isSw ? 'Tuma namba ya kuingia yenye tarakimu 6' : 'Send 6-digit sign-in code'}
+                  </button>
+                ) : (
+                  <>
+                    <label className="block text-[11px] font-semibold text-[#b8a9cc]">
+                      {isSw ? 'Namba ya uthibitisho ya tarakimu 6' : '6-digit sign-in code'}
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={loginCode}
+                      onChange={(e) => setLoginCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleVerifyLoginCode();
+                        }
+                      }}
+                      placeholder="000000"
+                      className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-center text-lg font-bold tracking-[0.5em] text-white outline-none focus:border-[#ec008c]"
+                    />
+                    <button
+                      type="button"
+                      disabled={submitting || loginCode.trim().length !== 6}
+                      onClick={handleVerifyLoginCode}
+                      className="w-full rounded-xl bg-[#ec008c] px-3 py-3 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                    >
+                      {isSw ? 'Thibitisha na uingie' : 'Verify code and sign in'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handleRequestLoginCode}
+                      className="w-full px-3 py-2 text-xs font-semibold text-[#d8b4fe] hover:text-white disabled:opacity-50 cursor-pointer"
+                    >
+                      {isSw ? 'Tuma namba nyingine' : 'Resend sign-in code'}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
 
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">

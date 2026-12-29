@@ -9,6 +9,9 @@ import {
   normalizeHandleInput,
   resendVerificationEmail,
   sendPasswordResetEmail,
+  sendMagicLinkForExistingAccount,
+  requestEmailLoginCode,
+  verifyEmailLoginCode,
   signInWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
@@ -47,6 +50,9 @@ function makeMockClient(opts: {
   signInWithPassword?: () => Promise<unknown>;
   signOut?: () => Promise<unknown>;
   resend?: () => Promise<unknown>;
+  signInWithOtp?: (input: unknown) => Promise<unknown>;
+  verifyOtp?: (input: unknown) => Promise<unknown>;
+  invoke?: (functionName: string, options: unknown) => Promise<unknown>;
   resetPasswordForEmail?: () => Promise<unknown>;
   roleRow?: Record<string, unknown> | null;
   roleError?: { message: string } | null;
@@ -54,12 +60,17 @@ function makeMockClient(opts: {
   const client = {
     auth: {
       signUp: opts.signUp ?? (async () => ({ data: { user: null, session: null }, error: null })),
+      signInWithOtp: opts.signInWithOtp ?? (async () => ({ data: {}, error: null })),
+      verifyOtp: opts.verifyOtp ?? (async () => ({ data: { session: null }, error: null })),
       signInWithPassword:
         opts.signInWithPassword ??
         (async () => ({ data: { user: null, session: null }, error: null })),
       signOut: opts.signOut ?? (async () => ({ error: null })),
       resend: opts.resend ?? (async () => ({ error: null })),
       resetPasswordForEmail: opts.resetPasswordForEmail ?? (async () => ({ error: null })),
+    },
+    functions: {
+      invoke: opts.invoke ?? (async () => ({ data: { ok: true, message: 'Code sent.' }, error: null })),
     },
     from: () => ({
       select: () => ({
@@ -211,7 +222,7 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     );
     expect(res.ok).toBe(true);
     expect(res.roleState?.role).toBe('SUPER_ADMIN');
-    expect(res.roleState?.verifiedCreator).toBe(true);
+    expect(res.roleState?.verifiedCreator).toBe(false);
     expect(res.assuranceLevel).toBe('aal2');
   });
 
@@ -221,6 +232,73 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     expect(state.role).toBe('CREATOR');
     expect(state.verifiedCreator).toBe(false);
     expect(state.suspended).toBe(false);
+  });
+
+  it('requests a six-digit login code for an existing email without creating a user', async () => {
+    let calledFunction = '';
+    let requestBody: unknown;
+    const client = makeMockClient({
+      invoke: async (functionName, options) => {
+        calledFunction = functionName;
+        requestBody = options;
+        return { data: { ok: true, message: 'Sign-in code sent.' }, error: null };
+      },
+    });
+    const result = await requestEmailLoginCode(` ${ADMIN_EMAIL.toUpperCase()} `, { client });
+    expect(result.ok).toBe(true);
+    expect(calledFunction).toBe('tu-email-login');
+    expect(JSON.stringify(requestBody)).toContain('"action":"request"');
+    expect(JSON.stringify(requestBody)).toContain(ADMIN_EMAIL);
+  });
+
+  it('verifies the six-digit login code and hydrates the server-assigned admin role', async () => {
+    const owner = makeFakeUser({ email: ADMIN_EMAIL });
+    const jwt = makeFakeJwt({ sub: owner.id, aal: 'aal1' });
+    const session = {
+      user: owner,
+      access_token: jwt,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    } as Session;
+    let verifiedInput: unknown;
+    const client = makeMockClient({
+      invoke: async () => ({ data: { ok: true, token_hash: 'server-issued-token-hash' }, error: null }),
+      verifyOtp: async (input) => {
+        verifiedInput = input;
+        return { data: { session }, error: null };
+      },
+      roleRow: { role: 'SUPER_ADMIN', account_status: 'ACTIVE', restriction_expires_at: null },
+    });
+    const result = await verifyEmailLoginCode(ADMIN_EMAIL, '123456', { client });
+    expect(result.ok).toBe(true);
+    expect(result.roleState?.role).toBe('SUPER_ADMIN');
+    expect(JSON.stringify(verifiedInput)).toBe(JSON.stringify({
+      token_hash: 'server-issued-token-hash',
+      type: 'magiclink',
+    }));
+
+    const invalid = await verifyEmailLoginCode(ADMIN_EMAIL, '12x456', { client });
+    expect(invalid.ok).toBe(false);
+  });
+
+  it('sends a passwordless sign-in link only for existing accounts', async () => {
+    let request: unknown;
+    const client = makeMockClient({
+      signInWithOtp: async (input) => {
+        request = input;
+        return { data: {}, error: null };
+      },
+    });
+    const sent = await sendMagicLinkForExistingAccount(ADMIN_EMAIL, { client });
+    expect(sent.ok).toBe(true);
+    expect(JSON.stringify(request)).toBe(JSON.stringify({
+      email: ADMIN_EMAIL,
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: undefined,
+      },
+    }));
+    const invalid = await sendMagicLinkForExistingAccount('not-an-email', { client });
+    expect(invalid.ok).toBe(false);
   });
 
   it('handles sign-out, resend verification, and password reset errors cleanly', async () => {

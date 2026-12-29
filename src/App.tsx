@@ -118,6 +118,8 @@ import {
   hydrateFromSupabaseSession,
   resendVerificationEmail,
   sendPasswordResetEmail,
+  requestEmailLoginCode,
+  verifyEmailLoginCode,
   signInWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
@@ -127,6 +129,7 @@ import {
   getSupabaseClient,
   isSupabaseAuthConfigured,
 } from './lib/supabaseClient';
+import { callTalentUnboundEdgeFunction } from './lib/supabaseConfig';
 import {
   claimPendingActionOnce,
   createPendingAction,
@@ -260,6 +263,85 @@ export function App() {
       sub.subscription.unsubscribe();
     };
   }, []);
+
+  // Hydrate private R2-backed posts from the production database and refresh short-lived playback URLs.
+  useEffect(() => {
+    const userId = store.session?.uid;
+    const accessToken = supabaseAccessToken;
+    const client = getSupabaseClient();
+    if (!userId || !accessToken || !client) return;
+
+    let active = true;
+    void (async () => {
+      const { data: rows, error } = await client
+        .from('tu_posts')
+        .select('id, author_id, caption, media_path, media_type, visibility, created_at, category, hashtags, monetized_ad, allow_comments, allow_downloads')
+        .order('created_at', { ascending: false })
+        .limit(60);
+      if (!active || error || !rows) return;
+
+      const authorIds = [...new Set(rows.map((row) => String(row.author_id)).filter(Boolean))];
+      const { data: profileRows } = authorIds.length
+        ? await client.from('tu_profiles').select('user_id, display_name, handle, avatar_path').in('user_id', authorIds)
+        : { data: [] as Array<{ user_id: string; display_name: string; handle: string | null; avatar_path: string | null }> };
+      if (!active) return;
+      const profileById = new Map((profileRows ?? []).map((profile) => [profile.user_id, profile]));
+
+      const hydratedPosts = await Promise.all(rows.map(async (row) => {
+        const postId = String(row.id);
+        const authorId = String(row.author_id);
+        const mediaPath = typeof row.media_path === 'string' ? row.media_path : '';
+        let mediaUrl: string | null = null;
+        if (mediaPath.startsWith('r2:')) {
+          const signed = await callTalentUnboundEdgeFunction<{ signed_url?: string }>('tu-r2-media', {
+            accessToken,
+            body: { action: 'presign-read', post_id: postId },
+            timeoutMs: 20_000,
+          });
+          mediaUrl = signed.ok && typeof signed.data?.signed_url === 'string'
+            ? signed.data.signed_url
+            : null;
+        }
+        const profile = profileById.get(authorId);
+        const createdAt = Date.parse(String(row.created_at ?? '')) || Date.now();
+        return {
+          id: postId,
+          authorId,
+          authorName: profile?.display_name || 'Creator',
+          authorHandle: profile?.handle || '@creator',
+          authorAvatar: null,
+          caption: String(row.caption ?? ''),
+          hashtags: Array.isArray(row.hashtags) ? row.hashtags.map(String) : [],
+          soundTitle: 'Original Sound - Talent Unbound',
+          mediaType: String(row.media_type).toUpperCase() === 'VIDEO' ? 'VIDEO' as const : String(row.media_type).toUpperCase() === 'PHOTO' ? 'PHOTO' as const : 'TEXT' as const,
+          mediaUrl,
+          localDrawableKey: null,
+          category: String(row.category ?? 'Talent'),
+          visibility: row.visibility === 'followers' || row.visibility === 'private' ? row.visibility : 'public' as const,
+          allowComments: Boolean(row.allow_comments),
+          allowDownloads: Boolean(row.allow_downloads),
+          likesCount: 0,
+          commentsCount: 0,
+          viewsCount: 0,
+          sharesCount: 0,
+          boosted: false,
+          sponsored: false,
+          monetizedAd: Boolean(row.monetized_ad),
+          createdAt,
+          updatedAt: createdAt,
+        } satisfies SocialPost;
+      }));
+
+      if (!active) return;
+      setStore((prev) => {
+        const remoteIds = new Set(hydratedPosts.map((post) => post.id));
+        const keepLocal = prev.posts.filter((post) => !remoteIds.has(post.id) && !post.mediaUrl?.startsWith('r2:'));
+        return { ...prev, posts: [...hydratedPosts, ...keepLocal] };
+      });
+    })();
+
+    return () => { active = false; };
+  }, [supabaseAccessToken, store.session?.uid]);
 
   // Periodically revoke expired local sessions when Supabase Auth is not configured
   useEffect(() => {
@@ -524,6 +606,45 @@ export function App() {
     const res = await signInWithSupabase(input);
     if (!res.ok || !res.session) {
       return { error: res.error ?? 'Could not sign in.' };
+    }
+    const authedSession = res.session;
+    const authedUid = authedSession.uid;
+    const actionToResume = pendingAction;
+    setSupabaseAccessToken(res.accessToken ?? null);
+    setAuthAssuranceLevel(res.assuranceLevel ?? 'unknown');
+    setAuthPromptOpen(false);
+    setStore((prev) => {
+      const next = bootstrapSession(prev, authedSession, false, res.preferredHandle, {
+        verifiedBootstrapRole: res.roleState?.role ?? 'CREATOR',
+        verifiedCreator: res.roleState?.verifiedCreator ?? false,
+        suspended: res.roleState?.suspended ?? false,
+        syncServerRole: true,
+      });
+      const acct = next.privateAccounts[authedUid];
+      const needs2FA = Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
+      if (needs2FA) {
+        setTwoFactorUnlocked(false);
+        return next;
+      }
+      setTwoFactorUnlocked(true);
+      if (actionToResume) {
+        return executePendingAction(actionToResume, next, authedUid);
+      }
+      return next;
+    });
+    return {};
+  };
+
+  const handleRequestLoginCode = async (email: string) =>
+    requestEmailLoginCode(email);
+
+  const handleVerifyLoginCode = async (
+    email: string,
+    code: string,
+  ): Promise<{ error?: string }> => {
+    const res = await verifyEmailLoginCode(email, code);
+    if (!res.ok || !res.session) {
+      return { error: res.error ?? 'Could not verify the sign-in code.' };
     }
     const authedSession = res.session;
     const authedUid = authedSession.uid;
@@ -1049,6 +1170,8 @@ export function App() {
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
+                onRequestLoginCode={handleRequestLoginCode}
+                onVerifyLoginCode={handleVerifyLoginCode}
                 onResendVerification={handleResendVerification}
                 onResetPassword={handleResetPassword}
                 authConfigError={authConfigError}
@@ -1436,6 +1559,8 @@ export function App() {
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
+              onRequestLoginCode={handleRequestLoginCode}
+              onVerifyLoginCode={handleVerifyLoginCode}
                 onResendVerification={handleResendVerification}
                 onResetPassword={handleResetPassword}
                 authConfigError={authConfigError}
@@ -1766,10 +1891,50 @@ export function App() {
             onDeleteDraft={(draftId) =>
               setStore((prev) => deleteDraftData(prev, uid, draftId))
             }
-            onPublish={(post) => {
+            onPublish={async (post) => {
+              let postToPublish = post;
+              if (post.mediaUrl?.startsWith('r2:')) {
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken) {
+                  setToast('Your secure session is missing. Sign in again before publishing.');
+                  return false;
+                }
+                const { data: saved, error } = await client
+                  .from('tu_posts')
+                  .insert({
+                    author_id: uid,
+                    caption: post.caption,
+                    media_path: post.mediaUrl,
+                    media_type: 'VIDEO',
+                    visibility: post.visibility,
+                    category: post.category,
+                    hashtags: post.hashtags,
+                    monetized_ad: post.monetizedAd,
+                    allow_comments: post.allowComments,
+                    allow_downloads: post.allowDownloads,
+                  })
+                  .select('id')
+                  .single();
+                if (error || !saved?.id) {
+                  setToast(error?.message ?? 'The video uploaded, but its post could not be saved.');
+                  return false;
+                }
+                const signed = await callTalentUnboundEdgeFunction<{ signed_url?: string }>('tu-r2-media', {
+                  accessToken: supabaseAccessToken,
+                  body: { action: 'presign-read', post_id: saved.id },
+                  timeoutMs: 20_000,
+                });
+                postToPublish = {
+                  ...post,
+                  mediaUrl: signed.ok && typeof signed.data?.signed_url === 'string'
+                    ? signed.data.signed_url
+                    : null,
+                };
+              }
+
               let earnedNet = 0;
               setStore((prev) => {
-                const withPost = createPostData(prev, uid, post);
+                const withPost = createPostData(prev, uid, postToPublish);
                 const newPostId = withPost.posts[0]?.id;
                 if (post.soundId && newPostId && withPost.posts.length > prev.posts.length) {
                   const reward = claimSoundUseRewardData(
@@ -1778,22 +1943,17 @@ export function App() {
                     post.soundId,
                     newPostId,
                   );
-                  if (reward.rewarded) {
-                    earnedNet = reward.netUsd;
-                  }
+                  if (reward.rewarded) earnedNet = reward.netUsd;
                   return reward.next;
                 }
                 return withPost;
               });
               setPreselectedSoundId(null);
               setActiveTab('home');
-              setTimeout(() => {
-                setToast(
-                  earnedNet > 0
-                    ? `Published! You earned +$${earnedNet.toFixed(2)} net from sound!`
-                    : 'Published to Talent Unbound!',
-                );
-              }, 0);
+              setToast(earnedNet > 0
+                ? `Published! You earned +${earnedNet.toFixed(2)} net from sound!`
+                : 'Published to Talent Unbound!');
+              return true;
             }}
             onToast={setToast}
           />
