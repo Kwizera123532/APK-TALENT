@@ -12,7 +12,6 @@ import { useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthScreen, type AuthScreenMode } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
-import { OnboardingScreen } from './components/OnboardingScreen';
 import { StartupSplash } from './components/StartupSplash';
 import { SupportCenterView } from './components/SupportCenterView';
 import {
@@ -652,11 +651,14 @@ export function App() {
         suspended: res.roleState?.suspended ?? false,
         syncServerRole: true,
       });
-      const isDoneOnboarding = next.onboardingDoneByUid[newUid] ?? false;
-      if (isDoneOnboarding && actionToResume) {
-        return executePendingAction(actionToResume, next, newUid);
+      const ready = {
+        ...next,
+        onboardingDoneByUid: { ...next.onboardingDoneByUid, [newUid]: true },
+      };
+      if (actionToResume) {
+        return executePendingAction(actionToResume, ready, newUid);
       }
-      return next;
+      return ready;
     });
     return {};
   };
@@ -682,17 +684,21 @@ export function App() {
         suspended: res.roleState?.suspended ?? false,
         syncServerRole: true,
       });
-      const acct = next.privateAccounts[authedUid];
+      const ready = {
+        ...next,
+        onboardingDoneByUid: { ...next.onboardingDoneByUid, [authedUid]: true },
+      };
+      const acct = ready.privateAccounts[authedUid];
       const needs2FA = Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
       if (needs2FA) {
         setTwoFactorUnlocked(false);
-        return next;
+        return ready;
       }
       setTwoFactorUnlocked(true);
       if (actionToResume) {
-        return executePendingAction(actionToResume, next, authedUid);
+        return executePendingAction(actionToResume, ready, authedUid);
       }
-      return next;
+      return ready;
     });
     return {};
   };
@@ -853,76 +859,6 @@ export function App() {
           </button>
         </div>
       </div>
-    );
-  }
-
-  const onboardingDone = session ? (store.onboardingDoneByUid[uid] ?? false) : true;
-  if (session && !onboardingDone) {
-    return (
-      <OnboardingScreen
-        language={store.language}
-        initialName={myProfile?.displayName ?? session.displayName}
-        initialEmail={session.email}
-        initialPhotoUrl={myProfile?.avatarUrl ?? session.photoUrl}
-        onCheckHandle={(handle) => isHandleAvailable(store, uid, handle)}
-        onComplete={(data) => {
-          const actionToResume = pendingAction;
-          setStore((prev) => {
-            const { next, error } = updateProfileData(prev, uid, {
-              displayName: data.displayName,
-              handle: data.handle,
-              bio: data.bio,
-              category: data.category,
-              avatarUrl: data.avatarUrl,
-              location: data.location,
-            });
-            if (error) {
-              setToast(error);
-              return prev;
-            }
-            const acct = next.privateAccounts[uid];
-            const completed: TalentStoreData = {
-              ...next,
-              privateAccounts:
-                data.phone && acct
-                  ? {
-                      ...next.privateAccounts,
-                      [uid]: { ...acct, phone: data.phone },
-                    }
-                  : next.privateAccounts,
-              interestsByUid: {
-                ...next.interestsByUid,
-                [uid]: data.interests,
-              },
-              birthDateByUid: data.birthDate
-                ? { ...next.birthDateByUid, [uid]: data.birthDate }
-                : next.birthDateByUid,
-              onboardingDoneByUid: {
-                ...next.onboardingDoneByUid,
-                [uid]: true,
-              },
-            };
-            if (actionToResume) {
-              return executePendingAction(actionToResume, completed, uid);
-            }
-            return completed;
-          });
-          setToast('Akaunti yako imekamilika! Karibu Talent Unbound.');
-        }}
-        onSkip={() => {
-          const actionToResume = pendingAction;
-          setStore((prev) => {
-            const completed: TalentStoreData = {
-              ...prev,
-              onboardingDoneByUid: { ...prev.onboardingDoneByUid, [uid]: true },
-            };
-            if (actionToResume) {
-              return executePendingAction(actionToResume, completed, uid);
-            }
-            return completed;
-          });
-        }}
-      />
     );
   }
 
@@ -1699,12 +1635,40 @@ export function App() {
               onToggleDarkTheme={(dark) =>
                 setStore((prev) => ({ ...prev, darkTheme: dark }))
               }
-              onUpdateProfile={(data) => {
-                setStore((prev) => {
-                  const { next, error } = updateProfileData(prev, uid, data);
-                  setToast(error ?? 'Profile updated');
-                  return next;
+              onUpdateProfile={async (data) => {
+                const client = getSupabaseClient();
+                if (!client || !uid) {
+                  setToast('Profile service is unavailable. Please try again.');
+                  return;
+                }
+                const { next, error: localError } = updateProfileData(store, uid, data);
+                if (localError) {
+                  setToast(localError);
+                  return;
+                }
+                const displayName = data.displayName.trim().slice(0, 80);
+                const handle = data.handle.trim().toLowerCase();
+                const { error: profileError } = await client
+                  .from('tu_profiles')
+                  .upsert({
+                    user_id: uid,
+                    display_name: displayName,
+                    handle,
+                    bio: data.bio.trim().slice(0, 2200),
+                  }, { onConflict: 'user_id' });
+                if (profileError) {
+                  setToast(profileError.code === '23505'
+                    ? 'That username is already taken. Choose another one.'
+                    : 'Profile could not be saved. Please try again.');
+                  return;
+                }
+                const { error: metadataError } = await client.auth.updateUser({
+                  data: { display_name: displayName, handle },
                 });
+                setStore(next);
+                setToast(metadataError
+                  ? 'Profile saved. Some profile details may take a moment to refresh.'
+                  : 'Profile updated and saved to your account.');
               }}
               onEnable2FA={async (pin, phone) => {
                 const hash = await hashPin(pin);
