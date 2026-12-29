@@ -127,6 +127,7 @@ import {
   getSupabaseClient,
   isSupabaseAuthConfigured,
 } from './lib/supabaseClient';
+import { callTalentUnboundEdgeFunction } from './lib/supabaseConfig';
 import {
   claimPendingActionOnce,
   createPendingAction,
@@ -260,6 +261,85 @@ export function App() {
       sub.subscription.unsubscribe();
     };
   }, []);
+
+  // Hydrate private R2-backed posts from the production database and refresh short-lived playback URLs.
+  useEffect(() => {
+    const userId = store.session?.uid;
+    const accessToken = supabaseAccessToken;
+    const client = getSupabaseClient();
+    if (!userId || !accessToken || !client) return;
+
+    let active = true;
+    void (async () => {
+      const { data: rows, error } = await client
+        .from('tu_posts')
+        .select('id, author_id, caption, media_path, media_type, visibility, created_at, category, hashtags, monetized_ad, allow_comments, allow_downloads')
+        .order('created_at', { ascending: false })
+        .limit(60);
+      if (!active || error || !rows) return;
+
+      const authorIds = [...new Set(rows.map((row) => String(row.author_id)).filter(Boolean))];
+      const { data: profileRows } = authorIds.length
+        ? await client.from('tu_profiles').select('user_id, display_name, handle, avatar_path').in('user_id', authorIds)
+        : { data: [] as Array<{ user_id: string; display_name: string; handle: string | null; avatar_path: string | null }> };
+      if (!active) return;
+      const profileById = new Map((profileRows ?? []).map((profile) => [profile.user_id, profile]));
+
+      const hydratedPosts = await Promise.all(rows.map(async (row) => {
+        const postId = String(row.id);
+        const authorId = String(row.author_id);
+        const mediaPath = typeof row.media_path === 'string' ? row.media_path : '';
+        let mediaUrl: string | null = null;
+        if (mediaPath.startsWith('r2:')) {
+          const signed = await callTalentUnboundEdgeFunction<{ signed_url?: string }>('tu-r2-media', {
+            accessToken,
+            body: { action: 'presign-read', post_id: postId },
+            timeoutMs: 20_000,
+          });
+          mediaUrl = signed.ok && typeof signed.data?.signed_url === 'string'
+            ? signed.data.signed_url
+            : null;
+        }
+        const profile = profileById.get(authorId);
+        const createdAt = Date.parse(String(row.created_at ?? '')) || Date.now();
+        return {
+          id: postId,
+          authorId,
+          authorName: profile?.display_name || 'Creator',
+          authorHandle: profile?.handle || '@creator',
+          authorAvatar: null,
+          caption: String(row.caption ?? ''),
+          hashtags: Array.isArray(row.hashtags) ? row.hashtags.map(String) : [],
+          soundTitle: 'Original Sound - Talent Unbound',
+          mediaType: String(row.media_type).toUpperCase() === 'VIDEO' ? 'VIDEO' as const : String(row.media_type).toUpperCase() === 'PHOTO' ? 'PHOTO' as const : 'TEXT' as const,
+          mediaUrl,
+          localDrawableKey: null,
+          category: String(row.category ?? 'Talent'),
+          visibility: row.visibility === 'followers' || row.visibility === 'private' ? row.visibility : 'public' as const,
+          allowComments: Boolean(row.allow_comments),
+          allowDownloads: Boolean(row.allow_downloads),
+          likesCount: 0,
+          commentsCount: 0,
+          viewsCount: 0,
+          sharesCount: 0,
+          boosted: false,
+          sponsored: false,
+          monetizedAd: Boolean(row.monetized_ad),
+          createdAt,
+          updatedAt: createdAt,
+        } satisfies SocialPost;
+      }));
+
+      if (!active) return;
+      setStore((prev) => {
+        const remoteIds = new Set(hydratedPosts.map((post) => post.id));
+        const keepLocal = prev.posts.filter((post) => !remoteIds.has(post.id) && !post.mediaUrl?.startsWith('r2:'));
+        return { ...prev, posts: [...hydratedPosts, ...keepLocal] };
+      });
+    })();
+
+    return () => { active = false; };
+  }, [supabaseAccessToken, store.session?.uid]);
 
   // Periodically revoke expired local sessions when Supabase Auth is not configured
   useEffect(() => {
