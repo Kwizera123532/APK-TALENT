@@ -176,6 +176,42 @@ export function AuthScreen({
     }
   };
 
+  const handleRequestLoginCode = async () => {
+    setError(null);
+    setInfoMessage(null);
+    if (!onRequestLoginCode) return;
+    setSubmitting(true);
+    try {
+      const res = await onRequestLoginCode(email);
+      if (res.ok) {
+        setLoginCodeSent(true);
+        setLoginCode('');
+        setInfoMessage(res.message ?? 'If an active account exists, a sign-in code has been sent.');
+      } else {
+        setError(res.error ?? 'Could not send a sign-in code.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyLoginCode = async () => {
+    setError(null);
+    setInfoMessage(null);
+    if (!onVerifyLoginCode) return;
+    if (!/^\d{6}$/.test(loginCode.trim())) {
+      setError(isSw ? 'Weka namba 6 za uthibitisho.' : 'Enter the 6-digit sign-in code.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await onVerifyLoginCode(email, loginCode.trim());
+      if (res.error) setError(res.error);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="relative flex min-h-full flex-col overflow-x-hidden bg-black text-white">
       {/* Top purple-magenta ambient glow */}
