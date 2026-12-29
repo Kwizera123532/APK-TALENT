@@ -1846,10 +1846,50 @@ export function App() {
             onDeleteDraft={(draftId) =>
               setStore((prev) => deleteDraftData(prev, uid, draftId))
             }
-            onPublish={(post) => {
+            onPublish={async (post) => {
+              let postToPublish = post;
+              if (post.mediaUrl?.startsWith('r2:')) {
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken) {
+                  setToast('Your secure session is missing. Sign in again before publishing.');
+                  return;
+                }
+                const { data: saved, error } = await client
+                  .from('tu_posts')
+                  .insert({
+                    author_id: uid,
+                    caption: post.caption,
+                    media_path: post.mediaUrl,
+                    media_type: 'VIDEO',
+                    visibility: post.visibility,
+                    category: post.category,
+                    hashtags: post.hashtags,
+                    monetized_ad: post.monetizedAd,
+                    allow_comments: post.allowComments,
+                    allow_downloads: post.allowDownloads,
+                  })
+                  .select('id')
+                  .single();
+                if (error || !saved?.id) {
+                  setToast(error?.message ?? 'The video uploaded, but its post could not be saved.');
+                  return;
+                }
+                const signed = await callTalentUnboundEdgeFunction<{ signed_url?: string }>('tu-r2-media', {
+                  accessToken: supabaseAccessToken,
+                  body: { action: 'presign-read', post_id: saved.id },
+                  timeoutMs: 20_000,
+                });
+                postToPublish = {
+                  ...post,
+                  mediaUrl: signed.ok && typeof signed.data?.signed_url === 'string'
+                    ? signed.data.signed_url
+                    : null,
+                };
+              }
+
               let earnedNet = 0;
               setStore((prev) => {
-                const withPost = createPostData(prev, uid, post);
+                const withPost = createPostData(prev, uid, postToPublish);
                 const newPostId = withPost.posts[0]?.id;
                 if (post.soundId && newPostId && withPost.posts.length > prev.posts.length) {
                   const reward = claimSoundUseRewardData(
@@ -1858,22 +1898,16 @@ export function App() {
                     post.soundId,
                     newPostId,
                   );
-                  if (reward.rewarded) {
-                    earnedNet = reward.netUsd;
-                  }
+                  if (reward.rewarded) earnedNet = reward.netUsd;
                   return reward.next;
                 }
                 return withPost;
               });
               setPreselectedSoundId(null);
               setActiveTab('home');
-              setTimeout(() => {
-                setToast(
-                  earnedNet > 0
-                    ? `Published! You earned +$${earnedNet.toFixed(2)} net from sound!`
-                    : 'Published to Talent Unbound!',
-                );
-              }, 0);
+              setToast(earnedNet > 0
+                ? `Published! You earned +${earnedNet.toFixed(2)} net from sound!`
+                : 'Published to Talent Unbound!');
             }}
             onToast={setToast}
           />
