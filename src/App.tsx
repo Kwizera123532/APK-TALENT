@@ -287,6 +287,57 @@ export function App() {
       if (!active) return;
       const profileById = new Map((profileRows ?? []).map((profile) => [profile.user_id, profile]));
 
+      // Read social interaction state from Supabase so the feed is consistent across devices.
+      const postIds = rows.map((row) => String(row.id));
+      const [likesResult, commentsResult, followsResult, blocksResult] = await Promise.all([
+        postIds.length
+          ? client.from('tu_likes').select('post_id, user_id').in('post_id', postIds)
+          : Promise.resolve({ data: [], error: null }),
+        postIds.length
+          ? client.from('tu_comments').select('id, post_id, author_id, body, created_at').in('post_id', postIds).order('created_at', { ascending: true })
+          : Promise.resolve({ data: [], error: null }),
+        client.from('tu_follows').select('followed_id').eq('follower_id', userId),
+        client.from('tu_user_blocks').select('blocked_id').eq('blocker_id', userId),
+      ]);
+      if (!active) return;
+      const likeRows = likesResult.error ? [] : (likesResult.data ?? []);
+      const commentRows = commentsResult.error ? [] : (commentsResult.data ?? []);
+      const followRows = followsResult.error ? [] : (followsResult.data ?? []);
+      const blockRows = blocksResult.error ? [] : (blocksResult.data ?? []);
+      const likesByPost = new Map<string, number>();
+      const commentsByPost = new Map<string, number>();
+      const likedByCurrentUser: string[] = [];
+      for (const like of likeRows) {
+        const id = String(like.post_id);
+        likesByPost.set(id, (likesByPost.get(id) ?? 0) + 1);
+        if (String(like.user_id) === userId) likedByCurrentUser.push(id);
+      }
+      for (const comment of commentRows) {
+        const id = String(comment.post_id);
+        commentsByPost.set(id, (commentsByPost.get(id) ?? 0) + 1);
+      }
+      const followedByCurrentUser = followRows.map((row) => String(row.followed_id));
+      const blockedByCurrentUser = blockRows.map((row) => String(row.blocked_id));
+      const commentAuthorIds = [...new Set(commentRows.map((row) => String(row.author_id)))];
+      const commentProfileResult = commentAuthorIds.length
+        ? await client.from('tu_profiles').select('user_id, display_name').in('user_id', commentAuthorIds)
+        : { data: [] as Array<{ user_id: string; display_name: string | null }> };
+      const commentProfileById = new Map((commentProfileResult.data ?? []).map((profile) => [profile.user_id, profile.display_name]));
+      const commentsByPostRows: Record<string, Array<{ id: string; postId: string; postVisibility: 'public'; authorId: string; authorName: string; text: string; createdAt: number }>> = {};
+      for (const comment of commentRows) {
+        const postId = String(comment.post_id);
+        const authorId = String(comment.author_id);
+        (commentsByPostRows[postId] ??= []).push({
+          id: String(comment.id),
+          postId,
+          postVisibility: 'public',
+          authorId,
+          authorName: commentProfileById.get(authorId) || 'Creator',
+          text: String(comment.body ?? ''),
+          createdAt: Date.parse(String(comment.created_at ?? '')) || Date.now(),
+        });
+      }
+
       const hydratedPosts = await Promise.all(rows.map(async (row) => {
         const postId = String(row.id);
         const authorId = String(row.author_id);
@@ -320,8 +371,8 @@ export function App() {
           visibility: row.visibility === 'followers' || row.visibility === 'private' ? row.visibility : 'public' as const,
           allowComments: Boolean(row.allow_comments),
           allowDownloads: Boolean(row.allow_downloads),
-          likesCount: 0,
-          commentsCount: 0,
+          likesCount: likesByPost.get(postId) ?? 0,
+          commentsCount: commentsByPost.get(postId) ?? 0,
           viewsCount: 0,
           sharesCount: 0,
           boosted: false,
@@ -336,7 +387,22 @@ export function App() {
       setStore((prev) => {
         const remoteIds = new Set(hydratedPosts.map((post) => post.id));
         const keepLocal = prev.posts.filter((post) => !remoteIds.has(post.id) && !post.mediaUrl?.startsWith('r2:'));
-        return { ...prev, posts: [...hydratedPosts, ...keepLocal] };
+        return {
+          ...prev,
+          posts: [...hydratedPosts, ...keepLocal],
+          comments: { ...prev.comments, ...commentsByPostRows },
+          likedPostIds: { ...prev.likedPostIds, [userId]: likedByCurrentUser },
+          followedUids: { ...prev.followedUids, [userId]: followedByCurrentUser },
+          privateAccounts: prev.privateAccounts[userId]
+            ? {
+                ...prev.privateAccounts,
+                [userId]: {
+                  ...prev.privateAccounts[userId],
+                  blockedUids: blockedByCurrentUser,
+                },
+              }
+            : prev.privateAccounts,
+        };
       });
     })();
 
@@ -973,24 +1039,76 @@ export function App() {
               unreadMessagesCount={unreadMessagesCount}
               unreadNotifsCount={unreadNotifsCount}
               commentsByPost={store.comments}
-              onLikePost={(postId) => {
+              onLikePost={async (postId) => {
                 if (!requireAuthOrPrompt({ type: 'LIKE_POST', postId })) return;
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken) {
+                  setToast('Connect to Talent Unbound securely before liking.');
+                  return;
+                }
+                const wasLiked = (likedPostIds ?? []).includes(postId);
+                const result = wasLiked
+                  ? await client.from('tu_likes').delete().eq('post_id', postId).eq('user_id', uid)
+                  : await client.from('tu_likes').insert({ post_id: postId, user_id: uid });
+                if (result.error) {
+                  setToast('Like was not saved. Please try again.');
+                  return;
+                }
                 setStore((prev) =>
                   recordWatchHistoryData(likePostData(prev, uid, postId), uid, postId),
                 );
               }}
               onSharePost={handleSharePost}
-              onAddComment={(postId, text) => {
+              onAddComment={async (postId, text) => {
                 if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId),
-                );
+                const client = getSupabaseClient();
+                const body = text.trim().slice(0, 500);
+                if (!client || !supabaseAccessToken || !body) {
+                  setToast('Comment could not be saved. Check your connection and try again.');
+                  return;
+                }
+                const inserted = await client
+                  .from('tu_comments')
+                  .insert({ post_id: postId, author_id: uid, body })
+                  .select('id, created_at')
+                  .single();
+                if (inserted.error || !inserted.data) {
+                  setToast('Comment was not saved. Please try again.');
+                  return;
+                }
+                setStore((prev) => {
+                  const nextState = addCommentData(prev, uid, postId, body);
+                  const current = nextState.comments[postId] ?? [];
+                  const last = current[current.length - 1];
+                  if (!last || last.authorId !== uid || last.text !== body) return prev;
+                  return {
+                    ...nextState,
+                    comments: {
+                      ...nextState.comments,
+                      [postId]: current.map((comment) => comment.id === last.id
+                        ? { ...comment, id: String(inserted.data.id), createdAt: new Date(inserted.data.created_at).getTime() }
+                        : comment),
+                    },
+                  };
+                });
+                setToast('Comment posted.');
               }}
-              onDeleteComment={(postId, commentId) => {
+              onDeleteComment={async (postId, commentId) => {
                 if (isGuest) return;
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken) {
+                  setToast('Unable to connect securely. Comment was not deleted.');
+                  return;
+                }
+                const deleted = await client.from('tu_comments').delete()
+                  .eq('id', commentId).eq('post_id', postId).eq('author_id', uid);
+                if (deleted.error) {
+                  setToast('Comment was not deleted. Please try again.');
+                  return;
+                }
                 setStore((prev) => {
                   const res = deleteCommentData(prev, uid, postId, commentId);
-                  setToast(res.ok ? 'Comment deleted' : res.error ?? 'Denied');
+                  setToast(res.ok ? 'Comment deleted' : res.error ?? 'Comment deleted.');
                   return res.next;
                 });
               }}
@@ -1031,26 +1149,55 @@ export function App() {
                 );
                 setToast('Saved offline & added to Favorites');
               }}
-              onFollowCreator={(targetUid) => {
+              onFollowCreator={async (targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken || targetUid === uid) return;
+                const isFollowing = (followedUids ?? []).includes(targetUid);
+                const result = isFollowing
+                  ? await client.from('tu_follows').delete().eq('follower_id', uid).eq('followed_id', targetUid)
+                  : await client.from('tu_follows').insert({ follower_id: uid, followed_id: targetUid });
+                if (result.error) {
+                  setToast('Follow update was not saved. Please try again.');
+                  return;
+                }
                 setStore((prev) => followCreatorData(prev, uid, targetUid));
-                setToast('Follow updated!');
+                setToast(isFollowing ? 'Creator unfollowed.' : 'Creator followed.');
               }}
-              onBlockUser={(targetUid) => {
+              onBlockUser={async (targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId: targetUid, reason: 'Block user' })) return;
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken || targetUid === uid) return;
+                const isBlocked = blockedUids.includes(targetUid);
+                const result = isBlocked
+                  ? await client.from('tu_user_blocks').delete().eq('blocker_id', uid).eq('blocked_id', targetUid)
+                  : await client.from('tu_user_blocks').insert({ blocker_id: uid, blocked_id: targetUid });
+                if (result.error) {
+                  setToast('Block setting was not saved. Please try again.');
+                  return;
+                }
                 setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
-                setToast(
-                  blockedUids.includes(targetUid)
-                    ? 'User unblocked'
-                    : 'User blocked',
-                );
+                setToast(isBlocked ? 'User unblocked.' : 'User blocked.');
               }}
-              onReportPost={(postId, reason) => {
+              onReportPost={async (postId, reason) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId, reason })) return;
-                setStore((prev) =>
-                  submitReportData(prev, uid, 'POST', postId, reason),
-                );
-                setToast('Report submitted to moderation');
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken) {
+                  setToast('Unable to submit report securely. Please try again.');
+                  return;
+                }
+                const result = await client.from('tu_reports').insert({
+                  reporter_id: uid,
+                  target_type: 'POST',
+                  target_id: postId,
+                  reason: reason.trim().slice(0, 500),
+                });
+                if (result.error) {
+                  setToast('Report was not submitted. Please try again.');
+                  return;
+                }
+                setStore((prev) => submitReportData(prev, uid, 'POST', postId, reason));
+                setToast('Report submitted to moderation.');
               }}
               onOpenLiveRoom={(streamId) => {
                 setActiveLiveId(streamId);
