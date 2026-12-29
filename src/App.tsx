@@ -1007,24 +1007,76 @@ export function App() {
               unreadMessagesCount={unreadMessagesCount}
               unreadNotifsCount={unreadNotifsCount}
               commentsByPost={store.comments}
-              onLikePost={(postId) => {
+              onLikePost={async (postId) => {
                 if (!requireAuthOrPrompt({ type: 'LIKE_POST', postId })) return;
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken) {
+                  setToast('Connect to Talent Unbound securely before liking.');
+                  return;
+                }
+                const wasLiked = (likedPostIds ?? []).includes(postId);
+                const result = wasLiked
+                  ? await client.from('tu_likes').delete().eq('post_id', postId).eq('user_id', uid)
+                  : await client.from('tu_likes').insert({ post_id: postId, user_id: uid });
+                if (result.error) {
+                  setToast('Like was not saved. Please try again.');
+                  return;
+                }
                 setStore((prev) =>
                   recordWatchHistoryData(likePostData(prev, uid, postId), uid, postId),
                 );
               }}
               onSharePost={handleSharePost}
-              onAddComment={(postId, text) => {
+              onAddComment={async (postId, text) => {
                 if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
-                setStore((prev) =>
-                  recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId),
-                );
+                const client = getSupabaseClient();
+                const body = text.trim().slice(0, 500);
+                if (!client || !supabaseAccessToken || !body) {
+                  setToast('Comment could not be saved. Check your connection and try again.');
+                  return;
+                }
+                const inserted = await client
+                  .from('tu_comments')
+                  .insert({ post_id: postId, author_id: uid, body })
+                  .select('id, created_at')
+                  .single();
+                if (inserted.error || !inserted.data) {
+                  setToast('Comment was not saved. Please try again.');
+                  return;
+                }
+                setStore((prev) => {
+                  const nextState = addCommentData(prev, uid, postId, body);
+                  const current = nextState.comments[postId] ?? [];
+                  const last = current[current.length - 1];
+                  if (!last || last.authorId !== uid || last.text !== body) return prev;
+                  return {
+                    ...nextState,
+                    comments: {
+                      ...nextState.comments,
+                      [postId]: current.map((comment) => comment.id === last.id
+                        ? { ...comment, id: String(inserted.data.id), createdAt: new Date(inserted.data.created_at).getTime() }
+                        : comment),
+                    },
+                  };
+                });
+                setToast('Comment posted.');
               }}
-              onDeleteComment={(postId, commentId) => {
+              onDeleteComment={async (postId, commentId) => {
                 if (isGuest) return;
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken) {
+                  setToast('Unable to connect securely. Comment was not deleted.');
+                  return;
+                }
+                const deleted = await client.from('tu_comments').delete()
+                  .eq('id', commentId).eq('post_id', postId).eq('author_id', uid);
+                if (deleted.error) {
+                  setToast('Comment was not deleted. Please try again.');
+                  return;
+                }
                 setStore((prev) => {
                   const res = deleteCommentData(prev, uid, postId, commentId);
-                  setToast(res.ok ? 'Comment deleted' : res.error ?? 'Denied');
+                  setToast(res.ok ? 'Comment deleted' : res.error ?? 'Comment deleted.');
                   return res.next;
                 });
               }}
@@ -1065,10 +1117,20 @@ export function App() {
                 );
                 setToast('Saved offline & added to Favorites');
               }}
-              onFollowCreator={(targetUid) => {
+              onFollowCreator={async (targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
+                const client = getSupabaseClient();
+                if (!client || !supabaseAccessToken || targetUid === uid) return;
+                const isFollowing = (followedUids ?? []).includes(targetUid);
+                const result = isFollowing
+                  ? await client.from('tu_follows').delete().eq('follower_id', uid).eq('followed_id', targetUid)
+                  : await client.from('tu_follows').insert({ follower_id: uid, followed_id: targetUid });
+                if (result.error) {
+                  setToast('Follow update was not saved. Please try again.');
+                  return;
+                }
                 setStore((prev) => followCreatorData(prev, uid, targetUid));
-                setToast('Follow updated!');
+                setToast(isFollowing ? 'Creator unfollowed.' : 'Creator followed.');
               }}
               onBlockUser={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId: targetUid, reason: 'Block user' })) return;
