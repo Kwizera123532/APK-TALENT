@@ -119,7 +119,20 @@ export function AuthScreen({
       setSubmitting(true);
       try {
         const res = await onRegisterAccount({ email, password });
-        if (res.error) setError(res.error);
+        if (res.error) {
+          if (/already exists|already registered/i.test(res.error)) {
+            // A duplicate email is a sign-in path, not a failed signup loop.
+            setMode('login');
+            setConfirmPassword('');
+            setInfoMessage(
+              isSw
+                ? 'Akaunti yenye email hii tayari ipo. Ingia kwa email na nenosiri lako.'
+                : 'An account with this email already exists. Sign in with your email and password.',
+            );
+          } else {
+            setError(res.error);
+          }
+        }
       } finally {
         setSubmitting(false);
       }
