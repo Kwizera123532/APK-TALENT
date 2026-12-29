@@ -13,34 +13,34 @@ import {
 } from '../../supabase/functions/_shared/r2Signer';
 
 describe('Cloudflare R2 Video Limits & Metadata Safeguards', () => {
-  it('enforces exact 15 MB video size limit with clear rejection message', () => {
-    expect(MAX_VIDEO_UPLOAD_BYTES).toBe(15 * 1024 * 1024);
+  it('enforces exact 100 MB video size limit with clear rejection message', () => {
+    expect(MAX_VIDEO_UPLOAD_BYTES).toBe(100 * 1024 * 1024);
 
     const exactLimit = validateVideoForR2Upload(
-      { name: 'clip.mp4', type: 'video/mp4', size: 15 * 1024 * 1024 },
+      { name: 'clip.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 },
       45,
     );
     expect(exactLimit.ok).toBe(true);
 
     const tooLarge = validateVideoForR2Upload(
-      { name: 'big.mp4', type: 'video/mp4', size: 15 * 1024 * 1024 + 1 },
+      { name: 'big.mp4', type: 'video/mp4', size: 100 * 1024 * 1024 + 1 },
       30,
     );
     expect(tooLarge.ok).toBe(false);
-    expect(String(tooLarge.error)).toContain('15 MB');
+    expect(String(tooLarge.error)).toContain('100 MB');
   });
 
-  it('enforces exact 60-second duration limit with clear rejection message', () => {
-    expect(MAX_VIDEO_DURATION_SECONDS).toBe(60);
+  it('enforces exact 180-second duration limit with clear rejection message', () => {
+    expect(MAX_VIDEO_DURATION_SECONDS).toBe(180);
 
-    expect(validateVideoDuration(60).ok).toBe(true);
+    expect(validateVideoDuration(180).ok).toBe(true);
     expect(validateVideoDuration(12.5).ok).toBe(true);
     expect(validateVideoDuration(0).ok).toBe(false);
     expect(validateVideoDuration(-3).ok).toBe(false);
 
-    const tooLong = validateVideoDuration(60.2);
+    const tooLong = validateVideoDuration(180.2);
     expect(tooLong.ok).toBe(false);
-    expect(String(tooLong.error)).toContain('60-second');
+    expect(String(tooLong.error)).toContain('180-second');
   });
 
   it('rejects unsafe file extensions and non-video MIME types', () => {

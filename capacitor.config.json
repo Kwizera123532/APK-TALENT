@@ -1,0 +1,8 @@
+{
+  "appId": "app.talentunbound.mobile",
+  "appName": "Talent Unbound",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}
