@@ -395,6 +395,24 @@ export function AuthScreen({
               </div>
             </div>
 
+            {mode === 'signup' && (
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
+                  {isSw ? 'Thibitisha Nenosiri' : 'Confirm Password'}
+                </label>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder={isSw ? 'Rudia nenosiri' : 'Repeat password'}
+                  className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                />
+              </div>
+            )}
+
             {authConfigError && (
               <div className="rounded-xl border border-[#f59e0b]/45 bg-[#f59e0b]/15 px-3 py-2 text-xs font-medium text-[#fde68a]">
                 {authConfigError}
