@@ -154,7 +154,11 @@ export async function fetchServerVerifiedRole(
     return {
       role,
       verifiedCreator: false,
-      suspended: accountStatus === 'SUSPENDED' || accountStatus === 'BANNED' || Boolean((data as { restriction_expires_at?: unknown }).restriction_expires_at),
+      suspended:
+        accountStatus === 'SUSPENDED' ||
+        accountStatus === 'BANNED' ||
+        (typeof (data as { restriction_expires_at?: unknown }).restriction_expires_at === 'string' &&
+          Date.parse(String((data as { restriction_expires_at?: unknown }).restriction_expires_at)) > Date.now()),
       accountStatus,
     };
   } catch {
