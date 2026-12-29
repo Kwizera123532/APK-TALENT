@@ -71,8 +71,18 @@ Deno.serve(async (req) => {
         return json({ error: "Too many code requests. Wait at least 60 seconds before trying again." }, 429);
       }
 
-      // generateLink verifies the account exists but does not send an email.
-      // Do not reveal whether an email is registered.
+      // Check for an existing confirmed user first: admin.generateLink can create users.
+      // Keep the public response generic so account existence is not disclosed.
+      const { data: accountExists, error: accountError } = await admin.rpc(
+        "tu_auth_user_exists",
+        { p_email: email },
+      );
+      if (accountError) throw accountError;
+      if (accountExists !== true) {
+        return json({ ok: true, message: genericMessage });
+      }
+
+      // generateLink now operates only on an existing confirmed account and does not send email.
       const { data: generated, error: generateError } = await admin.auth.admin.generateLink({
         type: "magiclink",
         email,
@@ -137,6 +147,16 @@ Deno.serve(async (req) => {
           .update({ attempts: Math.min(Number(row.attempts) + 1, 5) })
           .eq("email", email);
         return json({ error: "That code is incorrect. Check your email and try again." }, 400);
+      }
+
+      const { data: accountStillExists, error: accountCheckError } = await admin.rpc(
+        "tu_auth_user_exists",
+        { p_email: email },
+      );
+      if (accountCheckError) throw accountCheckError;
+      if (accountStillExists !== true) {
+        await admin.from("tu_login_email_otps").delete().eq("email", email);
+        return json({ error: "This account is no longer available for sign-in. Contact support." }, 400);
       }
 
       const { data: generated, error: generateError } = await admin.auth.admin.generateLink({
