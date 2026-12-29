@@ -393,7 +393,15 @@ export function App() {
           comments: { ...prev.comments, ...commentsByPostRows },
           likedPostIds: { ...prev.likedPostIds, [userId]: likedByCurrentUser },
           followedUids: { ...prev.followedUids, [userId]: followedByCurrentUser },
-          blockedUids: { ...prev.blockedUids, [userId]: blockedByCurrentUser },
+          privateAccounts: prev.privateAccounts[userId]
+            ? {
+                ...prev.privateAccounts,
+                [userId]: {
+                  ...prev.privateAccounts[userId],
+                  blockedUids: blockedByCurrentUser,
+                },
+              }
+            : prev.privateAccounts,
         };
       });
     })();
