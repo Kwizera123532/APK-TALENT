@@ -25,7 +25,6 @@ import {
   endLiveStreamData,
   followCreatorData,
   getOrCreateConversationData,
-  isHandleAvailable,
   likePostData,
   loadStore,
   markAllNotificationsReadData,
@@ -623,18 +622,10 @@ export function App() {
   const handleRegisterAccount = async (input: {
     email: string;
     password: string;
-  }): Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }> => {
+  }): Promise<{ error?: string }> => {
     const res = await signUpWithSupabase(input);
-    if (!res.ok) {
-      return { error: res.error ?? 'Could not create account.' };
-    }
-    if (res.needsEmailConfirmation || !res.session) {
-      return {
-        needsEmailConfirmation: true,
-        message:
-          res.message ??
-          'Account created! Please check your email to verify your address before signing in.',
-      };
+    if (!res.ok || !res.session) {
+      return { error: res.error ?? 'Account could not be created. Please try again.' };
     }
 
     const newSession = res.session;
