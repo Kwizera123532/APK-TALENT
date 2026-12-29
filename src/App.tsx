@@ -1852,7 +1852,7 @@ export function App() {
                 const client = getSupabaseClient();
                 if (!client || !supabaseAccessToken) {
                   setToast('Your secure session is missing. Sign in again before publishing.');
-                  return;
+                  return false;
                 }
                 const { data: saved, error } = await client
                   .from('tu_posts')
@@ -1872,7 +1872,7 @@ export function App() {
                   .single();
                 if (error || !saved?.id) {
                   setToast(error?.message ?? 'The video uploaded, but its post could not be saved.');
-                  return;
+                  return false;
                 }
                 const signed = await callTalentUnboundEdgeFunction<{ signed_url?: string }>('tu-r2-media', {
                   accessToken: supabaseAccessToken,
@@ -1908,6 +1908,7 @@ export function App() {
               setToast(earnedNet > 0
                 ? `Published! You earned +${earnedNet.toFixed(2)} net from sound!`
                 : 'Published to Talent Unbound!');
+              return true;
             }}
             onToast={setToast}
           />
