@@ -13,7 +13,7 @@ const json = (body: unknown, status = 200) =>
 function validEmail(value: unknown): value is string {
   return typeof value === "string" &&
     value.length <= 254 &&
-    /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 Deno.serve(async (req) => {
