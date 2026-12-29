@@ -430,9 +430,10 @@ export async function uploadVideoToR2(params: {
   caption: string;
   hashtags: string[];
   accessToken: string;
+  policy?: VideoUploadPolicy | null;
   onProgress?: (event: R2UploadProgressEvent) => void;
 }): Promise<R2UploadResult | R2UploadFailure> {
-  const check = validateVideoForR2Upload(params.file, params.durationSeconds);
+  const check = validateVideoForR2Upload(params.file, params.durationSeconds, params.policy);
   if (!check.ok) {
     return { ok: false, error: check.error ?? 'Video failed validation.', code: 'VALIDATION_FAILED' };
   }
