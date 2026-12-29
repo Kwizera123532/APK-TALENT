@@ -167,7 +167,7 @@ export function ChatScreen({
               <MoreVertical className="h-4 w-4" />
             </button>
             {showThreadMenu && (
-              <div className="absolute right-0 top-11 z-30 w-44 overflow-hidden rounded-2xl border border-[#a855f7]/35 bg-[#12091e]">
+              <div className="absolute right-0 top-11 z-30 w-44 overflow-hidden rounded-2xl border border-[#a855f7]/35 bg-[#12091e] shadow-2xl">
                 <button
                   type="button"
                   onClick={() => {
@@ -209,7 +209,7 @@ export function ChatScreen({
                 <div
                   className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm leading-snug ${
                     mine
-                      ? 'bg-[#ec008c] text-white rounded-br-sm'
+                      ? 'bg-gradient-to-r from-[#ec008c] to-[#9333ea] text-white rounded-br-sm'
                       : 'bg-[#1a1029] border border-[#a855f7]/20 text-white/95 rounded-bl-sm'
                   }`}
                 >
@@ -268,7 +268,7 @@ export function ChatScreen({
               onSendMessage(activeConv, draft);
               setDraft('');
             }}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ec008c] text-white disabled:opacity-40 cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ec008c] text-white disabled:opacity-40 tu-glow-pink cursor-pointer"
           >
             <Send className="h-4 w-4" />
           </button>
@@ -318,7 +318,7 @@ export function ChatScreen({
                 <ArrowLeft className="h-4 w-4" />
               </button>
             )}
-            <h1 className="font-display text-lg font-bold text-white">Inbox</h1>
+            <h1 className="font-display text-lg font-extrabold text-white">Inbox</h1>
             {activityStatus && (
               <span
                 className="h-2.5 w-2.5 rounded-full bg-[#10d981] ring-2 ring-black"
@@ -329,7 +329,7 @@ export function ChatScreen({
           <button
             type="button"
             onClick={() => setShowStoryComposer(true)}
-            className="inline-flex items-center gap-1 rounded-full bg-[#ec008c] px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-full bg-[#ec008c] px-3 py-1.5 text-[11px] font-bold text-white tu-glow-pink cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Story</span>
@@ -370,7 +370,7 @@ export function ChatScreen({
 
         {/* Search Pill */}
         {subTab !== 'notifications' && (
-          <div className="mt-3 flex items-center gap-2 rounded-full border border-[#a855f7]/30 bg-white/10 px-4 py-2.5">
+          <div className="mt-3 flex items-center gap-2 rounded-full border border-[#a855f7]/30 bg-white/10 px-4 py-2.5 backdrop-blur-md">
             <Search className="h-4 w-4 text-white/60" />
             <input
               value={search}
@@ -428,7 +428,7 @@ export function ChatScreen({
                 onClick={() => setNotifFilter(f.id)}
                 className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
                   notifFilter === f.id
-                    ? 'bg-[#ec008c] text-white'
+                    ? 'bg-[#ec008c] text-white tu-glow-pink'
                     : 'bg-[#1a1029] text-[#c4b5d8] hover:text-white'
                 }`}
               >
@@ -645,7 +645,7 @@ export function ChatScreen({
       {/* Story Composer Modal */}
       {showStoryComposer && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4">
-          <div className="w-full max-w-sm space-y-3 rounded-xl border border-[#a855f7]/40 bg-[#12091e] p-5 text-white">
+          <div className="w-full max-w-sm space-y-3 rounded-3xl border border-[#a855f7]/40 bg-[#12091e] p-5 text-white">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-bold">Create Story (24h)</h3>
               <button
@@ -683,7 +683,7 @@ export function ChatScreen({
       {/* Story Viewer Modal */}
       {viewingStory && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/90 p-4">
-          <div className="w-full max-w-sm rounded-xl border border-[#a855f7]/30 bg-[#0e0717] p-5 text-white space-y-4">
+          <div className="w-full max-w-sm rounded-3xl border border-[#ec008c]/50 bg-gradient-to-br from-[#2a0c42] via-[#12091e] to-[#4a0b39] p-6 text-white shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <CreatorAvatar

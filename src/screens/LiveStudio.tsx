@@ -499,7 +499,7 @@ export function LiveStudio({
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${
               isLive
-                ? 'bg-[#ec008c] text-white'
+                ? 'bg-[#ec008c] text-white tu-glow-pink'
                 : 'bg-white/10 text-white/70'
             }`}
           >
@@ -547,7 +547,7 @@ export function LiveStudio({
             className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 font-display text-xs font-bold text-white transition cursor-pointer ${
               isLive
                 ? 'bg-[#f43f5e] hover:bg-[#e11d48]'
-                : 'bg-[#ec008c] hover:bg-[#ff1b99]'
+                : 'bg-[#ec008c] hover:bg-[#ff1b99] tu-glow-pink'
             }`}
           >
             <Radio className="h-3.5 w-3.5" />
@@ -595,7 +595,7 @@ export function LiveStudio({
                   onClick={() => setScene(s.id)}
                   className={`rounded-xl px-3 py-2 text-left text-xs font-semibold transition cursor-pointer ${
                     scene === s.id
-                      ? 'bg-[#ec008c] text-white'
+                      ? 'bg-[#ec008c] text-white tu-glow-pink'
                       : 'bg-[#170e26] text-white/80 hover:bg-[#221536]'
                   }`}
                 >
@@ -798,7 +798,7 @@ export function LiveStudio({
                     <button
                       type="button"
                       onClick={() => enableCamera()}
-                      className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#ec008c] px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#ec008c] px-4 py-2 text-xs font-bold text-white tu-glow-pink cursor-pointer"
                     >
                       <Camera className="h-4 w-4" />
                       Enable Camera &amp; Mic
@@ -821,7 +821,7 @@ export function LiveStudio({
 
               {/* Second Split Slot (Guest / Screen) */}
               {scene === 'SPLIT_DUAL' && (activeGuests.length > 0 || screenActive) && (
-                <div className="relative flex h-full w-full flex-col items-center justify-center bg-[#0e0717] p-4 text-center">
+                <div className="relative flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#230e3d] to-[#0b0514] p-4 text-center">
                   {activeGuests.length > 0 ? (
                     <>
                       <CreatorAvatar
@@ -852,7 +852,7 @@ export function LiveStudio({
 
             {/* Talent Unbound Brand Watermark Overlay */}
             {showBrandOverlay && (
-              <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-2 rounded-full bg-black/55 px-2.5 py-1 border border-white/10">
+              <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-2 rounded-full bg-black/55 px-2.5 py-1 backdrop-blur-md border border-white/10">
                 <img
                   src={OFFICIAL_APP_ICON}
                   alt="Talent Unbound"
@@ -868,8 +868,8 @@ export function LiveStudio({
             {/* Lower-Third Broadcast Title */}
             {showLowerThird && (
               <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-2">
-                <div className="rounded-xl bg-black/60 px-3 py-1.5 border-l-4 border-[#ec008c]">
-                  <p className="font-display text-xs font-bold text-white">
+                <div className="rounded-xl bg-black/60 px-3 py-1.5 backdrop-blur-md border-l-4 border-[#ec008c]">
+                  <p className="font-display text-xs font-extrabold text-white">
                     {title}
                   </p>
                   <p className="text-[10px] text-[#ff79c6]">
@@ -1142,7 +1142,7 @@ export function LiveStudio({
       {/* Invite Guest Modal */}
       {showInviteModal && activeStream && (
         <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-sm space-y-3 rounded-xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
+          <div className="w-full max-w-sm space-y-3 rounded-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-bold">Invite Guest</h3>
               <button

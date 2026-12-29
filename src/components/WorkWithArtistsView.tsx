@@ -194,11 +194,11 @@ export function WorkWithArtistsView({
       {/* Hero Summary Card */}
       <div className="tu-wallet-hero rounded-[24px] p-5 space-y-3">
         <div className="flex items-center gap-3.5">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#180e26] border border-[#a855f7]/30 text-[#ec008c]">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#ec008c] to-[#9333ea] text-white tu-glow-pink">
             <Music2 className="h-6 w-6" />
           </span>
           <div className="min-w-0">
-            <h2 className="font-display text-lg font-bold text-white">
+            <h2 className="font-display text-lg font-extrabold text-white">
               Work With Artists
             </h2>
             <p className="text-[11px] leading-snug text-[#d8c8eb]">
@@ -210,7 +210,7 @@ export function WorkWithArtistsView({
         <div className="grid grid-cols-3 gap-2 border-t border-white/10 pt-3 text-center">
           <div>
             <p className="text-[10px] font-semibold text-[#c4b5d8]">Active Sounds</p>
-            <p className="font-display text-base font-bold text-white tabular-nums">
+            <p className="font-display text-base font-extrabold text-white tabular-nums">
               {activeSounds.length}
             </p>
           </div>
@@ -239,7 +239,7 @@ export function WorkWithArtistsView({
           }}
           className={`flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
             subTab === 'browse'
-              ? 'bg-[#ec008c] text-white'
+              ? 'bg-[#ec008c] text-white tu-glow-pink'
               : 'text-[#b8a9cc] hover:text-white'
           }`}
         >
@@ -254,7 +254,7 @@ export function WorkWithArtistsView({
           }}
           className={`flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
             subTab === 'upload'
-              ? 'bg-[#ec008c] text-white'
+              ? 'bg-[#ec008c] text-white tu-glow-pink'
               : 'text-[#b8a9cc] hover:text-white'
           }`}
         >
@@ -288,7 +288,7 @@ export function WorkWithArtistsView({
               <button
                 type="button"
                 onClick={() => setSubTab('upload')}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#ec008c] px-5 text-xs font-bold text-white cursor-pointer"
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#ec008c] px-5 text-xs font-bold text-white tu-glow-pink cursor-pointer"
               >
                 <Upload className="h-3.5 w-3.5" />
                 <span>Post the First Sound</span>
@@ -320,7 +320,7 @@ export function WorkWithArtistsView({
                           aria-label={isPlaying ? 'Pause sound' : 'Preview sound'}
                           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition cursor-pointer ${
                             isPlaying
-                              ? 'bg-[#ec008c] text-white'
+                              ? 'bg-[#ec008c] text-white tu-glow-pink'
                               : 'bg-[#9333ea]/30 text-[#e9d5ff] hover:bg-[#9333ea]/45'
                           }`}
                         >
@@ -336,7 +336,7 @@ export function WorkWithArtistsView({
                         </span>
                       )}
                       <div className="min-w-0">
-                        <p className="truncate font-display text-sm font-bold text-white">
+                        <p className="truncate font-display text-sm font-extrabold text-white">
                           {sound.title}
                         </p>
                         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#b8a9cc]">
@@ -395,7 +395,7 @@ export function WorkWithArtistsView({
                           stopAudio();
                           onUseSoundForVideo(sound.id);
                         }}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#ec008c] px-4 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] px-4 text-xs font-extrabold text-white tu-glow-pink hover:brightness-110 cursor-pointer"
                       >
                         <Coins className="h-3.5 w-3.5" />
                         <span>Use Sound &amp; Earn</span>
@@ -436,7 +436,7 @@ export function WorkWithArtistsView({
           {/* Artist Upload Form */}
           <div className="rounded-2xl tu-card-purple p-4 space-y-3.5">
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-sm font-bold text-white">
+              <h3 className="font-display text-sm font-extrabold text-white">
                 Post a Sound &amp; Fund Rewards
               </h3>
               <span className="inline-flex items-center gap-1 rounded-full bg-[#1c102d] px-2.5 py-1 text-[10px] font-bold text-[#d8b4fe] tabular-nums">
@@ -611,7 +611,7 @@ export function WorkWithArtistsView({
             <button
               type="button"
               onClick={handlePublishSound}
-              className="h-12 w-full rounded-lg bg-[#ec008c] font-display text-sm font-semibold text-white transition hover:brightness-110 active:scale-[0.98] cursor-pointer"
+              className="h-12 w-full rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] font-display text-sm font-extrabold text-white tu-glow-pink transition hover:brightness-110 active:scale-[0.98] cursor-pointer"
             >
               Publish Sound &amp; Fund
             </button>

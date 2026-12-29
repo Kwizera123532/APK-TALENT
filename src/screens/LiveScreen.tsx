@@ -192,11 +192,11 @@ export function LiveScreen({
         {/* Top Bar: LIVE badge + Viewer count + Close X */}
         <div className="relative z-10 flex items-center justify-between gap-2 px-4 pt-4 pb-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#ec008c] px-3 py-1 text-[11px] font-extrabold tracking-wide text-white">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#ec008c] px-3 py-1 text-[11px] font-extrabold tracking-wide text-white tu-glow-pink">
               <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
               LIVE
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-bold text-white border border-white/10 tabular-nums">
+            <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-md border border-white/10 tabular-nums">
               <Eye className="h-3.5 w-3.5 text-white/90" />
               {formatCompactCount(activeStream.viewerCount)}
             </span>
@@ -215,7 +215,7 @@ export function LiveScreen({
             <button
               type="button"
               onClick={() => onSelectStream(null)}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/75 cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md hover:bg-black/75 cursor-pointer"
               aria-label="Leave LIVE"
             >
               <X className="h-5 w-5" />
@@ -228,7 +228,7 @@ export function LiveScreen({
           <button
             type="button"
             onClick={() => onViewCreatorProfile(activeStream.hostId)}
-            className="flex items-center gap-2 rounded-full bg-black/45 py-1 pl-1 pr-3 border border-white/10 max-w-[260px] cursor-pointer"
+            className="flex items-center gap-2 rounded-full bg-black/45 py-1 pl-1 pr-3 backdrop-blur-md border border-white/10 max-w-[260px] cursor-pointer"
           >
             <CreatorAvatar
               name={activeStream.hostName}
@@ -250,7 +250,7 @@ export function LiveScreen({
         </div>
 
         {!featureGates.liveStreamingEnabled && (
-          <div className="relative z-10 mx-4 mt-2 rounded-xl border border-[#ffb800]/35 bg-black/70 px-3 py-1.5 text-[10px] text-[#fde68a]">
+          <div className="relative z-10 mx-4 mt-2 rounded-xl border border-[#ffb800]/35 bg-black/70 px-3 py-1.5 text-[10px] text-[#fde68a] backdrop-blur-md">
             Live streaming server not connected — local room preview only. Paid gifts stay paused until providers are verified.
           </div>
         )}
@@ -261,16 +261,16 @@ export function LiveScreen({
             {/* Live Comments Stack */}
             <div className="flex-1 max-h-[210px] space-y-2 overflow-y-auto pr-1 no-scrollbar">
               {messages.length === 0 ? (
-                <p className="inline-block rounded-2xl bg-black/45 px-3 py-1.5 text-[11px] text-white/75">
+                <p className="inline-block rounded-2xl bg-black/45 px-3 py-1.5 text-[11px] text-white/75 backdrop-blur-sm">
                   Welcome to {activeStream.hostName}&apos;s LIVE. Say hello!
                 </p>
               ) : (
                 messages.map((m) => (
                   <div
                     key={m.id}
-                    className={`flex items-start gap-2 max-w-[96%] rounded-2xl px-2.5 py-1.5 text-xs ${
+                    className={`flex items-start gap-2 max-w-[96%] rounded-2xl px-2.5 py-1.5 text-xs backdrop-blur-md ${
                       m.gift
-                        ? 'bg-[#ec008c] border border-[#ec008c] text-white'
+                        ? 'bg-gradient-to-r from-[#ec008c]/85 to-[#7c3aed]/85 border border-[#ff79c6]/45 text-white'
                         : 'bg-black/45 text-white/95'
                     }`}
                   >
@@ -316,7 +316,7 @@ export function LiveScreen({
                 <button
                   type="button"
                   onClick={spawnHeart}
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-[#ec008c] text-white active:scale-125 transition cursor-pointer"
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-tr from-[#ec008c] to-[#9333ea] text-white shadow-lg tu-glow-pink active:scale-125 transition cursor-pointer"
                   aria-label="Send heart reaction"
                 >
                   <Heart className="h-5 w-5 fill-white" />
@@ -327,7 +327,7 @@ export function LiveScreen({
 
           {/* Quick Emoji Strip */}
           {showEmojiPicker && (
-            <div className="flex items-center justify-around rounded-2xl border border-[#a855f7]/30 bg-[#12091e]/95 px-2 py-2">
+            <div className="flex items-center justify-around rounded-2xl border border-[#a855f7]/30 bg-[#12091e]/95 px-2 py-2 backdrop-blur-md">
               {QUICK_EMOJIS.map((em) => (
                 <button
                   key={em}
@@ -346,7 +346,7 @@ export function LiveScreen({
 
           {/* Bottom Input Bar: Add a comment... + Emoji + Pink Square Gift Button */}
           <div className="flex items-center gap-2">
-            <div className="flex flex-1 items-center gap-2 rounded-full border border-white/15 bg-[#12091e]/85 pl-4 pr-1.5 py-1.5 focus-within:border-[#ec008c]">
+            <div className="flex flex-1 items-center gap-2 rounded-full border border-white/15 bg-[#12091e]/85 pl-4 pr-1.5 py-1.5 backdrop-blur-md focus-within:border-[#ec008c]">
               <input
                 value={chatDraft}
                 onChange={(e) => setChatDraft(e.target.value)}
@@ -392,7 +392,7 @@ export function LiveScreen({
                 }
                 setShowGiftSheet(true);
               }}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#ec008c] text-white active:scale-95 transition cursor-pointer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#ec008c] to-[#ff2aa3] text-white tu-glow-pink active:scale-95 transition cursor-pointer"
               aria-label={strings.sendGift}
             >
               <Gift className="h-5 w-5" />
@@ -403,7 +403,7 @@ export function LiveScreen({
         {/* Gift Picker Sheet */}
         {showGiftSheet && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70">
-            <div className="w-full max-w-[460px] space-y-4 rounded-t-2xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
+            <div className="w-full max-w-[460px] space-y-4 rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="font-display text-lg font-bold">
@@ -573,7 +573,7 @@ export function LiveScreen({
                 onClick={() => setLiveMode(mode.id)}
                 className={`flex w-full items-center gap-3.5 rounded-2xl px-4 py-3.5 text-left transition cursor-pointer ${
                   selected
-                    ? 'border border-[#ec008c] bg-[#180e26]'
+                    ? 'border border-[#ec008c]/85 bg-gradient-to-r from-[#241038] to-[#1a0b29] shadow-[0_0_22px_rgba(236,0,140,0.25)]'
                     : 'border border-[#a855f7]/20 bg-[#12091e] hover:border-[#a855f7]/45'
                 }`}
               >
@@ -618,7 +618,7 @@ export function LiveScreen({
                 setShowGoLive(false);
               }
             }}
-            className="flex h-13 w-full items-center justify-center gap-2 rounded-lg bg-[#ec008c] font-display text-sm font-semibold text-white transition hover:brightness-110 active:scale-[0.98] cursor-pointer"
+            className="flex h-13 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] font-display text-base font-extrabold text-white tu-glow-pink transition hover:brightness-110 active:scale-[0.98] cursor-pointer"
           >
             <Radio className="h-5 w-5" />
             <span>Start LIVE</span>
@@ -683,7 +683,7 @@ export function LiveScreen({
           <button
             type="button"
             onClick={() => setShowGoLive(true)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#ec008c] px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#ec008c] px-3.5 py-1.5 text-xs font-bold text-white tu-glow-pink cursor-pointer"
           >
             <Radio className="h-3.5 w-3.5" />
             <span>{strings.goLive}</span>
@@ -692,7 +692,7 @@ export function LiveScreen({
 
         {/* Rounded Pill Search Input */}
         <div className="mt-4 flex items-center gap-2">
-          <div className="flex flex-1 items-center gap-2 rounded-full border border-[#a855f7]/30 bg-white/10 px-4 py-2.5">
+          <div className="flex flex-1 items-center gap-2 rounded-full border border-[#a855f7]/30 bg-white/10 px-4 py-2.5 backdrop-blur-md">
             <Search className="h-4 w-4 shrink-0 text-white/60" />
             <input
               value={query}
@@ -704,7 +704,7 @@ export function LiveScreen({
           <button
             type="button"
             onClick={() => setSelectedTab(selectedTab === 'Live' ? 'Explore' : 'Live')}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#a855f7]/30 bg-white/10 text-white cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#a855f7]/30 bg-white/10 text-white backdrop-blur-md cursor-pointer"
             aria-label="Filter"
           >
             <SlidersHorizontal className="h-4 w-4" />
@@ -722,7 +722,7 @@ export function LiveScreen({
                 onClick={() => setSelectedTab(tab)}
                 className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-bold transition cursor-pointer ${
                   active
-                    ? 'bg-[#ec008c] text-white'
+                    ? 'bg-[#ec008c] text-white tu-glow-pink'
                     : 'bg-white/10 text-white/80 hover:bg-white/20'
                 }`}
               >
@@ -774,7 +774,7 @@ export function LiveScreen({
                     size={56}
                     isLiveRing
                   />
-                  <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-[#ec008c] px-1.5 py-[1px] text-[8px] font-bold text-white">
+                  <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-[#ec008c] px-1.5 py-[1px] text-[8px] font-extrabold text-white">
                     LIVE
                   </span>
                 </div>
@@ -805,7 +805,7 @@ export function LiveScreen({
                   key={post.id}
                   type="button"
                   onClick={onOpenFeed}
-                  className="relative aspect-[3/4] overflow-hidden rounded-lg border border-[#a855f7]/25 bg-[#12091e] text-left cursor-pointer"
+                  className="relative aspect-[3/4] overflow-hidden rounded-[22px] border border-[#a855f7]/25 bg-[#12091e] text-left cursor-pointer"
                 >
                   <PostMediaGraphic
                     mediaUrl={post.mediaUrl}
@@ -846,7 +846,7 @@ export function LiveScreen({
                       ? onSelectStream(creatorLive.id)
                       : onViewCreatorProfile(creator.userId)
                   }
-                  className="relative aspect-[3/4] overflow-hidden rounded-lg border border-[#a855f7]/25 bg-[#12091e] text-left cursor-pointer group"
+                  className="relative aspect-[3/4] overflow-hidden rounded-[22px] border border-[#a855f7]/25 bg-[#12091e] text-left cursor-pointer group"
                 >
                   <img
                     src={creator.avatarUrl || '/images/img_hero_creator.jpg'}
@@ -854,7 +854,7 @@ export function LiveScreen({
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#ec008c]/85 via-black/15 to-transparent opacity-90" />
                   <div className="absolute bottom-3 left-3 right-3">
                     <div className="flex items-center gap-1.5">
                       <span
@@ -866,7 +866,7 @@ export function LiveScreen({
                         {creatorLive ? 'LIVE' : 'Active'}
                       </span>
                     </div>
-                    <p className="mt-0.5 flex items-center truncate font-display text-sm font-bold text-white">
+                    <p className="mt-0.5 flex items-center truncate font-display text-sm font-extrabold text-white">
                       <span className="truncate">{creator.displayName}</span>
                       <CreatorBadgesRow
                         verified={creator.verified}

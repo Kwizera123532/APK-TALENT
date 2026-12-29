@@ -1,267 +1,221 @@
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
+import type { AccountStatus, AuthSession, UserRole } from '../types/talent';
+import { ROLE_HIERARCHY } from '../utils/securityPolicy';
 import {
-  ADMIN_EMAIL,
-  OFFICIAL_APP_ICON,
-  type AppLanguage,
-  type AuthSession,
-  type UserRole,
-} from '../types/talent';
-import { isValidHandle, normalizeHandle } from '../utils/authValidators';
-import { isSafeAvatarSrc } from '../utils/securityPolicy';
-import { getVerifiedSupabaseClient } from './supabaseClient';
+  getPreferredHandleFromUser,
+  getSupabaseAuthConfigError,
+  getSupabaseClient,
+  mapSupabaseUserToAuthSession,
+} from './supabaseClient';
 import {
-  TALENT_UNBOUND_SUPABASE_PROJECT_REF,
+  callTalentUnboundEdgeFunction,
   resolveRuntimeSupabaseConfig,
 } from './supabaseConfig';
 
-const VALID_ROLES = new Set<UserRole>([
-  'SUPER_ADMIN',
-  'ADMIN',
-  'GRSEI_ADMIN',
-  'FINANCE_ADMIN',
-  'CONTENT_MANAGER',
-  'MODERATOR',
-  'SUPPORT_AGENT',
-  'CREATOR',
-  'USER',
-]);
-
-export interface SupabaseAuthStatus {
-  configured: boolean;
-  isolated: boolean;
-  projectRef: string;
-  keySource: 'publishable' | 'anon' | 'none';
-  warning?: string;
-  error?: string;
+export interface ServerRoleState {
+  role: UserRole;
+  verifiedCreator: boolean;
+  suspended: boolean;
+  accountStatus: AccountStatus;
 }
+
+export const DEFAULT_ROLE_STATE: ServerRoleState = {
+  role: 'CREATOR',
+  verifiedCreator: false,
+  suspended: false,
+  accountStatus: 'ACTIVE',
+};
 
 export interface SupabaseAuthResult {
   ok: boolean;
-  session: Session | null;
-  user: User | null;
+  session?: AuthSession;
+  accessToken?: string;
+  user?: User;
+  preferredHandle?: string;
+  roleState?: ServerRoleState;
+  assuranceLevel?: 'aal1' | 'aal2' | 'unknown';
   needsEmailConfirmation?: boolean;
+  emailConfirmed?: boolean;
   message?: string;
   error?: string;
 }
 
-export interface VerifiedServerRoleState {
-  found: boolean;
-  role: UserRole;
-  suspended: boolean;
-  verifiedCreator: boolean;
-  error?: string;
+export function normalizeHandleInput(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 24);
+  return cleaned ? `@${cleaned}` : '';
 }
 
-export interface BootstrapClaimResult {
-  ok: boolean;
-  status: number;
-  role?: UserRole;
-  code?: string;
-  message?: string;
-  error?: string;
+export function isValidEmailInput(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
-async function resolveAuthClient(
-  explicitClient?: SupabaseClient | null,
-): Promise<SupabaseClient | null> {
-  if (explicitClient !== undefined) return explicitClient;
-  return getVerifiedSupabaseClient();
+export function extractJwtAssuranceLevel(
+  accessToken: string | null | undefined,
+): 'aal1' | 'aal2' | 'unknown' {
+  if (!accessToken || typeof accessToken !== 'string') return 'unknown';
+  const parts = accessToken.split('.');
+  if (parts.length !== 3) return 'unknown';
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const decoded = atob(padded);
+    const payload = JSON.parse(decoded) as { aal?: unknown };
+    if (payload.aal === 'aal2') return 'aal2';
+    if (payload.aal === 'aal1') return 'aal1';
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
 }
 
-export function getSupabaseAuthStatus(): SupabaseAuthStatus {
-  const cfg = resolveRuntimeSupabaseConfig();
-  return {
-    configured: cfg.configured,
-    isolated: cfg.isolated,
-    projectRef: TALENT_UNBOUND_SUPABASE_PROJECT_REF,
-    keySource: cfg.keySource,
-    warning: cfg.warning,
-    error: cfg.error,
-  };
-}
+export function mapSupabaseAuthError(err: unknown): string {
+  const raw =
+    err && typeof err === 'object' && 'message' in err
+      ? String((err as { message: unknown }).message ?? '')
+      : typeof err === 'string'
+        ? err
+        : '';
+  const msg = raw.trim();
+  const lower = msg.toLowerCase();
 
-export function isSupabaseAuthConfigured(): boolean {
-  const cfg = resolveRuntimeSupabaseConfig();
-  return cfg.isolated && cfg.configured;
+  if (!msg) return 'Authentication request failed. Please try again.';
+  if (lower.includes('invalid login credentials')) {
+    return 'Invalid email or password. If you already have an account, check your credentials and try again.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Please verify your email address first. Check your inbox or resend the verification email below.';
+  }
+  if (lower.includes('user already registered') || lower.includes('already been registered')) {
+    return 'An account with this email already exists. Please sign in instead — do not create a duplicate account.';
+  }
+  if (lower.includes('password should be at least') || lower.includes('weak password')) {
+    return 'Please choose a stronger password (at least 8 characters recommended).';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many requests')) {
+    return 'Too many attempts. Please wait a moment before trying again.';
+  }
+  if (lower.includes('failed to fetch') || lower.includes('network')) {
+    return 'Network error contacting Supabase Auth. Check your connection and try again.';
+  }
+  if (lower.includes('invalid email') || lower.includes('unable to validate email')) {
+    return 'Please enter a valid email address.';
+  }
+  if (lower.includes('signups not allowed')) {
+    return 'New account registrations are temporarily paused.';
+  }
+  return msg;
 }
 
 function getSafeAuthRedirectUrl(): string | undefined {
   if (typeof window === 'undefined' || !window.location?.origin) return undefined;
-  return `${window.location.origin}/`;
+  return `${window.location.origin}${window.location.pathname}`;
 }
 
-export function mapSupabaseAuthError(
-  rawError: unknown,
-  lang: AppLanguage = 'en',
-): string {
-  const isSw = lang === 'sw';
-  const msg =
-    rawError instanceof Error
-      ? rawError.message
-      : typeof rawError === 'object' && rawError !== null && 'message' in rawError
-        ? String((rawError as { message?: unknown }).message ?? '')
-        : String(rawError ?? '');
-  const lower = msg.toLowerCase();
+/**
+ * Reads the authenticated user's authoritative role from public.tu_user_roles.
+ * SECURITY:
+ * - Never trusts email strings or client metadata for elevated roles.
+ * - Fails closed to non-privileged CREATOR role on missing rows or errors.
+ */
+export async function fetchServerVerifiedRole(
+  client: SupabaseClient,
+  userId: string,
+): Promise<ServerRoleState> {
+  if (!userId) return DEFAULT_ROLE_STATE;
+  try {
+    const { data, error } = await client
+      .from('tu_user_roles')
+      .select('role, account_status, suspended, verified_creator')
+      .eq('user_id', userId)
+      .maybeSingle();
 
-  if (lower.includes('invalid api key') || lower.includes('no api key found')) {
-    return isSw
-      ? `Ufunguo wa Supabase (VITE_SUPABASE_PUBLISHABLE_KEY) umekataliwa na mradi ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}. Hakikisha umenakili Publishable key sahihi kutoka Supabase Dashboard.`
-      : `Supabase rejected the configured API key (HTTP 401 Invalid API key) for project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}. Verify VITE_SUPABASE_PUBLISHABLE_KEY matches the active Publishable key in Supabase Dashboard → Settings → API Keys.`;
+    if (error || !data) {
+      return DEFAULT_ROLE_STATE;
+    }
+
+    const rawRole = String((data as { role?: unknown }).role ?? 'CREATOR');
+    const role: UserRole =
+      rawRole in ROLE_HIERARCHY ? (rawRole as UserRole) : 'CREATOR';
+    const rawStatus = String(
+      (data as { account_status?: unknown }).account_status ?? 'ACTIVE',
+    );
+    const accountStatus: AccountStatus =
+      rawStatus === 'RESTRICTED' ||
+      rawStatus === 'SUSPENDED' ||
+      rawStatus === 'BANNED'
+        ? rawStatus
+        : 'ACTIVE';
+
+    return {
+      role,
+      verifiedCreator: Boolean((data as { verified_creator?: unknown }).verified_creator),
+      suspended: Boolean((data as { suspended?: unknown }).suspended) || accountStatus === 'SUSPENDED' || accountStatus === 'BANNED',
+      accountStatus,
+    };
+  } catch {
+    return DEFAULT_ROLE_STATE;
   }
-  if (lower.includes('invalid login credentials') || lower.includes('invalid_credentials')) {
-    return isSw
-      ? 'Barua pepe au nenosiri si sahihi.'
-      : 'Invalid email or password.';
-  }
-  if (lower.includes('email not confirmed') || lower.includes('email_not_confirmed')) {
-    return isSw
-      ? 'Tafadhali thibitisha barua pepe yako kupitia kiungo tulichokutumia kabla ya kuingia.'
-      : 'Please confirm your email address using the verification link before signing in.';
-  }
-  if (lower.includes('user already registered') || lower.includes('already exists') || lower.includes('email_exists')) {
-    return isSw
-      ? 'Barua pepe hii tayari ina akaunti. Tafadhali ingia (Log In).'
-      : 'An account with this email already exists. Please sign in instead.';
-  }
-  if (lower.includes('rate limit') || lower.includes('too many requests')) {
-    return isSw
-      ? 'Majaribio mengi sana kwa muda mfupi. Tafadhali subiri kidogo na ujaribu tena.'
-      : 'Too many attempts. Please wait a moment and try again.';
-  }
-  if (lower.includes('password should be at least') || lower.includes('weak password')) {
-    return isSw
-      ? 'Nenosiri lazima liwe na angalau herufi 6 na liwe imara.'
-      : 'Password must be at least 6 characters and meet security rules.';
-  }
-  if (lower.includes('signup is disabled') || lower.includes('signups not allowed')) {
-    return isSw
-      ? 'Usajili mpya umesitishwa kwa muda kwenye seva.'
-      : 'New sign-ups are currently disabled on the server.';
-  }
-  if (lower.includes('failed to fetch') || lower.includes('network') || lower.includes('timeout')) {
-    return isSw
-      ? 'Hitilafu ya mtandao kuwasiliana na Supabase Auth. Angalia intaneti yako.'
-      : 'Network error contacting Supabase Auth. Please check your connection.';
-  }
-  return msg.trim() || (isSw ? 'Hitilafu ya uthibitishaji imetokea.' : 'Authentication failed. Please try again.');
 }
 
-export function missingSupabaseConfigMessage(lang: AppLanguage = 'en'): string {
-  const cfg = resolveRuntimeSupabaseConfig();
-  if (!cfg.isolated && cfg.error) return cfg.error;
-  if (cfg.error) return cfg.error;
-  return lang === 'sw'
-    ? `Uthibitishaji wa Supabase haujasanidiwa. Weka VITE_SUPABASE_PUBLISHABLE_KEY ya mradi ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}.`
-    : `Supabase Auth is not configured yet. Set VITE_SUPABASE_PUBLISHABLE_KEY for project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF} to sign in or create an account.`;
-}
-
-export function mapSupabaseUserToSession(session: Session): {
-  authSession: AuthSession;
-  preferredHandle: string;
-} {
+export async function hydrateFromSupabaseSession(
+  client: SupabaseClient,
+  session: Session,
+): Promise<SupabaseAuthResult> {
   const user = session.user;
-  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-  const rawName = typeof meta.display_name === 'string'
-    ? meta.display_name
-    : typeof meta.full_name === 'string'
-      ? meta.full_name
-      : user.email?.split('@')[0] ?? 'Creator';
-  const rawHandle = typeof meta.handle === 'string' ? meta.handle : '';
-  const rawAvatar = typeof meta.avatar_url === 'string' ? meta.avatar_url.trim() : '';
-  const safeAvatar = rawAvatar && isSafeAvatarSrc(rawAvatar) ? rawAvatar : OFFICIAL_APP_ICON;
-
-  const expiresAtMs = session.expires_at
-    ? session.expires_at * 1000
-    : Date.now() + 1000 * 60 * 60;
-
+  if (!user?.id) {
+    return { ok: false, error: 'Active Supabase session is missing user information.' };
+  }
+  const roleState = await fetchServerVerifiedRole(client, user.id);
+  const authSession = mapSupabaseUserToAuthSession(user, session.expires_at ?? null);
   return {
-    authSession: {
-      uid: user.id,
-      email: (user.email ?? '').trim().toLowerCase(),
-      displayName: rawName.trim().slice(0, 80) || 'Creator',
-      photoUrl: safeAvatar,
-      sessionToken: session.access_token,
-      issuedAt: Date.now(),
-      expiresAt: expiresAtMs,
-    },
-    preferredHandle: normalizeHandle(rawHandle),
+    ok: true,
+    session: authSession,
+    accessToken: session.access_token,
+    user,
+    preferredHandle: getPreferredHandleFromUser(user),
+    roleState,
+    assuranceLevel: extractJwtAssuranceLevel(session.access_token),
+    emailConfirmed: Boolean(user.email_confirmed_at),
   };
 }
 
-export async function signUpWithSupabase(input: {
-  displayName: string;
-  handle: string;
-  email: string;
-  password: string;
-  lang?: AppLanguage;
-  client?: SupabaseClient | null;
-}): Promise<SupabaseAuthResult> {
-  const lang = input.lang ?? 'en';
-  const isSw = lang === 'sw';
+export async function signUpWithSupabase(
+  input: {
+    displayName: string;
+    handle: string;
+    email: string;
+    password: string;
+  },
+  deps?: { client?: SupabaseClient | null },
+): Promise<SupabaseAuthResult> {
   const displayName = input.displayName.trim().slice(0, 80);
+  const handle = normalizeHandleInput(input.handle);
   const email = input.email.trim().toLowerCase();
-  const handle = normalizeHandle(input.handle);
   const password = input.password;
 
-  if (!displayName || displayName.length < 2) {
-    return {
-      ok: false,
-      session: null,
-      user: null,
-      error: isSw
-        ? 'Jina la akaunti linahitajika (angalau herufi 2).'
-        : 'Display name must be at least 2 characters.',
-    };
+  if (displayName.length < 2) {
+    return { ok: false, error: 'Display name must be at least 2 characters.' };
   }
-  if (!isValidHandle(handle)) {
-    return {
-      ok: false,
-      session: null,
-      user: null,
-      error: isSw
-        ? 'Username (@handle) lazima iwe na angalau herufi 3.'
-        : 'Username (@handle) must be at least 3 characters and contain a letter.',
-    };
+  if (handle.length < 4) {
+    return { ok: false, error: 'Username (@handle) must be at least 3 characters.' };
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return {
-      ok: false,
-      session: null,
-      user: null,
-      error: isSw
-        ? 'Ingiza barua pepe (email) sahihi.'
-        : 'Please enter a valid email address.',
-    };
+  if (!isValidEmailInput(email)) {
+    return { ok: false, error: 'Please enter a valid email address.' };
   }
   if (password.length < 6) {
-    return {
-      ok: false,
-      session: null,
-      user: null,
-      error: isSw
-        ? 'Nenosiri lazima liwe na angalau herufi 6.'
-        : 'Password must be at least 6 characters.',
-    };
-  }
-  // Never attempt to register a duplicate official owner account from the UI.
-  if (email === ADMIN_EMAIL.toLowerCase()) {
-    return {
-      ok: false,
-      session: null,
-      user: null,
-      error: isSw
-        ? 'Akaunti rasmi ya mmiliki tayari ipo. Tafadhali tumia Ingia (Log In).'
-        : 'The official owner account already exists in Supabase Auth. Please use Log In instead of creating a duplicate account.',
-    };
+    return { ok: false, error: 'Password must be at least 6 characters.' };
   }
 
-  const client = await resolveAuthClient(input.client);
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
   if (!client) {
     return {
       ok: false,
-      session: null,
-      user: null,
-      error: missingSupabaseConfigMessage(lang),
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
     };
   }
 
@@ -270,87 +224,67 @@ export async function signUpWithSupabase(input: {
       email,
       password,
       options: {
-        emailRedirectTo: getSafeAuthRedirectUrl(),
         data: {
           display_name: displayName,
           handle,
         },
+        emailRedirectTo: getSafeAuthRedirectUrl(),
       },
     });
+
     if (error) {
+      return { ok: false, error: mapSupabaseAuthError(error) };
+    }
+
+    if (!data.user) {
+      return { ok: false, error: 'Account could not be created. Please try again.' };
+    }
+
+    // Supabase returns empty identities array when email already exists and confirmations are enabled.
+    if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
       return {
         ok: false,
-        session: null,
-        user: null,
-        error: mapSupabaseAuthError(error, lang),
+        error:
+          'An account with this email already exists. Please sign in instead — do not create a duplicate account.',
       };
     }
-    // Supabase returns a synthetic user with empty identities array when email already exists
-    if (
-      data.user &&
-      Array.isArray(data.user.identities) &&
-      data.user.identities.length === 0
-    ) {
+
+    // Email confirmation required: do NOT create an unverified logged-in session.
+    if (!data.session) {
       return {
-        ok: false,
-        session: null,
-        user: null,
-        error: isSw
-          ? 'Barua pepe hii tayari ina akaunti. Tafadhali ingia (Log In).'
-          : 'An account with this email already exists. Please use Log In instead.',
+        ok: true,
+        needsEmailConfirmation: true,
+        emailConfirmed: false,
+        message:
+          'Account created! Please check your email to confirm your address before signing in.',
       };
     }
-    const needsEmailConfirmation = Boolean(data.user && !data.session);
-    return {
-      ok: true,
-      session: data.session ?? null,
-      user: data.user ?? null,
-      needsEmailConfirmation,
-      message: needsEmailConfirmation
-        ? isSw
-          ? 'Akaunti imeundwa! Angalia barua pepe yako kuthibitisha akaunti kabla ya kuingia.'
-          : 'Account created! Please check your email and click the confirmation link before signing in.'
-        : undefined,
-    };
+
+    return hydrateFromSupabaseSession(client, data.session);
   } catch (err) {
-    return {
-      ok: false,
-      session: null,
-      user: null,
-      error: mapSupabaseAuthError(err, lang),
-    };
+    return { ok: false, error: mapSupabaseAuthError(err) };
   }
 }
 
-export async function signInWithSupabase(input: {
-  email: string;
-  password: string;
-  lang?: AppLanguage;
-  client?: SupabaseClient | null;
-}): Promise<SupabaseAuthResult> {
-  const lang = input.lang ?? 'en';
-  const isSw = lang === 'sw';
+export async function signInWithSupabase(
+  input: { email: string; password: string },
+  deps?: { client?: SupabaseClient | null },
+): Promise<SupabaseAuthResult> {
   const email = input.email.trim().toLowerCase();
   const password = input.password;
 
-  if (!email || !password) {
-    return {
-      ok: false,
-      session: null,
-      user: null,
-      error: isSw
-        ? 'Ingiza barua pepe na nenosiri.'
-        : 'Please enter both email and password.',
-    };
+  if (!isValidEmailInput(email)) {
+    return { ok: false, error: 'Please enter a valid email address.' };
+  }
+  if (!password) {
+    return { ok: false, error: 'Please enter your password.' };
   }
 
-  const client = await resolveAuthClient(input.client);
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
   if (!client) {
     return {
       ok: false,
-      session: null,
-      user: null,
-      error: missingSupabaseConfigMessage(lang),
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
     };
   }
 
@@ -360,365 +294,172 @@ export async function signInWithSupabase(input: {
       password,
     });
     if (error) {
+      return { ok: false, error: mapSupabaseAuthError(error) };
+    }
+    if (!data.session) {
       return {
         ok: false,
-        session: null,
-        user: null,
-        error: mapSupabaseAuthError(error, lang),
+        error: 'Sign-in succeeded but no active session was returned. Verify your email and try again.',
       };
     }
-    if (!data.session || !data.user) {
-      return {
-        ok: false,
-        session: null,
-        user: null,
-        error: isSw
-          ? 'Imeshindikana kuanzisha kipindi cha Supabase Auth.'
-          : 'Supabase Auth did not return an active session.',
-      };
-    }
-    return {
-      ok: true,
-      session: data.session,
-      user: data.user,
-    };
+    return hydrateFromSupabaseSession(client, data.session);
   } catch (err) {
-    return {
-      ok: false,
-      session: null,
-      user: null,
-      error: mapSupabaseAuthError(err, lang),
-    };
+    return { ok: false, error: mapSupabaseAuthError(err) };
   }
 }
 
 export async function signOutFromSupabase(
-  client?: SupabaseClient | null,
+  deps?: { client?: SupabaseClient | null },
 ): Promise<{ ok: boolean; error?: string }> {
-  const resolved = await resolveAuthClient(client);
-  if (!resolved) return { ok: true };
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
+  if (!client) {
+    return { ok: true };
+  }
   try {
-    const { error } = await resolved.auth.signOut();
-    if (error) return { ok: false, error: error.message };
+    const { error } = await client.auth.signOut();
+    if (error) {
+      return { ok: false, error: mapSupabaseAuthError(error) };
+    }
     return { ok: true };
   } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : 'Sign-out failed.',
-    };
+    return { ok: false, error: mapSupabaseAuthError(err) };
   }
 }
 
-export async function requestPasswordReset(
-  rawEmail: string,
-  lang: AppLanguage = 'en',
-  client?: SupabaseClient | null,
+export async function resendVerificationEmail(
+  email: string,
+  deps?: { client?: SupabaseClient | null },
 ): Promise<{ ok: boolean; message?: string; error?: string }> {
-  const isSw = lang === 'sw';
-  const email = rawEmail.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  const normalized = email.trim().toLowerCase();
+  if (!isValidEmailInput(normalized)) {
+    return { ok: false, error: 'Enter your account email first to resend verification.' };
+  }
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
+  if (!client) {
     return {
       ok: false,
-      error: isSw
-        ? 'Ingiza barua pepe sahihi kwanza.'
-        : 'Enter a valid email address first.',
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
     };
   }
-  const resolved = await resolveAuthClient(client);
-  if (!resolved) {
-    return { ok: false, error: missingSupabaseConfigMessage(lang) };
-  }
   try {
-    const { error } = await resolved.auth.resetPasswordForEmail(email, {
-      redirectTo: getSafeAuthRedirectUrl(),
+    const { error } = await client.auth.resend({
+      type: 'signup',
+      email: normalized,
+      options: { emailRedirectTo: getSafeAuthRedirectUrl() },
     });
-    if (error) {
-      return { ok: false, error: mapSupabaseAuthError(error, lang) };
-    }
+    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
     return {
       ok: true,
-      message: isSw
-        ? 'Kama barua pepe hiyo ina akaunti, tumetuma kiungo cha kubadili nenosiri.'
-        : 'If an account exists for this email, a password reset link has been sent.',
+      message: 'Verification email sent. Check your inbox and spam folder.',
     };
   } catch (err) {
-    return { ok: false, error: mapSupabaseAuthError(err, lang) };
+    return { ok: false, error: mapSupabaseAuthError(err) };
   }
 }
 
-export async function updatePasswordWithSupabase(
-  newPassword: string,
-  lang: AppLanguage = 'en',
-  client?: SupabaseClient | null,
-): Promise<{ ok: boolean; error?: string }> {
-  const isSw = lang === 'sw';
-  if (!newPassword || newPassword.length < 6) {
-    return {
-      ok: false,
-      error: isSw
-        ? 'Nenosiri jipya lazima liwe na angalau herufi 6.'
-        : 'New password must be at least 6 characters.',
-    };
-  }
-  const resolved = await resolveAuthClient(client);
-  if (!resolved) {
-    return { ok: false, error: missingSupabaseConfigMessage(lang) };
-  }
-  try {
-    const { error } = await resolved.auth.updateUser({ password: newPassword });
-    if (error) {
-      return { ok: false, error: mapSupabaseAuthError(error, lang) };
-    }
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: mapSupabaseAuthError(err, lang) };
-  }
-}
-
-export async function verifyCurrentPasswordWithSupabase(
+export async function sendPasswordResetEmail(
   email: string,
-  password: string,
-  lang: AppLanguage = 'en',
-  client?: SupabaseClient | null,
-): Promise<{ ok: boolean; error?: string }> {
-  const isSw = lang === 'sw';
-  const normalizedEmail = email.trim().toLowerCase();
-  if (!normalizedEmail || !password) {
+  deps?: { client?: SupabaseClient | null },
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const normalized = email.trim().toLowerCase();
+  if (!isValidEmailInput(normalized)) {
+    return { ok: false, error: 'Enter your account email first to reset your password.' };
+  }
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
+  if (!client) {
     return {
       ok: false,
-      error: isSw
-        ? 'Ingiza nenosiri lako la sasa kuthibitisha.'
-        : 'Enter your current password to confirm.',
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
     };
   }
-  const resolved = await resolveAuthClient(client);
-  if (!resolved) {
-    return { ok: false, error: missingSupabaseConfigMessage(lang) };
-  }
   try {
-    const { data, error } = await resolved.auth.signInWithPassword({
-      email: normalizedEmail,
-      password,
+    const { error } = await client.auth.resetPasswordForEmail(normalized, {
+      redirectTo: getSafeAuthRedirectUrl(),
     });
-    if (error || !data.user || (data.user.email ?? '').toLowerCase() !== normalizedEmail) {
-      return {
-        ok: false,
-        error: isSw
-          ? 'Nenosiri halilingani na akaunti yako ya Supabase.'
-          : 'Password does not match your Supabase account.',
-      };
-    }
-    return { ok: true };
+    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
+    return {
+      ok: true,
+      message: 'If an account exists for that email, a password reset link has been sent.',
+    };
   } catch (err) {
-    return { ok: false, error: mapSupabaseAuthError(err, lang) };
+    return { ok: false, error: mapSupabaseAuthError(err) };
   }
 }
 
-/**
- * Fetches authoritative role state strictly from `public.tu_user_roles` via RLS.
- * Never elevates privileges based on email address or client metadata.
- */
-export async function fetchServerRoleState(
-  userId: string,
-  client?: SupabaseClient | null,
-): Promise<VerifiedServerRoleState> {
-  if (!userId) {
-    return { found: false, role: 'CREATOR', suspended: false, verifiedCreator: false };
-  }
-  const resolved = await resolveAuthClient(client);
-  if (!resolved) {
-    return {
-      found: false,
-      role: 'CREATOR',
-      suspended: false,
-      verifiedCreator: false,
-      error: 'Supabase client not configured.',
-    };
-  }
-
-  try {
-    const primary = await resolved
-      .from('tu_user_roles')
-      .select('role, suspended, verified_creator')
-      .eq('user_id', userId)
-      .maybeSingle();
-
-    let rowData: Record<string, unknown> | null = (primary.data as Record<string, unknown> | null) ?? null;
-    let queryError = primary.error;
-
-    if (
-      queryError &&
-      (queryError.code === '42703' ||
-        /does not exist|could not find|schema cache/i.test(queryError.message ?? ''))
-    ) {
-      const secondary = await resolved
-        .from('tu_user_roles')
-        .select('role, account_status')
-        .eq('user_id', userId)
-        .maybeSingle();
-      if (!secondary.error) {
-        rowData = (secondary.data as Record<string, unknown> | null) ?? null;
-        queryError = null;
-      } else {
-        const minimal = await resolved
-          .from('tu_user_roles')
-          .select('role')
-          .eq('user_id', userId)
-          .maybeSingle();
-        if (!minimal.error) {
-          rowData = (minimal.data as Record<string, unknown> | null) ?? null;
-          queryError = null;
-        } else {
-          queryError = minimal.error;
-        }
-      }
-    }
-
-    if (queryError) {
-      return {
-        found: false,
-        role: 'USER',
-        suspended: false,
-        verifiedCreator: false,
-        error: queryError.message,
-      };
-    }
-    if (!rowData) {
-      return {
-        found: false,
-        role: 'USER',
-        suspended: false,
-        verifiedCreator: false,
-      };
-    }
-    const rawRole = String(rowData.role ?? '') as UserRole;
-    const role: UserRole = VALID_ROLES.has(rawRole) ? rawRole : 'USER';
-    const accountStatus = String(rowData.account_status ?? '').toUpperCase();
-    const suspended =
-      'suspended' in rowData
-        ? Boolean(rowData.suspended)
-        : accountStatus === 'SUSPENDED' || accountStatus === 'BANNED';
-    return {
-      found: true,
-      role,
-      suspended,
-      verifiedCreator: Boolean(rowData.verified_creator),
-    };
-  } catch (err) {
-    return {
-      found: false,
-      role: 'USER',
-      suspended: false,
-      verifiedCreator: false,
-      error: err instanceof Error ? err.message : 'Role lookup failed.',
-    };
-  }
+export interface BootstrapClaimResponse {
+  ok: boolean;
+  role?: UserRole;
+  email?: string;
+  message?: string;
+  code?: string;
+  error?: string;
 }
 
 /**
- * Calls the same-origin server proxy `/api/auth/bootstrap-super-admin`, which forwards
- * the verified Supabase Bearer JWT and owner-supplied one-time token strictly to the
- * pinned `bootstrap-super-admin` Edge Function.
+ * Calls the deployed one-time `bootstrap-super-admin` Edge Function.
  *
  * SECURITY:
- * - TU_SUPER_ADMIN_BOOTSTRAP_TOKEN is NEVER bundled or read from VITE_* env vars.
- * - Callers MUST re-query `tu_user_roles` after success to confirm server state.
+ * - Never bundles, stores, or reads `TU_SUPER_ADMIN_BOOTSTRAP_TOKEN` from env.
+ * - Requires the verified owner's live Supabase JWT AND the server-side token
+ *   entered interactively by the owner at claim time.
  */
-export async function claimOfficialSuperAdmin(params: {
-  accessToken: string;
-  bootstrapToken: string;
-  fetchImpl?: typeof fetch;
-}): Promise<BootstrapClaimResult> {
-  const accessToken = params.accessToken.trim();
-  const bootstrapToken = params.bootstrapToken.trim();
-  if (!accessToken) {
+export async function claimSuperAdminWithBootstrapToken(
+  accessToken: string,
+  bootstrapToken: string,
+  deps?: {
+    invoke?: typeof callTalentUnboundEdgeFunction;
+  },
+): Promise<{ ok: boolean; role?: UserRole; message?: string; status: number; error?: string }> {
+  const cleanJwt = accessToken.trim();
+  const cleanToken = bootstrapToken.trim();
+
+  if (!cleanJwt) {
     return {
       ok: false,
       status: 401,
       error: 'Sign in with your verified Supabase Auth account first.',
     };
   }
-  if (bootstrapToken.length < 24) {
+  if (cleanToken.length < 24) {
     return {
       ok: false,
       status: 400,
-      code: 'TOKEN_TOO_SHORT',
-      error: 'Bootstrap token must be at least 24 characters.',
+      error: 'Enter the full one-time bootstrap token (minimum 24 characters).',
     };
   }
 
-  const doFetch = params.fetchImpl ?? fetch;
-  try {
-    const res = await doFetch('/api/auth/bootstrap-super-admin', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({ bootstrapToken }),
-    });
-    let payload: Record<string, unknown> = {};
-    try {
-      payload = (await res.json()) as Record<string, unknown>;
-    } catch {
-      payload = {};
-    }
-    if (!res.ok || payload.ok !== true) {
-      return {
-        ok: false,
-        status: res.status,
-        code: typeof payload.code === 'string' ? payload.code : undefined,
-        error:
-          typeof payload.error === 'string'
-            ? payload.error
-            : `Bootstrap request failed (HTTP ${res.status}).`,
-      };
-    }
-    const roleRaw = String(payload.role ?? '') as UserRole;
-    return {
-      ok: true,
-      status: res.status,
-      role: VALID_ROLES.has(roleRaw) ? roleRaw : undefined,
-      message:
-        typeof payload.message === 'string'
-          ? payload.message
-          : 'Official SUPER_ADMIN claim confirmed.',
-    };
-  } catch {
+  const cfg = resolveRuntimeSupabaseConfig();
+  if (!cfg.isolated) {
+    return { ok: false, status: 0, error: cfg.error ?? 'Supabase project isolation failed.' };
+  }
+  if (!cfg.configured && !deps?.invoke) {
     return {
       ok: false,
       status: 0,
-      error: 'Network error contacting bootstrap endpoint.',
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
     };
   }
-}
 
-export async function fetchBootstrapClaimedStatus(params: {
-  accessToken: string;
-  fetchImpl?: typeof fetch;
-}): Promise<{ checked: boolean; claimed: boolean }> {
-  const accessToken = params.accessToken.trim();
-  if (!accessToken) {
-    return { checked: false, claimed: false };
-  }
-  const doFetch = params.fetchImpl ?? fetch;
-  try {
-    const res = await doFetch('/api/auth/bootstrap-status', {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-      },
-    });
-    if (!res.ok) return { checked: false, claimed: false };
-    const body = (await res.json().catch(() => ({}))) as {
-      checked?: boolean;
-      claimed?: boolean;
-    };
+  const invoke = deps?.invoke ?? callTalentUnboundEdgeFunction;
+  const res = await invoke<BootstrapClaimResponse>('bootstrap-super-admin', {
+    accessToken: cleanJwt,
+    body: { bootstrapToken: cleanToken },
+  });
+
+  if (!res.ok) {
     return {
-      checked: Boolean(body.checked),
-      claimed: Boolean(body.claimed),
+      ok: false,
+      status: res.status,
+      error: res.error ?? 'Super Admin bootstrap request was rejected by the server.',
     };
-  } catch {
-    return { checked: false, claimed: false };
   }
+
+  return {
+    ok: true,
+    status: res.status,
+    role: res.data?.role,
+    message:
+      res.data?.message ??
+      'Official SUPER_ADMIN role verified and bootstrap permanently locked.',
+  };
 }

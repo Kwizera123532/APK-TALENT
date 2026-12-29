@@ -122,7 +122,7 @@ export function SupportCenterView({
           <ArrowLeft className="h-5 w-5" />
         </button>
         <div className="text-center">
-          <h1 className="font-display text-base font-bold text-white">
+          <h1 className="font-display text-base font-extrabold text-white">
             {mode === 'ai' ? 'CHAT WITH TU' : 'CHAT TO HUMAN'}
           </h1>
           <p className="text-[10px] text-[#a89bb8]">
@@ -139,7 +139,7 @@ export function SupportCenterView({
           onClick={() => setMode('ai')}
           className={`flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-extrabold transition cursor-pointer ${
             mode === 'ai'
-              ? 'bg-[#ec008c] text-white'
+              ? 'bg-gradient-to-r from-[#9333ea] to-[#ec008c] text-white tu-glow-pink'
               : 'bg-[#170e26] text-[#b8a9cc]'
           }`}
         >
@@ -151,7 +151,7 @@ export function SupportCenterView({
           onClick={() => setMode('human')}
           className={`flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-extrabold transition cursor-pointer ${
             mode === 'human'
-              ? 'bg-[#ec008c] text-white'
+              ? 'bg-gradient-to-r from-[#9333ea] to-[#ec008c] text-white tu-glow-pink'
               : 'bg-[#170e26] text-[#b8a9cc]'
           }`}
         >
@@ -300,7 +300,7 @@ export function SupportCenterView({
                   onToast('Support ticket created and queued for our team.');
                 }
               }}
-              className="h-10 w-full rounded-xl bg-[#ec008c] text-xs font-bold text-white cursor-pointer"
+              className="h-10 w-full rounded-xl bg-[#ec008c] text-xs font-extrabold text-white cursor-pointer"
             >
               Send to Human Support
             </button>

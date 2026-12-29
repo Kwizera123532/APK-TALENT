@@ -25,20 +25,20 @@ interface AuthScreenProps {
   currentLanguage: AppLanguage;
   recentDeletions?: DeletionRequestRecord[];
   initialMode?: AuthScreenMode;
-  authConfigured?: boolean;
-  authConfigError?: string;
   onSelectLanguage: (lang: AppLanguage) => void;
+  onLoginAccount: (data: {
+    email: string;
+    password: string;
+  }) => Promise<{ error?: string }>;
+  onResendVerification?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
+  onResetPassword?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onRegisterAccount: (data: {
     displayName: string;
     handle: string;
     email: string;
     password: string;
-  }) => Promise<{ error?: string; message?: string }>;
-  onLoginAccount: (data: {
-    email: string;
-    password: string;
-  }) => Promise<{ error?: string }>;
-  onResetPassword?: (email: string) => Promise<{ error?: string; message?: string }>;
+  }) => Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }>;
+  authConfigError?: string | null;
   onContinueAsGuest?: () => void;
   onPublicDeleteAccount?: (email: string) => DeletionRequestRecord | null;
 }
@@ -47,12 +47,12 @@ export function AuthScreen({
   currentLanguage,
   recentDeletions = [],
   initialMode = 'welcome',
-  authConfigured = true,
-  authConfigError,
   onSelectLanguage,
   onRegisterAccount,
   onLoginAccount,
+  onResendVerification,
   onResetPassword,
+  authConfigError = null,
   onContinueAsGuest,
   onPublicDeleteAccount,
 }: AuthScreenProps) {
@@ -122,8 +122,17 @@ export function AuthScreen({
           email,
           password,
         });
-        if (res.error) setError(res.error);
-        if (res.message) setInfoMessage(res.message);
+        if (res.error) {
+          setError(res.error);
+        } else if (res.needsEmailConfirmation) {
+          setInfoMessage(
+            res.message ??
+              'Account created! Please confirm your email address before signing in.',
+          );
+          setPassword('');
+          setConfirmPassword('');
+          setMode('login');
+        }
       } finally {
         setSubmitting(false);
       }
@@ -141,15 +150,19 @@ export function AuthScreen({
     }
   };
 
-  const handleForgotPassword = async () => {
-    if (!onResetPassword) return;
+  const handleAuxAction = async (kind: 'reset' | 'resend') => {
     setError(null);
     setInfoMessage(null);
+    const fn = kind === 'reset' ? onResetPassword : onResendVerification;
+    if (!fn) return;
     setSubmitting(true);
     try {
-      const res = await onResetPassword(email);
-      if (res.error) setError(res.error);
-      if (res.message) setInfoMessage(res.message);
+      const res = await fn(email);
+      if (res.ok) {
+        setInfoMessage(res.message ?? 'Request sent. Check your email inbox.');
+      } else {
+        setError(res.error ?? 'Could not complete email request.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -171,7 +184,7 @@ export function AuthScreen({
                 setError(null);
               }}
               aria-label="Back"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white transition hover:bg-white/10 cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition hover:bg-white/10 cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
@@ -182,14 +195,14 @@ export function AuthScreen({
           <button
             type="button"
             onClick={() => setShowLangMenu((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-4 py-2 text-xs font-semibold text-white/90 transition hover:bg-white/10 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-4 py-2 text-xs font-semibold text-white/90 backdrop-blur-md transition hover:bg-white/10 cursor-pointer"
           >
             <Globe className="h-4 w-4 text-[#ff3ba7]" />
             <span>{currentLangLabel}</span>
             <ChevronDown className="h-4 w-4" />
           </button>
           {showLangMenu && (
-            <div className="absolute right-0 z-30 mt-2 w-40 overflow-hidden rounded-2xl border border-[#a855f7]/30 bg-[#12091e]">
+            <div className="absolute right-0 z-30 mt-2 w-40 overflow-hidden rounded-2xl border border-[#a855f7]/30 bg-[#12091e] shadow-2xl">
               {APP_LANGUAGES.map((lang) => (
                 <button
                   key={lang.code}
@@ -214,7 +227,7 @@ export function AuthScreen({
 
       {/* Main Content */}
       <div className="relative z-10 mx-auto flex w-full max-w-[400px] flex-1 flex-col items-center justify-center px-6 pt-2 pb-10 text-center">
-        <div className="mb-4 h-20 w-20 overflow-hidden rounded-lg border border-[#ff2aa3]/60 bg-black p-0.5">
+        <div className="mb-4 h-20 w-20 overflow-hidden rounded-[22px] border border-[#ff2aa3]/60 bg-black p-0.5 tu-glow-icon">
           <img
             src={OFFICIAL_APP_ICON}
             alt={strings.appName}
@@ -243,7 +256,7 @@ export function AuthScreen({
                   setError(null);
                   setMode('signup');
                 }}
-                className="flex h-[52px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-base font-bold text-white transition hover:bg-[#ff1b99] active:scale-[0.99] cursor-pointer"
+                className="flex h-[52px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-base font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] active:scale-[0.99] cursor-pointer"
               >
                 {createAccountLabel}
               </button>
@@ -285,7 +298,6 @@ export function AuthScreen({
                 type="button"
                 onClick={() => {
                   setError(null);
-                  setInfoMessage(null);
                   setMode('signup');
                 }}
                 className={`flex-1 rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
@@ -300,7 +312,6 @@ export function AuthScreen({
                 type="button"
                 onClick={() => {
                   setError(null);
-                  setInfoMessage(null);
                   setMode('login');
                 }}
                 className={`flex-1 rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
@@ -312,15 +323,6 @@ export function AuthScreen({
                 {logInLabel}
               </button>
             </div>
-
-            {!authConfigured && (
-              <div className="rounded-xl border border-[#ffb800]/45 bg-[#ffb800]/12 px-3 py-2 text-[11px] leading-relaxed text-[#fde68a]">
-                {authConfigError ??
-                  (isSw
-                    ? 'Supabase Auth haijasanidiwa bado. Weka VITE_SUPABASE_PUBLISHABLE_KEY ya mradi zrrswraouvjceoacrkhw.'
-                    : 'Supabase Auth is awaiting VITE_SUPABASE_PUBLISHABLE_KEY configuration for project zrrswraouvjceoacrkhw.')}
-              </div>
-            )}
 
             {mode === 'signup' && (
               <>
@@ -416,22 +418,9 @@ export function AuthScreen({
               </div>
             )}
 
-            {mode === 'login' && onResetPassword && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleForgotPassword}
-                  className="text-[11px] font-semibold text-[#d8b4fe] hover:text-white hover:underline disabled:opacity-50 cursor-pointer"
-                >
-                  {isSw ? 'Umesahau nenosiri?' : 'Forgot password?'}
-                </button>
-              </div>
-            )}
-
-            {error && (
-              <div className="rounded-xl border border-[#f43f5e]/45 bg-[#f43f5e]/15 px-3 py-2 text-xs font-medium text-[#fecdd3]">
-                {error}
+            {authConfigError && (
+              <div className="rounded-xl border border-[#f59e0b]/45 bg-[#f59e0b]/15 px-3 py-2 text-xs font-medium text-[#fde68a]">
+                {authConfigError}
               </div>
             )}
 
@@ -441,10 +430,16 @@ export function AuthScreen({
               </div>
             )}
 
+            {error && (
+              <div className="rounded-xl border border-[#f43f5e]/45 bg-[#f43f5e]/15 px-3 py-2 text-xs font-medium text-[#fecdd3]">
+                {error}
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={submitting || !authConfigured}
-              className="mt-1 flex h-[50px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white transition hover:bg-[#ff1b99] disabled:opacity-50 cursor-pointer"
+              disabled={submitting || Boolean(authConfigError)}
+              className="mt-1 flex h-[50px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] disabled:opacity-50 cursor-pointer"
             >
               {submitting
                 ? isSw
@@ -455,10 +450,35 @@ export function AuthScreen({
                   : logInLabel}
             </button>
 
+            {mode === 'login' && (onResetPassword || onResendVerification) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                {onResetPassword && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleAuxAction('reset')}
+                    className="font-semibold text-[#d8b4fe] hover:text-white hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    {isSw ? 'Umesahau nenosiri?' : 'Forgot password?'}
+                  </button>
+                )}
+                {onResendVerification && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleAuxAction('resend')}
+                    className="font-semibold text-[#a89bb8] hover:text-white hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    {isSw ? 'Tuma tena uthibitisho' : 'Resend verification'}
+                  </button>
+                )}
+              </div>
+            )}
+
             <p className="pt-1 text-center text-[10px] leading-relaxed text-[#a89bb8]">
               {isSw
-                ? 'Uthibitishaji salama kupitia Supabase Auth ya Talent Unbound (kipindi kinahifadhiwa kiotomatiki).'
-                : 'Secured by Supabase Auth on Talent Unbound’s dedicated project with persistent session handling.'}
+                ? 'Akaunti hii inalindwa na Supabase Auth halisi (zrrswraouvjceoacrkhw). Hakuna funguo za siri zinazohifadhiwa kwenye app.'
+                : 'Secured by Talent Unbound Supabase Auth (zrrswraouvjceoacrkhw). Sessions persist securely with automatic token refresh.'}
             </p>
           </form>
         )}

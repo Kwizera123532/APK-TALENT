@@ -1,115 +1,89 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import {
-  TALENT_UNBOUND_SUPABASE_PROJECT_REF,
-  isDedicatedTalentUnboundSupabaseUrl,
-  looksLikeServiceRoleKey,
-  resolveRuntimeSupabaseConfig,
-  verifyAndSelectSupabaseConfig,
-} from './supabaseConfig';
+import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import type { AuthSession } from '../types/talent';
+import { resolveRuntimeSupabaseConfig } from './supabaseConfig';
 
-export const TALENT_UNBOUND_AUTH_STORAGE_KEY = `tu-${TALENT_UNBOUND_SUPABASE_PROJECT_REF}-auth`;
+export const SUPABASE_AUTH_STORAGE_KEY = 'tu_supabase_auth_v1';
 
 let cachedClient: SupabaseClient | null = null;
-let cachedUrl = '';
-let cachedKey = '';
-let verifyInFlight: Promise<SupabaseClient | null> | null = null;
-let hasVerifiedOnce = false;
+let cachedConfigKey = '';
 
 /**
- * Creates a strictly pinned Supabase Auth client for Talent Unbound ONLY.
- * Refuses non-dedicated URLs (including GRSEI) and privileged service-role keys.
+ * Returns the singleton Supabase client pinned exclusively to the dedicated
+ * TALENT UNBOUND project (zrrswraouvjceoacrkhw).
+ *
+ * Returns null if the publishable/anon key is not configured or if isolation
+ * or service-role safety checks fail.
  */
-export function createPinnedSupabaseClient(config: {
-  url: string;
-  anonKey: string;
-}): SupabaseClient | null {
-  const url = config.url.trim();
-  const key = config.anonKey.trim();
-  if (!isDedicatedTalentUnboundSupabaseUrl(url)) {
+export function getSupabaseClient(): SupabaseClient | null {
+  const cfg = resolveRuntimeSupabaseConfig();
+  if (!cfg.isolated || !cfg.configured) {
     return null;
   }
-  if (key.length <= 10 || looksLikeServiceRoleKey(key)) {
-    return null;
+  const key = `${cfg.url}|${cfg.anonKey}`;
+  if (cachedClient && cachedConfigKey === key) {
+    return cachedClient;
   }
-
-  return createClient(url, key, {
+  cachedClient = createClient(cfg.url, cfg.anonKey, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
-      storageKey: TALENT_UNBOUND_AUTH_STORAGE_KEY,
+      storageKey: SUPABASE_AUTH_STORAGE_KEY,
     },
   });
-}
-
-export function resetSupabaseClientCache(): void {
-  cachedClient = null;
-  cachedUrl = '';
-  cachedKey = '';
-  verifyInFlight = null;
-  hasVerifiedOnce = false;
-}
-
-export function getSupabaseClient(): SupabaseClient | null {
-  const cfg = resolveRuntimeSupabaseConfig();
-  if (!cfg.isolated || !cfg.configured) {
-    cachedClient = null;
-    cachedUrl = '';
-    cachedKey = '';
-    return null;
-  }
-  if (cachedClient && cachedUrl === cfg.url && cachedKey === cfg.anonKey) {
-    return cachedClient;
-  }
-  const client = createPinnedSupabaseClient({
-    url: cfg.url,
-    anonKey: cfg.anonKey,
-  });
-  if (!client) {
-    cachedClient = null;
-    cachedUrl = '';
-    cachedKey = '';
-    return null;
-  }
-  cachedClient = client;
-  cachedUrl = cfg.url;
-  cachedKey = cfg.anonKey;
+  cachedConfigKey = key;
   return cachedClient;
 }
 
-/**
- * Verifies the active same-project publishable key once (via same-origin
- * `/api/auth/public-config` or direct `zrrswraouvjceoacrkhw` health check) and
- * returns the single pinned SupabaseClient instance.
- */
-export async function getVerifiedSupabaseClient(options?: {
-  forceRefresh?: boolean;
-}): Promise<SupabaseClient | null> {
-  if (!options?.forceRefresh && hasVerifiedOnce) {
-    return getSupabaseClient();
-  }
-  if (!options?.forceRefresh && verifyInFlight) {
-    return verifyInFlight;
-  }
+export function isSupabaseAuthConfigured(): boolean {
+  const cfg = resolveRuntimeSupabaseConfig();
+  return cfg.isolated && cfg.configured;
+}
 
-  const work = (async () => {
-    const cfg = await verifyAndSelectSupabaseConfig();
-    hasVerifiedOnce = true;
-    if (!cfg.isolated || !cfg.configured) {
-      cachedClient = null;
-      cachedUrl = '';
-      cachedKey = '';
-      return null;
-    }
-    return getSupabaseClient();
-  })();
-
-  verifyInFlight = work;
-  try {
-    return await work;
-  } finally {
-    if (verifyInFlight === work) {
-      verifyInFlight = null;
-    }
+export function getSupabaseAuthConfigError(): string | null {
+  const cfg = resolveRuntimeSupabaseConfig();
+  if (!cfg.isolated) {
+    return cfg.error ?? 'Supabase project isolation check failed.';
   }
+  if (!cfg.configured) {
+    return 'Supabase Auth is not configured in this environment. Set VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) for project zrrswraouvjceoacrkhw.';
+  }
+  return null;
+}
+
+export function mapSupabaseUserToAuthSession(
+  user: User,
+  expiresAtSeconds?: number | null,
+): AuthSession {
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const rawDisplay =
+    typeof meta.display_name === 'string' && meta.display_name.trim()
+      ? meta.display_name.trim()
+      : typeof meta.full_name === 'string' && meta.full_name.trim()
+        ? meta.full_name.trim()
+        : (user.email ?? 'Creator').split('@')[0];
+  const rawAvatar =
+    typeof meta.avatar_url === 'string' && meta.avatar_url.trim()
+      ? meta.avatar_url.trim()
+      : null;
+
+  return {
+    uid: user.id,
+    email: (user.email ?? '').trim().toLowerCase(),
+    displayName: rawDisplay.slice(0, 80),
+    photoUrl: rawAvatar,
+    issuedAt: Date.now(),
+    expiresAt:
+      typeof expiresAtSeconds === 'number' && Number.isFinite(expiresAtSeconds)
+        ? expiresAtSeconds * 1000
+        : undefined,
+  };
+}
+
+export function getPreferredHandleFromUser(user: User): string | undefined {
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  if (typeof meta.handle === 'string' && meta.handle.trim()) {
+    return meta.handle.trim();
+  }
+  return undefined;
 }

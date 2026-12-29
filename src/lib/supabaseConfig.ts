@@ -43,173 +43,38 @@ export function isDedicatedTalentUnboundSupabaseUrl(url: string | null | undefin
   }
 }
 
-export type SupabasePublicKeySource = 'publishable' | 'anon' | 'none';
-
-export interface RuntimeSupabaseConfig {
+export function resolveRuntimeSupabaseConfig(): {
   url: string;
   anonKey: string;
-  keySource: SupabasePublicKeySource;
   configured: boolean;
   isolated: boolean;
-  warning?: string;
-  rejectedSources?: string[];
-  error?: string;
-}
-
-interface VerifiedRuntimeSupabaseOverride {
-  url: string;
-  anonKey: string;
-  keySource: Exclude<SupabasePublicKeySource, 'none'>;
-  warning?: string;
-  rejectedSources?: string[];
-}
-
-let verifiedRuntimeConfig: VerifiedRuntimeSupabaseOverride | null = null;
-
-export function activateVerifiedSupabaseConfig(
-  config: VerifiedRuntimeSupabaseOverride,
-): boolean {
-  const url = (config.url ?? '').trim();
-  const anonKey = (config.anonKey ?? '').trim();
-  if (!isDedicatedTalentUnboundSupabaseUrl(url)) return false;
-  if (anonKey.length <= 10 || looksLikeServiceRoleKey(anonKey)) return false;
-  verifiedRuntimeConfig = {
-    url,
-    anonKey,
-    keySource: config.keySource,
-    warning: config.warning,
-    rejectedSources: config.rejectedSources,
-  };
-  return true;
-}
-
-export function clearVerifiedSupabaseConfig(): void {
-  verifiedRuntimeConfig = null;
-}
-
-export function getCandidateRuntimeSupabaseKeys(): {
-  url: string;
-  isolated: boolean;
-  candidates: Array<{ source: Exclude<SupabasePublicKeySource, 'none'>; envName: string; value: string }>;
-  blockedSecret: boolean;
   error?: string;
 } {
   const envUrl =
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) ||
     TALENT_UNBOUND_SUPABASE_URL;
-  const isolated = isDedicatedTalentUnboundSupabaseUrl(envUrl);
-  if (!isolated) {
-    return {
-      url: TALENT_UNBOUND_SUPABASE_URL,
-      isolated: false,
-      candidates: [],
-      blockedSecret: false,
-      error: `Blocked non-dedicated Supabase URL. Expected project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}.`,
-    };
-  }
-  const publishableKey = (
-    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY) ||
-    ''
-  ).trim();
-  const legacyAnonKey = (
+  const envAnonKey =
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) ||
-    ''
-  ).trim();
-
-  const blockedPublishable = Boolean(publishableKey && looksLikeServiceRoleKey(publishableKey));
-  const blockedAnon = Boolean(legacyAnonKey && looksLikeServiceRoleKey(legacyAnonKey));
-  const candidates: Array<{ source: Exclude<SupabasePublicKeySource, 'none'>; envName: string; value: string }> = [];
-  if (publishableKey && !blockedPublishable) {
-    candidates.push({
-      source: 'publishable',
-      envName: 'VITE_SUPABASE_PUBLISHABLE_KEY',
-      value: publishableKey,
-    });
-  }
-  if (legacyAnonKey && !blockedAnon) {
-    candidates.push({
-      source: 'anon',
-      envName: 'VITE_SUPABASE_ANON_KEY',
-      value: legacyAnonKey,
-    });
-  }
-
-  return {
-    url: envUrl.trim(),
-    isolated: true,
-    candidates,
-    blockedSecret: blockedPublishable || blockedAnon,
-    error:
-      candidates.length === 0 && (blockedPublishable || blockedAnon)
-        ? 'Refused to load privileged service-role key in client runtime.'
-        : undefined,
-  };
-}
-
-export function resolveRuntimeSupabaseConfig(): RuntimeSupabaseConfig {
-  if (verifiedRuntimeConfig) {
-    return {
-      url: verifiedRuntimeConfig.url,
-      anonKey: verifiedRuntimeConfig.anonKey,
-      keySource: verifiedRuntimeConfig.keySource,
-      configured: true,
-      isolated: true,
-      warning: verifiedRuntimeConfig.warning,
-      rejectedSources: verifiedRuntimeConfig.rejectedSources,
-    };
-  }
-
-  const envUrl =
-    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) ||
-    TALENT_UNBOUND_SUPABASE_URL;
-  const publishableKey =
     (typeof import.meta !== 'undefined' &&
       import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY) ||
     '';
-  const legacyAnonKey =
-    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) ||
-    '';
-  const trimmedPublishable = publishableKey.trim();
-  const trimmedAnon = legacyAnonKey.trim();
 
   const isolated = isDedicatedTalentUnboundSupabaseUrl(envUrl);
   if (!isolated) {
     return {
       url: TALENT_UNBOUND_SUPABASE_URL,
       anonKey: '',
-      keySource: 'none',
       configured: false,
       isolated: false,
       error: `Blocked non-dedicated Supabase URL. Expected project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}.`,
     };
   }
-
-  // Strictly prioritize VITE_SUPABASE_PUBLISHABLE_KEY and reject any secret/service_role key
-  if (trimmedPublishable && looksLikeServiceRoleKey(trimmedPublishable)) {
-    return {
-      url: envUrl,
-      anonKey: '',
-      keySource: 'none',
-      configured: false,
-      isolated: true,
-      error: 'Refused to load privileged service-role key in client runtime.',
-    };
-  }
-
-  const usePublishable = trimmedPublishable.length > 0;
-  const envAnonKey = usePublishable ? trimmedPublishable : trimmedAnon;
-  const keySource: SupabasePublicKeySource = usePublishable
-    ? 'publishable'
-    : trimmedAnon.length > 0
-      ? 'anon'
-      : 'none';
 
   // Prevent accidental leakage of service_role JWTs into client bundle
   if (envAnonKey && looksLikeServiceRoleKey(envAnonKey)) {
     return {
       url: envUrl,
       anonKey: '',
-      keySource: 'none',
       configured: false,
       isolated: true,
       error: 'Refused to load privileged service-role key in client runtime.',
@@ -219,180 +84,9 @@ export function resolveRuntimeSupabaseConfig(): RuntimeSupabaseConfig {
   return {
     url: envUrl,
     anonKey: envAnonKey,
-    keySource,
-    configured: envAnonKey.length > 10,
+    configured: Boolean(envAnonKey.trim().length > 10),
     isolated: true,
   };
-}
-
-function mapServerKeySourceToClientSource(raw: unknown): Exclude<SupabasePublicKeySource, 'none'> {
-  return String(raw ?? '').toUpperCase().includes('PUBLISHABLE') ? 'publishable' : 'anon';
-}
-
-/**
- * Verifies the active Supabase public key against project zrrswraouvjceoacrkhw ONLY.
- * 1. Checks same-origin `/api/auth/public-config` (preferred in dev/preview/Node runtime).
- * 2. Falls back to probing safe non-secret `import.meta.env` candidates directly on
- *    `https://zrrswraouvjceoacrkhw.supabase.co/auth/v1/health` (for static-only builds).
- * Never accepts non-dedicated URLs, `sb_secret_`, or `service_role` keys.
- */
-export async function verifyAndSelectSupabaseConfig(options?: {
-  fetchImpl?: typeof fetch;
-  skipServerProxy?: boolean;
-  publicConfigUrl?: string;
-  envUrl?: string;
-  envCandidates?: Array<{ source: Exclude<SupabasePublicKeySource, 'none'>; envName: string; value: string }>;
-}): Promise<RuntimeSupabaseConfig> {
-  const doFetch = options?.fetchImpl ?? fetch;
-  const baseInfo = getCandidateRuntimeSupabaseKeys();
-  const targetUrl = (options?.envUrl ?? baseInfo.url).trim();
-
-  if (!isDedicatedTalentUnboundSupabaseUrl(targetUrl)) {
-    clearVerifiedSupabaseConfig();
-    return {
-      url: TALENT_UNBOUND_SUPABASE_URL,
-      anonKey: '',
-      keySource: 'none',
-      configured: false,
-      isolated: false,
-      error: `Blocked non-dedicated Supabase URL. Expected project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}.`,
-    };
-  }
-
-  // Step 1: Same-origin verified public config endpoint
-  if (!options?.skipServerProxy) {
-    try {
-      const res = await doFetch(options?.publicConfigUrl ?? '/api/auth/public-config', {
-        headers: { Accept: 'application/json' },
-      });
-      if (res.ok) {
-        const body = (await res.json().catch(() => null)) as {
-          ok?: boolean;
-          url?: string;
-          publishableKey?: string;
-          keySource?: string;
-          warning?: string;
-          rejectedSources?: string[];
-        } | null;
-        if (
-          body?.ok === true &&
-          isDedicatedTalentUnboundSupabaseUrl(body.url) &&
-          typeof body.publishableKey === 'string' &&
-          body.publishableKey.trim().length > 10 &&
-          !looksLikeServiceRoleKey(body.publishableKey)
-        ) {
-          const safeSource = mapServerKeySourceToClientSource(body.keySource);
-          activateVerifiedSupabaseConfig({
-            url: body.url!.trim(),
-            anonKey: body.publishableKey.trim(),
-            keySource: safeSource,
-            warning: typeof body.warning === 'string' ? body.warning : undefined,
-            rejectedSources: Array.isArray(body.rejectedSources)
-              ? body.rejectedSources.map(String)
-              : undefined,
-          });
-          return resolveRuntimeSupabaseConfig();
-        }
-      } else if (res.status === 503) {
-        // Server explicitly checked all configured candidates and none passed zrrswraouvjceoacrkhw
-        const body = (await res.json().catch(() => ({}))) as {
-          error?: string;
-          rejectedSources?: string[];
-        };
-        const rejected = Array.isArray(body.rejectedSources) ? body.rejectedSources.map(String) : [];
-        clearVerifiedSupabaseConfig();
-        return {
-          url: targetUrl,
-          anonKey: '',
-          keySource: 'none',
-          configured: false,
-          isolated: true,
-          rejectedSources: rejected,
-          error:
-            typeof body.error === 'string' && body.error.trim()
-              ? body.error.trim()
-              : `Supabase rejected the configured API key for project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}.`,
-        };
-      }
-    } catch {
-      // Static-only hosting without /api/auth/public-config — fall through to client candidate probe
-    }
-  }
-
-  // Step 2: Direct client candidate verification against zrrswraouvjceoacrkhw /auth/v1/health
-  const rawCandidates = options?.envCandidates ?? baseInfo.candidates;
-  const safeCandidates = rawCandidates.filter(
-    (c) => c.value && c.value.trim().length > 10 && !looksLikeServiceRoleKey(c.value),
-  );
-  if (safeCandidates.length === 0) {
-    clearVerifiedSupabaseConfig();
-    return {
-      url: targetUrl,
-      anonKey: '',
-      keySource: 'none',
-      configured: false,
-      isolated: true,
-      error:
-        baseInfo.error ??
-        `Supabase publishable key (VITE_SUPABASE_PUBLISHABLE_KEY) is not configured for project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}.`,
-    };
-  }
-
-  const rejectedSources: string[] = [];
-  const probed = new Map<string, { ok: boolean; status: number }>();
-  let sawNetworkError = false;
-
-  for (const candidate of safeCandidates) {
-    const trimmed = candidate.value.trim();
-    let result = probed.get(trimmed);
-    if (!result) {
-      try {
-        const res = await doFetch(`${targetUrl}/auth/v1/health`, {
-          headers: { apikey: trimmed },
-        });
-        result = { ok: res.ok, status: res.status };
-      } catch {
-        sawNetworkError = true;
-        result = { ok: false, status: 0 };
-      }
-      probed.set(trimmed, result);
-    }
-
-    if (result.ok) {
-      const warning =
-        rejectedSources.length > 0
-          ? `${rejectedSources.join(', ')} was rejected by project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF} (HTTP 401/403). Using verified same-project key from ${candidate.envName}. Update VITE_SUPABASE_PUBLISHABLE_KEY in your environment secrets to match.`
-          : undefined;
-      activateVerifiedSupabaseConfig({
-        url: targetUrl,
-        anonKey: trimmed,
-        keySource: candidate.source,
-        warning,
-        rejectedSources,
-      });
-      return resolveRuntimeSupabaseConfig();
-    }
-
-    if (result.status === 401 || result.status === 403) {
-      rejectedSources.push(candidate.envName);
-    }
-  }
-
-  if (rejectedSources.length > 0 && !sawNetworkError) {
-    clearVerifiedSupabaseConfig();
-    return {
-      url: targetUrl,
-      anonKey: '',
-      keySource: 'none',
-      configured: false,
-      isolated: true,
-      rejectedSources,
-      error: `Supabase rejected the configured API key (${rejectedSources.join(', ')}) for project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}. Verify VITE_SUPABASE_PUBLISHABLE_KEY matches the active Publishable key in Supabase Dashboard → Settings → API Keys.`,
-    };
-  }
-
-  // Transient network failure when verifying — preserve existing synchronous config
-  return resolveRuntimeSupabaseConfig();
 }
 
 export function looksLikeServiceRoleKey(key: string): boolean {
@@ -462,8 +156,7 @@ export async function callTalentUnboundEdgeFunction<T = unknown>(
     return {
       ok: false,
       status: 0,
-      error:
-        'Supabase publishable key (VITE_SUPABASE_PUBLISHABLE_KEY) is not configured in this environment.',
+      error: 'Supabase client key (VITE_SUPABASE_ANON_KEY) is not configured in this environment.',
     };
   }
   if (!/^[a-z0-9-]+$/.test(functionName)) {

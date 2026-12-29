@@ -62,24 +62,13 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(req, 403, { error: 'Your account is suspended from making purchases.' });
   }
 
-  const channel = (req.headers.get('x-tu-distribution-channel') ?? 'web').trim().toLowerCase();
-  if (channel === 'google_play') {
-    return jsonResponse(req, 403, {
-      ok: false,
-      code: 'STORE_BILLING_REQUIRED',
-      error:
-        'Digital TU Coin purchases on Google Play builds must use Google Play Billing rather than external PayPal checkout.',
-    });
-  }
-
   const clientId = (Deno.env.get('TU_PAYPAL_CLIENT_ID') ?? Deno.env.get('PAYPAL_CLIENT_ID') ?? '').trim();
   const clientSecret = (Deno.env.get('TU_PAYPAL_CLIENT_SECRET') ?? Deno.env.get('PAYPAL_CLIENT_SECRET') ?? '').trim();
-  const webhookId = (Deno.env.get('TU_PAYPAL_WEBHOOK_ID') ?? Deno.env.get('PAYPAL_WEBHOOK_ID') ?? '').trim();
   const liveEnabled = (Deno.env.get('TU_LIVE_PAYMENTS_ENABLED') ?? 'false').toLowerCase() === 'true';
   const rawEnv = (Deno.env.get('TU_PAYPAL_ENV') ?? 'sandbox').trim().toLowerCase();
   const paypalBase = rawEnv === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
 
-  if (!clientId || !clientSecret || !webhookId || !liveEnabled) {
+  if (!clientId || !clientSecret || !liveEnabled) {
     return jsonResponse(req, 503, {
       ok: false,
       code: 'PAYPAL_NOT_READY',

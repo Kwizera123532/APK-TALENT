@@ -130,7 +130,7 @@ export function ProfileMenuDrawer({
   ];
 
   return (
-    <div className="fixed inset-0 z-[80] flex justify-end bg-black/75-xs">
+    <div className="fixed inset-0 z-[80] flex justify-end bg-black/75 backdrop-blur-xs">
       <button
         type="button"
         onClick={onClose}
@@ -148,7 +148,7 @@ export function ProfileMenuDrawer({
               isLiveRing
             />
             <div className="min-w-0">
-              <p className="truncate font-display text-sm font-bold text-white">
+              <p className="truncate font-display text-sm font-extrabold text-white">
                 {profile?.displayName || 'Talent Unbound'}
               </p>
               <p className="truncate text-[11px] text-[#c4b5d8]">
@@ -207,7 +207,7 @@ export function ProfileMenuDrawer({
               onClose();
               onNavigate('logout');
             }}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#f43f5e] font-display text-xs font-semibold text-white cursor-pointer"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#be123c] to-[#ec008c] font-display text-xs font-bold text-white cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
             <span>Log Out</span>

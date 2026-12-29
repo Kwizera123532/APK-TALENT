@@ -32,10 +32,6 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { LegalModal, type LegalDocType } from '../components/LegalModals';
-import {
-  OwnerBootstrapCard,
-  shouldShowOwnerBootstrapCard,
-} from '../components/OwnerBootstrapCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import {
   CreatorAvatar,
@@ -62,9 +58,7 @@ import {
   type PrivateAccount,
   type PublicProfile,
   type SocialPost,
-  type UserNotificationPreferences,
 } from '../types/talent';
-import { DEFAULT_NOTIFICATION_PREFS } from '../utils/videoGiftsUtils';
 import {
   canDeletePost,
   isSafeAvatarSrc,
@@ -133,11 +127,6 @@ interface ProfileScreenProps {
   onFreeUpCache: () => void;
   onDeletePost: (postId: string) => void;
   onVerifyPassword?: (password: string) => Promise<{ ok: boolean; error?: string }>;
-  currentEmail?: string;
-  bootstrapClaimed?: boolean;
-  onClaimSuperAdmin?: (
-    bootstrapToken: string,
-  ) => Promise<{ ok: boolean; error?: string; message?: string }>;
   onDeleteAccount: (password?: string) => Promise<DeletionRequestRecord> | DeletionRequestRecord;
   onUnblockUser: (targetUid: string) => void;
   onUnmuteUser?: (targetUid: string) => void;
@@ -153,8 +142,11 @@ interface ProfileScreenProps {
   onOpenFeed: () => void;
   onSignOut: () => void;
   onToast: (msg: string) => void;
-  notificationPrefs?: UserNotificationPreferences;
-  onUpdateNotificationPrefs?: (patch: Partial<UserNotificationPreferences>) => void;
+  authAssuranceLevel?: 'aal1' | 'aal2' | 'unknown';
+  showOwnerBootstrap?: boolean;
+  onClaimOwnerBootstrap?: (
+    bootstrapToken: string,
+  ) => Promise<{ ok: boolean; message?: string; error?: string }>;
 }
 
 export function ProfileScreen({
@@ -184,9 +176,6 @@ export function ProfileScreen({
   onFreeUpCache,
   onDeletePost,
   onVerifyPassword,
-  currentEmail = '',
-  bootstrapClaimed = false,
-  onClaimSuperAdmin,
   onDeleteAccount,
   onUnblockUser,
   onUnmuteUser,
@@ -202,8 +191,9 @@ export function ProfileScreen({
   onOpenFeed,
   onSignOut,
   onToast,
-  notificationPrefs,
-  onUpdateNotificationPrefs,
+  authAssuranceLevel = 'unknown',
+  showOwnerBootstrap = false,
+  onClaimOwnerBootstrap,
 }: ProfileScreenProps) {
   const [subView, setSubView] = useState<ProfileSubView>(initialSubView);
   const [detailKey, setDetailKey] = useState<SettingsDetailKey>('account_info');
@@ -211,6 +201,12 @@ export function ProfileScreen({
   const [showMenu, setShowMenu] = useState(false);
   const [showDrawer, setShowDrawer] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
+  const [bootstrapTokenInput, setBootstrapTokenInput] = useState('');
+  const [bootstrapBusy, setBootstrapBusy] = useState(false);
+  const [bootstrapResult, setBootstrapResult] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const [showAbout, setShowAbout] = useState(false);
   const [showQR, setShowQR] = useState(false);
   const [show2FAModal, setShow2FAModal] = useState(false);
@@ -218,16 +214,6 @@ export function ProfileScreen({
   const [confirmDeletePost, setConfirmDeletePost] = useState<SocialPost | null>(null);
 
   const profile = viewedProfile ?? myProfile;
-  const authoritativeEmail = (currentEmail || privateAccount?.email || '').trim().toLowerCase();
-  const canShowOwnerBootstrap = Boolean(
-    isOwnProfile &&
-      onClaimSuperAdmin &&
-      shouldShowOwnerBootstrapCard({
-        currentEmail: authoritativeEmail,
-        currentRole: myProfile?.role,
-        bootstrapClaimed,
-      }),
-  );
   const privacy: PrivacySettings = {
     ...DEFAULT_PRIVACY_SETTINGS,
     ...(privateAccount?.privacySettings ?? {}),
@@ -887,7 +873,7 @@ export function ProfileScreen({
     if (!confirmDeletePost) return null;
     return (
       <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4">
-        <div className="w-full max-w-sm space-y-3 rounded-xl border border-[#f43f5e]/45 bg-[#12091e] p-5 text-white">
+        <div className="w-full max-w-sm space-y-3 rounded-3xl border border-[#f43f5e]/45 bg-[#12091e] p-5 text-white">
           <div className="flex items-center gap-2 text-[#fda4af]">
             <Trash2 className="h-5 w-5" />
             <h3 className="font-display text-lg font-bold">Delete Post?</h3>
@@ -964,15 +950,6 @@ export function ProfileScreen({
             </div>
             <ChevronRight className="h-5 w-5 text-[#a89bb8]" />
           </button>
-
-          {canShowOwnerBootstrap && onClaimSuperAdmin && (
-            <OwnerBootstrapCard
-              currentEmail={authoritativeEmail}
-              currentRole={myProfile?.role}
-              bootstrapClaimed={bootstrapClaimed}
-              onClaimSuperAdmin={onClaimSuperAdmin}
-            />
-          )}
 
           {/* Group 1: Activity */}
           <div>
@@ -1342,7 +1319,7 @@ export function ProfileScreen({
           <button
             type="button"
             onClick={onSignOut}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#f43f5e] font-display text-sm font-semibold text-white cursor-pointer"
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#be123c] to-[#ec008c] font-display text-sm font-bold text-white cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
             <span>Log Out</span>
@@ -1356,12 +1333,12 @@ export function ProfileScreen({
         {/* About Modal */}
         {showAbout && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-            <div className="w-full max-w-sm space-y-3 rounded-xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-center text-white">
+            <div className="w-full max-w-sm space-y-3 rounded-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-center text-white">
               <img
                 src={OFFICIAL_APP_ICON}
                 alt="Talent Unbound"
                 referrerPolicy="no-referrer"
-                className="mx-auto h-20 w-20 rounded-2xl border border-[#ff2aa3]/50 object-cover"
+                className="mx-auto h-20 w-20 rounded-2xl border border-[#ff2aa3]/50 object-cover tu-glow-icon"
               />
               <h3 className="font-display text-xl font-extrabold tu-gradient-text">
                 Talent Unbound
@@ -1394,7 +1371,7 @@ export function ProfileScreen({
         {/* Branded QR Share Card */}
         {showQR && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-            <div className="w-full max-w-xs space-y-3 rounded-xl border border-[#a855f7]/40 bg-[#12091e] p-5 text-center text-white">
+            <div className="w-full max-w-xs space-y-3 rounded-3xl border border-[#a855f7]/40 bg-[#12091e] p-5 text-center text-white">
               <h3 className="font-display text-lg font-bold">
                 {myProfile?.handle || '@TalentUnbound'}
               </h3>
@@ -1447,15 +1424,6 @@ export function ProfileScreen({
         </div>
 
         <div className="space-y-3 px-4">
-          {canShowOwnerBootstrap && onClaimSuperAdmin && (
-            <OwnerBootstrapCard
-              currentEmail={authoritativeEmail}
-              currentRole={myProfile?.role}
-              bootstrapClaimed={bootstrapClaimed}
-              onClaimSuperAdmin={onClaimSuperAdmin}
-            />
-          )}
-
           <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
             <button
               type="button"
@@ -1509,7 +1477,7 @@ export function ProfileScreen({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 rounded-xl border border-[#a855f7]/30 bg-[#180e26] p-4">
+          <div className="flex items-center gap-3 rounded-2xl border border-[#a855f7]/45 bg-gradient-to-r from-[#2e1065]/90 to-[#581c87]/70 p-4 tu-glow-icon">
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#9333ea]/40 text-white">
               <ShieldCheck className="h-6 w-6" />
             </span>
@@ -1518,13 +1486,75 @@ export function ProfileScreen({
                 Your account is secure
               </p>
               <p className="text-[11px] text-[#e9d5ff]">
-                Role: {myProfile?.role ?? 'USER'} • Supabase Auth
+                Role: {myProfile?.role ?? 'CREATOR'}
+                {authAssuranceLevel !== 'unknown'
+                  ? ` • Auth: ${authAssuranceLevel.toUpperCase()}`
+                  : ''}
               </p>
             </div>
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#10d981] text-black text-xs font-black">
               ✓
             </span>
           </div>
+
+          {showOwnerBootstrap && onClaimOwnerBootstrap && (
+            <div className="space-y-3 rounded-2xl border border-[#ec008c]/45 bg-[#160a24] p-4">
+              <div>
+                <p className="font-display text-sm font-bold text-white">
+                  Official Owner Bootstrap (One-Time)
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#c4b5d8]">
+                  Enter the one-time server bootstrap secret stored in Supabase Edge Function
+                  secrets to claim <span className="font-mono text-white">SUPER_ADMIN</span>. The
+                  token is sent once over HTTPS and is never stored or logged in the app.
+                </p>
+              </div>
+              <input
+                type="password"
+                autoComplete="off"
+                value={bootstrapTokenInput}
+                onChange={(e) => setBootstrapTokenInput(e.target.value)}
+                placeholder="Paste one-time bootstrap token (min 24 chars)"
+                className="w-full rounded-xl border border-[#a855f7]/35 bg-black/70 px-3 py-2.5 text-xs text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+              />
+              {bootstrapResult && (
+                <div
+                  className={`rounded-xl px-3 py-2 text-[11px] font-medium ${
+                    bootstrapResult.ok
+                      ? 'border border-[#10d981]/45 bg-[#10d981]/15 text-[#a7f3d0]'
+                      : 'border border-[#f43f5e]/45 bg-[#f43f5e]/15 text-[#fecdd3]'
+                  }`}
+                >
+                  {bootstrapResult.text}
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={bootstrapBusy || bootstrapTokenInput.trim().length < 24}
+                onClick={async () => {
+                  const token = bootstrapTokenInput.trim();
+                  setBootstrapTokenInput('');
+                  setBootstrapBusy(true);
+                  setBootstrapResult(null);
+                  try {
+                    const res = await onClaimOwnerBootstrap(token);
+                    setBootstrapResult({
+                      ok: res.ok,
+                      text:
+                        res.ok
+                          ? (res.message ?? 'SUPER_ADMIN activated and bootstrap permanently locked.')
+                          : (res.error ?? 'Bootstrap rejected by server.'),
+                    });
+                  } finally {
+                    setBootstrapBusy(false);
+                  }
+                }}
+                className="flex h-10 w-full items-center justify-center rounded-xl bg-[#ec008c] text-xs font-bold text-white transition hover:bg-[#ff1b99] disabled:opacity-45 cursor-pointer"
+              >
+                {bootstrapBusy ? 'Verifying with server...' : 'Claim Official SUPER_ADMIN'}
+              </button>
+            </div>
+          )}
 
           {blocked.length > 0 && (
             <div className="space-y-2 pt-2">
@@ -1555,7 +1585,7 @@ export function ProfileScreen({
 
         {show2FAModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-            <div className="w-full max-w-sm space-y-3 rounded-xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
+            <div className="w-full max-w-sm space-y-3 rounded-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
               <h3 className="font-display text-lg font-bold">
                 Enable Two-Step Verification
               </h3>
@@ -1650,55 +1680,32 @@ export function ProfileScreen({
             </button>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-[#241638] bg-[#0e0717] divide-y divide-[#241638]">
-            {(
-              [
-                { key: 'followEnabled', label: 'New Followers', desc: 'Alert when someone follows you', badge: 'bg-[#2da8ff]/15 text-[#2da8ff]' },
-                { key: 'newPostEnabled', label: 'New Shorts', desc: 'Alert when creators you follow publish a public Short', badge: 'bg-[#ec008c]/15 text-[#ec008c]' },
-                { key: 'milestoneEnabled', label: 'Follower Milestones', desc: 'Celebrate 100, 500, 1,000, 5,000 & 10,000 followers', badge: 'bg-[#ffb800]/15 text-[#ffb800]' },
-                { key: 'giftEnabled', label: 'Video Gifts', desc: 'Notify on verified gifts and creator support', badge: 'bg-[#10d981]/15 text-[#10d981]' },
-                { key: 'pushEnabled', label: 'Device Push Delivery', desc: 'Allow mobile/browser push when permission is granted', badge: 'bg-[#a855f7]/15 text-[#a855f7]' },
-              ] as const
-            ).map((row) => {
-              const resolved = { ...DEFAULT_NOTIFICATION_PREFS, ...notificationPrefs };
-              const checked = resolved[row.key];
-              return (
-                <div
-                  key={row.key}
-                  className="flex items-center justify-between gap-3 px-4 py-3.5"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${row.badge}`}
-                    >
-                      <Bell className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-white truncate">{row.label}</p>
-                      <p className="text-[11px] text-[#a89bb8]">{row.desc}</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateNotificationPrefs?.({ [row.key]: !checked })}
-                    className={`relative h-6 w-11 shrink-0 rounded-full transition cursor-pointer ${
-                      checked ? 'bg-[#ec008c]' : 'bg-[#241638]'
-                    }`}
-                    aria-label={`Toggle ${row.label}`}
+          <div className="overflow-hidden rounded-2xl tu-card-purple divide-y divide-white/10">
+            {[
+              { label: 'Likes', badge: 'bg-[#ec008c]/25 text-[#ff3ba7]' },
+              { label: 'Comments', badge: 'bg-[#9333ea]/25 text-[#c084fc]' },
+              { label: 'New Followers', badge: 'bg-[#2da8ff]/25 text-[#2da8ff]' },
+              { label: 'Messages', badge: 'bg-[#7c3aed]/25 text-[#d8b4fe]' },
+              { label: 'LIVE', badge: 'bg-[#ec008c]/25 text-[#ff79c6]' },
+              { label: 'Security Alerts', badge: 'bg-[#f43f5e]/25 text-[#fda4af]' },
+              { label: 'System Updates', badge: 'bg-[#10d981]/25 text-[#10d981]' },
+            ].map((row) => (
+              <div
+                key={row.label}
+                className="flex items-center justify-between px-4 py-3.5"
+              >
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`flex h-9 w-9 items-center justify-center rounded-xl ${row.badge}`}
                   >
-                    <span
-                      className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition ${
-                        checked ? 'left-5' : 'left-0.5'
-                      }`}
-                    />
-                  </button>
+                    <Bell className="h-4 w-4" />
+                  </span>
+                  <span className="text-sm font-semibold">{row.label}</span>
                 </div>
-              );
-            })}
+                <ChevronRight className="h-4 w-4 text-[#a89bb8]" />
+              </div>
+            ))}
           </div>
-          <p className="px-1 text-[11px] text-[#a89bb8]">
-            In-app notifications continue to work even if browser or mobile push permission is denied.
-          </p>
         </div>
       </div>
     );
@@ -1730,7 +1737,7 @@ export function ProfileScreen({
           <button
             type="button"
             onClick={() => (onBack ? onBack() : onOpenFeed())}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white hover:bg-black/55 cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md hover:bg-black/55 cursor-pointer"
             aria-label="Back"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -1741,7 +1748,7 @@ export function ProfileScreen({
               <button
                 type="button"
                 onClick={() => setShowDrawer(true)}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white hover:bg-black/55 cursor-pointer"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md hover:bg-black/55 cursor-pointer"
                 aria-label="Open Profile Menu"
               >
                 <Menu className="h-5 w-5" />
@@ -1751,13 +1758,13 @@ export function ProfileScreen({
               <button
                 type="button"
                 onClick={() => setShowMenu((v) => !v)}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white hover:bg-black/55 cursor-pointer"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md hover:bg-black/55 cursor-pointer"
                 aria-label="More options"
               >
                 <MoreVertical className="h-5 w-5" />
               </button>
             {showMenu && (
-              <div className="absolute right-0 top-12 z-30 w-52 overflow-hidden rounded-2xl border border-[#a855f7]/35 bg-[#12091e]">
+              <div className="absolute right-0 top-12 z-30 w-52 overflow-hidden rounded-2xl border border-[#a855f7]/35 bg-[#12091e] shadow-2xl">
                 {isOwnProfile && (
                   <button
                     type="button"
@@ -1815,7 +1822,7 @@ export function ProfileScreen({
                 onClick={openEditModal}
                 aria-label="Change profile photo"
                 title="Change profile photo"
-                className="absolute -bottom-0.5 -right-0.5 flex h-9 w-9 items-center justify-center rounded-full border-2 border-black bg-[#ec008c] text-white shadow-lg transition hover:scale-105 cursor-pointer"
+                className="absolute -bottom-0.5 -right-0.5 flex h-9 w-9 items-center justify-center rounded-full border-2 border-black bg-[#ec008c] text-white shadow-lg tu-glow-pink transition hover:scale-105 cursor-pointer"
               >
                 <Camera className="h-4 w-4" />
               </button>
@@ -1837,19 +1844,19 @@ export function ProfileScreen({
 
           <div className="mt-5 grid w-full max-w-[290px] grid-cols-3 gap-2">
             <div>
-              <p className="font-display text-lg font-bold text-white tabular-nums">
+              <p className="font-display text-lg font-extrabold text-white tabular-nums">
                 {formatCompactCount(profile?.followingCount ?? 0)}
               </p>
               <p className="text-[11px] text-[#a89bb8]">Following</p>
             </div>
             <div>
-              <p className="font-display text-lg font-bold text-white tabular-nums">
+              <p className="font-display text-lg font-extrabold text-white tabular-nums">
                 {formatCompactCount(profile?.followersCount ?? 0)}
               </p>
               <p className="text-[11px] text-[#a89bb8]">Followers</p>
             </div>
             <div>
-              <p className="font-display text-lg font-bold text-white tabular-nums">
+              <p className="font-display text-lg font-extrabold text-white tabular-nums">
                 {formatCompactCount(profile?.totalLikes ?? 0)}
               </p>
               <p className="text-[11px] text-[#a89bb8]">Likes</p>
@@ -1879,7 +1886,7 @@ export function ProfileScreen({
               <button
                 type="button"
                 onClick={openEditModal}
-                className="flex-1 rounded-xl bg-[#ec008c] py-2.5 text-sm font-bold text-white transition hover:bg-[#ff1b99] cursor-pointer"
+                className="flex-1 rounded-xl bg-[#ec008c] py-2.5 text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] cursor-pointer"
               >
                 Edit Profile
               </button>
@@ -1890,7 +1897,7 @@ export function ProfileScreen({
                 className={`flex-1 rounded-xl py-2.5 text-sm font-bold text-white transition cursor-pointer ${
                   isFollowingViewed
                     ? 'bg-[#272031] hover:bg-[#342a42]'
-                    : 'bg-[#ec008c] hover:bg-[#ff1b99]'
+                    : 'bg-[#ec008c] tu-glow-pink hover:bg-[#ff1b99]'
                 }`}
               >
                 {isFollowingViewed ? 'Following' : 'Follow'}
@@ -1943,17 +1950,6 @@ export function ProfileScreen({
           )}
         </div>
       </div>
-
-      {canShowOwnerBootstrap && onClaimSuperAdmin && (
-        <div className="px-4 pb-4">
-          <OwnerBootstrapCard
-            currentEmail={authoritativeEmail}
-            currentRole={myProfile?.role}
-            bootstrapClaimed={bootstrapClaimed}
-            onClaimSuperAdmin={onClaimSuperAdmin}
-          />
-        </div>
-      )}
 
       <div className="grid grid-cols-4 border-y border-white/10 bg-black">
         {(
@@ -2064,8 +2060,8 @@ export function ProfileScreen({
       )}
 
       {showEdit && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80-xs sm:items-center sm:p-4">
-          <div className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-2xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-xl no-scrollbar">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl no-scrollbar">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-bold">
                 {strings.editProfile}
@@ -2205,7 +2201,7 @@ export function ProfileScreen({
                 });
                 setShowEdit(false);
               }}
-              className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white cursor-pointer hover:bg-[#ff1b99]"
+              className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer hover:bg-[#ff1b99]"
             >
               Save Changes
             </button>

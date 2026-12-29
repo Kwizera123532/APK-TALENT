@@ -18,7 +18,6 @@ import { SupportCenterView } from './components/SupportCenterView';
 import {
   addCommentData,
   addStoryData,
-  applyVerifiedServerRoleData,
   bootstrapSession,
   buildUserDataExport,
   claimSoundUseRewardData,
@@ -52,10 +51,6 @@ import {
   toggleSaveOfflineData,
   updateProfileData,
   type TalentStoreData,
-  deleteGiftCatalogItemData,
-  updateFollowerMilestoneData,
-  updateNotificationPrefsData,
-  upsertGiftCatalogItemData,
 } from './data/store';
 import {
   activateMonetizationData,
@@ -80,22 +75,8 @@ import {
   inviteGuestToStreamData,
   updateGuestStatusData,
   updatePrivacySettingsData,
+  verifyAccountPasswordData,
 } from './data/storeSecurity';
-import type { Session as SupabaseSession } from '@supabase/supabase-js';
-import {
-  claimOfficialSuperAdmin,
-  fetchBootstrapClaimedStatus,
-  fetchServerRoleState,
-  getSupabaseAuthStatus,
-  mapSupabaseUserToSession,
-  requestPasswordReset,
-  signInWithSupabase,
-  signOutFromSupabase,
-  signUpWithSupabase,
-  updatePasswordWithSupabase,
-  verifyCurrentPasswordWithSupabase,
-} from './lib/supabaseAuth';
-import { getVerifiedSupabaseClient } from './lib/supabaseClient';
 import {
   adminAssignSupportTicketData,
   adminReviewAppealData,
@@ -131,6 +112,21 @@ import {
   type DeletionRequestRecord,
   type SocialPost,
 } from './types/talent';
+import {
+  claimSuperAdminWithBootstrapToken,
+  fetchServerVerifiedRole,
+  hydrateFromSupabaseSession,
+  resendVerificationEmail,
+  sendPasswordResetEmail,
+  signInWithSupabase,
+  signOutFromSupabase,
+  signUpWithSupabase,
+} from './lib/supabaseAuth';
+import {
+  getSupabaseAuthConfigError,
+  getSupabaseClient,
+  isSupabaseAuthConfigured,
+} from './lib/supabaseClient';
 import {
   claimPendingActionOnce,
   createPendingAction,
@@ -171,92 +167,10 @@ export function App() {
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthScreenMode>('welcome');
   const [showSplash, setShowSplash] = useState(true);
-  const [passwordRecoveryOpen, setPasswordRecoveryOpen] = useState(false);
-  const [newRecoveryPassword, setNewRecoveryPassword] = useState('');
-  const [confirmRecoveryPassword, setConfirmRecoveryPassword] = useState('');
-  const [recoveryError, setRecoveryError] = useState<string | null>(null);
-  const [recoverySubmitting, setRecoverySubmitting] = useState(false);
+  const [supabaseAccessToken, setSupabaseAccessToken] = useState<string | null>(null);
+  const [authAssuranceLevel, setAuthAssuranceLevel] = useState<'aal1' | 'aal2' | 'unknown'>('unknown');
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
-  const activeSupabaseSessionRef = useRef<SupabaseSession | null>(null);
-  const [authStatus, setAuthStatus] = useState(() => getSupabaseAuthStatus());
-  const [verifiedAuthEmail, setVerifiedAuthEmail] = useState('');
-  const [ownerBootstrapClaimed, setOwnerBootstrapClaimed] = useState(false);
-
-  const hydrateSupabaseSession = async (
-    sbSession: SupabaseSession | null,
-    options?: { forceOnboarding?: boolean; preferredHandle?: string },
-  ) => {
-    activeSupabaseSessionRef.current = sbSession;
-    if (!sbSession?.user) {
-      setVerifiedAuthEmail('');
-      setOwnerBootstrapClaimed(false);
-      setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
-      return;
-    }
-    const { authSession, preferredHandle } = mapSupabaseUserToSession(sbSession);
-    setVerifiedAuthEmail(authSession.email);
-    const resolvedHandle = options?.preferredHandle || preferredHandle || undefined;
-    setStore((prev) =>
-      bootstrapSession(prev, authSession, Boolean(options?.forceOnboarding), resolvedHandle),
-    );
-    // Authoritative role lookup from public.tu_user_roles (never elevate by email alone)
-    const serverRole = await fetchServerRoleState(sbSession.user.id);
-    if (activeSupabaseSessionRef.current?.user?.id === sbSession.user.id && !serverRole.error) {
-      setStore((prev) =>
-        applyVerifiedServerRoleData(prev, sbSession.user.id, serverRole),
-      );
-    }
-    if (authSession.email === ADMIN_EMAIL.toLowerCase()) {
-      const claimStatus = await fetchBootstrapClaimedStatus({
-        accessToken: sbSession.access_token,
-      });
-      if (activeSupabaseSessionRef.current?.user?.id === sbSession.user.id) {
-        setOwnerBootstrapClaimed(claimStatus.checked ? claimStatus.claimed : false);
-      }
-    } else {
-      setOwnerBootstrapClaimed(true);
-    }
-  };
-
-  // Persistent Supabase Auth session hydration & live auth state listener
-  useEffect(() => {
-    let cancelled = false;
-    let unsubscribe: (() => void) | null = null;
-
-    void (async () => {
-      const client = await getVerifiedSupabaseClient();
-      if (cancelled) return;
-      const nextStatus = getSupabaseAuthStatus();
-      setAuthStatus(nextStatus);
-      if (nextStatus.warning) {
-        console.warn(`[Talent Unbound Auth] ${nextStatus.warning}`);
-      }
-      if (!client) {
-        // Never retain an unverified legacy local-only session when real Supabase Auth is enabled
-        setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
-        return;
-      }
-
-      const { data } = await client.auth.getSession();
-      if (cancelled) return;
-      void hydrateSupabaseSession(data.session ?? null);
-
-      const { data: listener } = client.auth.onAuthStateChange((event, nextSession) => {
-        if (cancelled) return;
-        if (event === 'PASSWORD_RECOVERY') {
-          setRecoveryError(null);
-          setPasswordRecoveryOpen(true);
-        }
-        void hydrateSupabaseSession(nextSession);
-      });
-      unsubscribe = () => listener.subscription.unsubscribe();
-    })();
-
-    return () => {
-      cancelled = true;
-      unsubscribe?.();
-    };
-  }, []);
+  const authConfigError = getSupabaseAuthConfigError();
 
   useEffect(() => {
     saveStore(store);
@@ -287,8 +201,69 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Periodically revoke expired sessions and return cleanly to guest feed
+  // Restore persistent Supabase Auth session and keep state synced across token refresh & sign-out
   useEffect(() => {
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    let active = true;
+
+    const applyHydrated = (
+      hydrated: Awaited<ReturnType<typeof hydrateFromSupabaseSession>>,
+    ) => {
+      if (!active || !hydrated.ok || !hydrated.session) return;
+      const hydratedSession = hydrated.session;
+      const roleState = hydrated.roleState;
+      setSupabaseAccessToken(hydrated.accessToken ?? null);
+      setAuthAssuranceLevel(hydrated.assuranceLevel ?? 'unknown');
+      setStore((prev) =>
+        bootstrapSession(prev, hydratedSession, false, hydrated.preferredHandle, {
+          verifiedBootstrapRole: roleState?.role ?? 'CREATOR',
+          verifiedCreator: roleState?.verifiedCreator ?? false,
+          suspended: roleState?.suspended ?? false,
+          syncServerRole: true,
+        }),
+      );
+    };
+
+    void client.auth.getSession().then(async ({ data, error }) => {
+      if (!active) return;
+      if (error || !data.session) {
+        setSupabaseAccessToken(null);
+        setAuthAssuranceLevel('unknown');
+        setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
+        return;
+      }
+      const hydrated = await hydrateFromSupabaseSession(client, data.session);
+      applyHydrated(hydrated);
+    });
+
+    const { data: sub } = client.auth.onAuthStateChange((event, nextSession) => {
+      if (!active) return;
+      if (event === 'SIGNED_OUT' || !nextSession) {
+        setSupabaseAccessToken(null);
+        setAuthAssuranceLevel('unknown');
+        setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
+        return;
+      }
+      if (
+        event === 'SIGNED_IN' ||
+        event === 'TOKEN_REFRESHED' ||
+        event === 'USER_UPDATED'
+      ) {
+        void hydrateFromSupabaseSession(client, nextSession).then(applyHydrated);
+      }
+    });
+
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Periodically revoke expired local sessions when Supabase Auth is not configured
+  useEffect(() => {
+    if (isSupabaseAuthConfigured()) return;
     if (!store.session?.expiresAt) return;
     const check = () => {
       if (store.session?.expiresAt && store.session.expiresAt <= Date.now()) {
@@ -505,40 +480,40 @@ export function App() {
     handle: string;
     email: string;
     password: string;
-  }): Promise<{ error?: string; message?: string }> => {
-    const res = await signUpWithSupabase({
-      ...input,
-      lang: store.language,
-    });
+  }): Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }> => {
+    const res = await signUpWithSupabase(input);
     if (!res.ok) {
-      return { error: res.error ?? 'Imeshindikana kuunda akaunti.' };
+      return { error: res.error ?? 'Could not create account.' };
     }
     if (res.needsEmailConfirmation || !res.session) {
       return {
+        needsEmailConfirmation: true,
         message:
           res.message ??
-          'Account created! Check your email to confirm your account before signing in.',
+          'Account created! Please check your email to verify your address before signing in.',
       };
     }
 
-    activeSupabaseSessionRef.current = res.session;
-    const { authSession, preferredHandle } = mapSupabaseUserToSession(res.session);
-    const newUid = authSession.uid;
+    const newSession = res.session;
+    const newUid = newSession.uid;
     const actionToResume = pendingAction;
+    setSupabaseAccessToken(res.accessToken ?? null);
+    setAuthAssuranceLevel(res.assuranceLevel ?? 'unknown');
     setAuthPromptOpen(false);
     setTwoFactorUnlocked(true);
     setStore((prev) => {
-      const next = bootstrapSession(prev, authSession, true, preferredHandle || undefined);
+      const next = bootstrapSession(prev, newSession, true, res.preferredHandle ?? input.handle, {
+        verifiedBootstrapRole: res.roleState?.role ?? 'CREATOR',
+        verifiedCreator: res.roleState?.verifiedCreator ?? false,
+        suspended: res.roleState?.suspended ?? false,
+        syncServerRole: true,
+      });
       const isDoneOnboarding = next.onboardingDoneByUid[newUid] ?? false;
       if (isDoneOnboarding && actionToResume) {
         return executePendingAction(actionToResume, next, newUid);
       }
       return next;
     });
-    const serverRole = await fetchServerRoleState(newUid);
-    if (!serverRole.error) {
-      setStore((prev) => applyVerifiedServerRoleData(prev, newUid, serverRole));
-    }
     return {};
   };
 
@@ -546,23 +521,23 @@ export function App() {
     email: string;
     password: string;
   }): Promise<{ error?: string }> => {
-    const res = await signInWithSupabase({
-      ...input,
-      lang: store.language,
-    });
+    const res = await signInWithSupabase(input);
     if (!res.ok || !res.session) {
-      return { error: res.error ?? 'Imeshindikana kuingia.' };
+      return { error: res.error ?? 'Could not sign in.' };
     }
-
-    activeSupabaseSessionRef.current = res.session;
-    const { authSession, preferredHandle } = mapSupabaseUserToSession(res.session);
-    setVerifiedAuthEmail(authSession.email);
-    const authedUid = authSession.uid;
+    const authedSession = res.session;
+    const authedUid = authedSession.uid;
     const actionToResume = pendingAction;
+    setSupabaseAccessToken(res.accessToken ?? null);
+    setAuthAssuranceLevel(res.assuranceLevel ?? 'unknown');
     setAuthPromptOpen(false);
-
     setStore((prev) => {
-      const next = bootstrapSession(prev, authSession, false, preferredHandle || undefined);
+      const next = bootstrapSession(prev, authedSession, false, res.preferredHandle, {
+        verifiedBootstrapRole: res.roleState?.role ?? 'CREATOR',
+        verifiedCreator: res.roleState?.verifiedCreator ?? false,
+        suspended: res.roleState?.suspended ?? false,
+        syncServerRole: true,
+      });
       const acct = next.privateAccounts[authedUid];
       const needs2FA = Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
       if (needs2FA) {
@@ -575,72 +550,54 @@ export function App() {
       }
       return next;
     });
-
-    const serverRole = await fetchServerRoleState(authedUid);
-    if (!serverRole.error) {
-      setStore((prev) => applyVerifiedServerRoleData(prev, authedUid, serverRole));
-    }
-    if (authSession.email === ADMIN_EMAIL.toLowerCase()) {
-      const claimStatus = await fetchBootstrapClaimedStatus({
-        accessToken: res.session.access_token,
-      });
-      setOwnerBootstrapClaimed(claimStatus.checked ? claimStatus.claimed : false);
-    } else {
-      setOwnerBootstrapClaimed(true);
-    }
     return {};
   };
 
-  const handleResetPassword = async (
-    email: string,
-  ): Promise<{ error?: string; message?: string }> => {
-    const res = await requestPasswordReset(email, store.language);
-    if (!res.ok) return { error: res.error };
-    return { message: res.message };
-  };
+  const handleResendVerification = async (email: string) =>
+    resendVerificationEmail(email);
 
-  const handleClaimSuperAdmin = async (
+  const handleResetPassword = async (email: string) =>
+    sendPasswordResetEmail(email);
+
+  const handleClaimOwnerBootstrap = async (
     bootstrapToken: string,
-  ): Promise<{ ok: boolean; error?: string; message?: string }> => {
-    const client = await getVerifiedSupabaseClient();
-    const freshSession = client
-      ? (await client.auth.getSession()).data.session ?? activeSupabaseSessionRef.current
-      : activeSupabaseSessionRef.current;
-    if (freshSession) {
-      activeSupabaseSessionRef.current = freshSession;
-    }
-    const accessToken = freshSession?.access_token ?? '';
-    const userId = freshSession?.user?.id ?? '';
-    if (!accessToken || !userId) {
-      return { ok: false, error: 'Sign in with your verified Supabase Auth account first.' };
-    }
-    const res = await claimOfficialSuperAdmin({ accessToken, bootstrapToken });
-    if (!res.ok) {
-      if (res.code === 'ALREADY_BOOTSTRAPPED') {
-        setOwnerBootstrapClaimed(true);
-      }
-      return { ok: false, error: res.error ?? 'Bootstrap failed.' };
-    }
-    // Re-query public.tu_user_roles directly to confirm authoritative server activation
-    const verified = await fetchServerRoleState(userId);
-    if (verified.error || !verified.found || verified.role !== 'SUPER_ADMIN') {
+  ): Promise<{ ok: boolean; message?: string; error?: string }> => {
+    const client = getSupabaseClient();
+    if (!client || !supabaseAccessToken || !session?.uid) {
       return {
         ok: false,
-        error:
-          'Bootstrap responded, but SUPER_ADMIN could not be confirmed yet in tu_user_roles. Sign out and back in or check Supabase logs.',
+        error: 'Sign in with your verified Supabase Auth account first.',
       };
     }
-    setOwnerBootstrapClaimed(true);
-    setStore((prev) => applyVerifiedServerRoleData(prev, userId, verified));
-    setToast('SUPER_ADMIN verified and active');
+    const res = await claimSuperAdminWithBootstrapToken(
+      supabaseAccessToken,
+      bootstrapToken,
+    );
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+    // Re-read authoritative role directly from tu_user_roles (never trust client assumptions)
+    const freshRole = await fetchServerVerifiedRole(client, session.uid);
+    setStore((prev) =>
+      bootstrapSession(prev, session, false, undefined, {
+        verifiedBootstrapRole: freshRole.role,
+        verifiedCreator: freshRole.verifiedCreator,
+        suspended: freshRole.suspended,
+        syncServerRole: true,
+      }),
+    );
+    setToast('Official SUPER_ADMIN role verified from server');
     return { ok: true, message: res.message };
   };
 
   const handleSignOut = () => {
-    void signOutFromSupabase();
-    activeSupabaseSessionRef.current = null;
-    setVerifiedAuthEmail('');
-    setOwnerBootstrapClaimed(false);
+    void signOutFromSupabase().then((res) => {
+      if (!res.ok && res.error) {
+        setToast(res.error);
+      }
+    });
+    setSupabaseAccessToken(null);
+    setAuthAssuranceLevel('unknown');
     setStore((prev) => ({ ...prev, session: null }));
     setPendingAction(null);
     setAuthPromptOpen(false);
@@ -705,7 +662,7 @@ export function App() {
   if (session && !twoFactorUnlocked && privateAccount?.twoFactorEnabled) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-black p-6 text-white">
-        <div className="w-full max-w-sm space-y-4 rounded-xl tu-card-purple p-6 text-center">
+        <div className="w-full max-w-sm space-y-4 rounded-3xl tu-card-purple p-6 text-center">
           <Lock className="mx-auto h-14 w-14 text-[#ec008c]" />
           <h2 className="font-display text-2xl font-bold">
             Two-Factor Verification
@@ -743,7 +700,7 @@ export function App() {
                 setToast('PIN si sahihi / Invalid 2FA PIN');
               }
             }}
-            className="h-11 w-full rounded-lg bg-[#ec008c] font-display text-sm font-semibold text-white disabled:opacity-40 cursor-pointer"
+            className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink disabled:opacity-40 cursor-pointer"
           >
             Unlock
           </button>
@@ -855,9 +812,15 @@ export function App() {
   };
 
   return (
-    <div className="flex h-[100dvh] w-full items-center justify-center bg-[#000000] text-white overflow-hidden overscroll-none">
+    <div className="flex h-[100dvh] w-full items-center justify-center bg-[#06020b] text-white overflow-hidden overscroll-none">
+      {/* Ambient desktop backdrop glow */}
+      <div className="pointer-events-none fixed inset-0 hidden sm:block">
+        <div className="absolute -left-24 top-1/4 h-[420px] w-[420px] rounded-full bg-[#6d28d9]/22 blur-[120px]" />
+        <div className="absolute -right-24 bottom-1/4 h-[420px] w-[420px] rounded-full bg-[#ec008c]/18 blur-[120px]" />
+      </div>
+
       {/* Authentic Mobile / TikTok-Stage Viewport Container */}
-      <div className="relative flex h-full w-full max-w-[460px] flex-col overflow-hidden overscroll-none bg-black sm:h-[96dvh] sm:max-h-[920px] sm:rounded-2xl sm:border sm:border-[#a855f7]/25">
+      <div className="relative flex h-full w-full max-w-[460px] flex-col overflow-hidden overscroll-none bg-black sm:h-[94dvh] sm:max-h-[900px] sm:rounded-[36px] sm:border sm:border-[#a855f7]/25 sm:shadow-[0_24px_80px_rgba(0,0,0,0.9)]">
         {/* Offline Banner */}
         {!isOnline && (
           <div className="relative z-40 flex shrink-0 items-center gap-2 bg-[#ec008c]/25 px-4 py-1.5 text-[11px] font-semibold text-white">
@@ -889,8 +852,6 @@ export function App() {
               unreadMessagesCount={unreadMessagesCount}
               unreadNotifsCount={unreadNotifsCount}
               commentsByPost={store.comments}
-              giftCatalog={store.giftCatalog ?? []}
-              authAccessToken={store.session?.sessionToken ?? null}
               onLikePost={(postId) => {
                 if (!requireAuthOrPrompt({ type: 'LIKE_POST', postId })) return;
                 setStore((prev) =>
@@ -1085,12 +1046,12 @@ export function App() {
                 currentLanguage={store.language}
                 recentDeletions={store.deletionRequests}
                 initialMode={authMode}
-                authConfigured={authStatus.configured && authStatus.isolated}
-                authConfigError={authStatus.error}
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
+                onResendVerification={handleResendVerification}
                 onResetPassword={handleResetPassword}
+                authConfigError={authConfigError}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
               />
@@ -1172,28 +1133,28 @@ export function App() {
 
           {activeTab === 'studio' && isGuest && (
             <div className="flex h-full flex-col items-center justify-center bg-black px-6 pb-28 text-center">
-              <div className="w-full max-w-sm space-y-4 rounded-xl tu-card-purple p-6">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg border border-[#a855f7]/30 bg-[#180e26]">
-                  <Film className="h-6 w-6 text-[#ec008c]" />
+              <div className="w-full max-w-sm space-y-4 rounded-3xl tu-card-purple p-6">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#ec008c]/45 bg-[#ec008c]/15">
+                  <Film className="h-7 w-7 text-[#ff79c6]" />
                 </div>
-                <h2 className="font-display text-xl font-semibold text-white">
+                <h2 className="font-display text-2xl font-extrabold text-white">
                   Creator Studio
                 </h2>
-                <p className="text-xs leading-relaxed text-[#a89bb8]">
+                <p className="text-xs leading-relaxed text-[#b8a9cc]">
                   Sign in or create a free Talent Unbound account to unlock creator analytics, your wallet, payouts, ad campaigns, and LIVE Studio.
                 </p>
                 <div className="space-y-2.5 pt-1">
                   <button
                     type="button"
                     onClick={() => openAuthScreen('signup')}
-                    className="h-11 w-full rounded-lg bg-[#ec008c] font-display text-sm font-semibold text-white cursor-pointer"
+                    className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
                   >
                     Create Account
                   </button>
                   <button
                     type="button"
                     onClick={() => openAuthScreen('login')}
-                    className="h-10 w-full rounded-lg border border-[#a855f7]/30 bg-[#180e26] font-display text-sm font-medium text-white cursor-pointer"
+                    className="h-11 w-full rounded-2xl border border-[#a855f7]/40 bg-[#1a1029] font-display text-sm font-semibold text-white cursor-pointer"
                   >
                     Log In
                   </button>
@@ -1316,34 +1277,6 @@ export function App() {
                 setStore((prev) => {
                   const res = adminUpdatePlatformConfigData(prev, uid, patch);
                   setToast(res.ok ? 'Platform configuration updated' : res.error ?? 'Denied');
-                  return res.next;
-                });
-              }}
-              giftCatalog={store.giftCatalog ?? []}
-              videoGiftRecords={store.videoGiftRecords ?? []}
-              creatorEarningsLedger={store.creatorEarningsLedger ?? []}
-              giftEligibilityHistory={store.giftEligibilityHistory ?? []}
-              followerMilestones={store.followerMilestones ?? []}
-              achievedMilestones={uid ? (store.achievedMilestonesByUid?.[uid] ?? []) : []}
-              notificationDeliveries={store.notificationDeliveries ?? []}
-              onAdminUpsertGiftCatalogItem={(item) => {
-                const res = upsertGiftCatalogItemData(store, uid, item);
-                if (res.error) return { error: res.error };
-                setStore(res.next);
-                setToast('Video Gift catalog updated');
-                return {};
-              }}
-              onAdminDeleteGiftCatalogItem={(giftId) => {
-                setStore((prev) => {
-                  const res = deleteGiftCatalogItemData(prev, uid, giftId);
-                  setToast(res.error ?? 'Gift removed from catalog');
-                  return res.next;
-                });
-              }}
-              onAdminUpdateFollowerMilestone={(milestone) => {
-                setStore((prev) => {
-                  const res = updateFollowerMilestoneData(prev, uid, milestone);
-                  setToast(res.error ?? 'Milestone configuration updated');
                   return res.next;
                 });
               }}
@@ -1500,12 +1433,12 @@ export function App() {
                 currentLanguage={store.language}
                 recentDeletions={store.deletionRequests}
                 initialMode={authMode}
-                authConfigured={authStatus.configured && authStatus.isolated}
-                authConfigError={authStatus.error}
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
+                onResendVerification={handleResendVerification}
                 onResetPassword={handleResetPassword}
+                authConfigError={authConfigError}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
               />
@@ -1599,11 +1532,6 @@ export function App() {
                 });
                 setToast('Notification preferences saved');
               }}
-              notificationPrefs={uid ? store.notificationPrefsByUid?.[uid] : undefined}
-              onUpdateNotificationPrefs={(patch) => {
-                setStore((prev) => updateNotificationPrefsData(prev, uid, patch));
-                setToast('Notification preference updated');
-              }}
               onUpdatePrivacy={(patch) => {
                 setStore((prev) => updatePrivacySettingsData(prev, uid, patch));
                 setToast('Privacy setting updated');
@@ -1627,15 +1555,8 @@ export function App() {
                 });
               }}
               onVerifyPassword={(password) =>
-                verifyCurrentPasswordWithSupabase(
-                  session?.email ?? '',
-                  password,
-                  store.language,
-                )
+                verifyAccountPasswordData(store, uid, password)
               }
-              currentEmail={verifiedAuthEmail || session?.email || ''}
-              bootstrapClaimed={ownerBootstrapClaimed}
-              onClaimSuperAdmin={handleClaimSuperAdmin}
               onDeleteAccount={() => {
                 const { next, record } = deleteAccountData(
                   store,
@@ -1719,6 +1640,14 @@ export function App() {
               onOpenFeed={() => setActiveTab('home')}
               onSignOut={handleSignOut}
               onToast={setToast}
+              authAssuranceLevel={authAssuranceLevel}
+              showOwnerBootstrap={Boolean(
+                session &&
+                  isSupabaseAuthConfigured() &&
+                  session.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() &&
+                  myRole !== 'SUPER_ADMIN',
+              )}
+              onClaimOwnerBootstrap={handleClaimOwnerBootstrap}
             />
           )}
         </div>
@@ -1825,6 +1754,7 @@ export function App() {
             availableSounds={store.artistSounds}
             preselectedSoundId={preselectedSoundId}
             currentUserId={uid}
+            supabaseAccessToken={supabaseAccessToken}
             onClose={() => {
               setShowCreateSheet(false);
               setPreselectedSoundId(null);
@@ -1871,7 +1801,7 @@ export function App() {
 
         {/* Snackbar Toast */}
         {toast && (
-          <div className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-lg border border-[#a855f7]/35 bg-[#0e0717] px-4 py-2 text-xs font-semibold text-white">
+          <div className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#ec008c]/40 bg-[#1a0d29]/95 px-4 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-md">
             {toast}
           </div>
         )}
@@ -1891,104 +1821,6 @@ export function App() {
           setPendingAction(null);
         }}
       />
-
-      {/* Supabase Password Recovery Modal */}
-      {passwordRecoveryOpen && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/85 p-5">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setRecoveryError(null);
-              if (newRecoveryPassword !== confirmRecoveryPassword) {
-                setRecoveryError(
-                  store.language === 'sw'
-                    ? 'Nenosiri halilingani.'
-                    : 'Passwords do not match.',
-                );
-                return;
-              }
-              setRecoverySubmitting(true);
-              try {
-                const res = await updatePasswordWithSupabase(
-                  newRecoveryPassword,
-                  store.language,
-                );
-                if (!res.ok) {
-                  setRecoveryError(res.error ?? 'Could not update password.');
-                  return;
-                }
-                setNewRecoveryPassword('');
-                setConfirmRecoveryPassword('');
-                setPasswordRecoveryOpen(false);
-                setToast(
-                  store.language === 'sw'
-                    ? 'Nenosiri limebadilishwa kwa mafanikio!'
-                    : 'Password updated successfully!',
-                );
-              } finally {
-                setRecoverySubmitting(false);
-              }
-            }}
-            className="w-full max-w-sm space-y-3 rounded-xl border border-[#a855f7]/30 bg-[#0e0717] p-5 text-white"
-          >
-            <h2 className="font-display text-xl font-extrabold tu-gradient-text">
-              {store.language === 'sw' ? 'Weka Nenosiri Jipya' : 'Set New Password'}
-            </h2>
-            <p className="text-xs text-[#a89bb8]">
-              {store.language === 'sw'
-                ? 'Ingiza nenosiri jipya kwa akaunti yako ya Talent Unbound.'
-                : 'Enter a new password for your Talent Unbound account.'}
-            </p>
-            <input
-              type="password"
-              required
-              minLength={6}
-              autoComplete="new-password"
-              value={newRecoveryPassword}
-              onChange={(e) => setNewRecoveryPassword(e.target.value)}
-              placeholder={store.language === 'sw' ? 'Nenosiri jipya (herufi 6+)' : 'New password (min 6 chars)'}
-              className="w-full rounded-xl border border-[#a855f7]/35 bg-black/60 px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
-            />
-            <input
-              type="password"
-              required
-              minLength={6}
-              autoComplete="new-password"
-              value={confirmRecoveryPassword}
-              onChange={(e) => setConfirmRecoveryPassword(e.target.value)}
-              placeholder={store.language === 'sw' ? 'Rudia nenosiri jipya' : 'Confirm new password'}
-              className="w-full rounded-xl border border-[#a855f7]/35 bg-black/60 px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
-            />
-            {recoveryError && (
-              <div className="rounded-xl border border-[#f43f5e]/45 bg-[#f43f5e]/15 px-3 py-2 text-xs text-[#fecdd3]">
-                {recoveryError}
-              </div>
-            )}
-            <div className="flex gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setPasswordRecoveryOpen(false)}
-                className="h-11 flex-1 rounded-xl border border-white/15 bg-white/5 text-xs font-semibold text-[#d8b4fe] hover:bg-white/10 cursor-pointer"
-              >
-                {store.language === 'sw' ? 'Ghairi' : 'Cancel'}
-              </button>
-              <button
-                type="submit"
-                disabled={recoverySubmitting}
-                className="h-10 flex-1 rounded-lg bg-[#ec008c] font-display text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
-              >
-                {recoverySubmitting
-                  ? store.language === 'sw'
-                    ? 'Inahifadhi...'
-                    : 'Saving...'
-                  : store.language === 'sw'
-                    ? 'Hifadhi Nenosiri'
-                    : 'Update Password'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
       {/* Fullscreen Professional Desktop & Mobile LIVE Studio */}
       {showLiveStudio && !isGuest && (
@@ -2050,7 +1882,7 @@ export function App() {
       {/* CHAT WITH TU (AI Support) & CHAT TO HUMAN (Live Team) */}
       {showSupportMode && !isGuest && (
         <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/95">
-          <div className="h-full w-full max-w-[460px] bg-black sm:h-[96dvh] sm:max-h-[920px] sm:rounded-2xl sm:border sm:border-[#a855f7]/25 overflow-hidden">
+          <div className="h-full w-full max-w-[460px] bg-black sm:h-[94dvh] sm:max-h-[900px] sm:rounded-[36px] sm:border sm:border-[#a855f7]/30 overflow-hidden">
             <SupportCenterView
               initialMode={showSupportMode}
               myUserId={uid}
