@@ -122,14 +122,14 @@ export function CreateStudioSheet({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [publishingPct, setPublishingPct] = useState<number | null>(null);
   const [publishingLabel, setPublishingLabel] = useState<string>('');
-  const [publishError, setPublishError] = useState<string | null>(null);
+  const [publishError, setPublishError] = useState<string | null>(null);\n  const [videoPolicy, setVideoPolicy] = useState<VideoUploadPolicy | null>(null);\n  const [loadingVideoPolicy, setLoadingVideoPolicy] = useState(true);
 
   const mediaFileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const stopPreviewAudio = () => {
+\n  useEffect(() => {\n    let active = true;\n    setLoadingVideoPolicy(true);\n    if (!supabaseAccessToken) { setVideoPolicy(null); setLoadingVideoPolicy(false); return; }\n    void getVideoUploadPolicy(supabaseAccessToken).then((policy) => {\n      if (!active) return;\n      setVideoPolicy(policy);\n      setLoadingVideoPolicy(false);\n      if (!policy) setPublishError('Could not load your secure video upload plan. Please sign in again.');\n    });\n    return () => { active = false; };\n  }, [supabaseAccessToken]);\n\n  const stopPreviewAudio = () => {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -272,11 +272,11 @@ export function CreateStudioSheet({
 
     // Video uploads MUST go directly to Cloudflare R2 via Supabase Edge Function presigned URL
     if (selectedFile && mediaType === 'VIDEO') {
-      const check = validateVideoForR2Upload(selectedFile, selectedDurationSec);
+      if (!videoPolicy || loadingVideoPolicy) { setPublishError('Your video upload plan is still loading.'); return; }\n      const check = validateVideoForR2Upload(selectedFile, selectedDurationSec, videoPolicy);
       if (!check.ok || selectedDurationSec === null) {
         const msg =
           check.error ??
-          `Videos must be MP4, MOV, or WebM, max ${MAX_VIDEO_DURATION_SECONDS} seconds and ${formatBytesCompact(MAX_VIDEO_UPLOAD_BYTES)}.`;
+          (videoPolicy.premium ? 'Premium: up to 2 minutes; no app-set MB quota (R2 single-upload ceiling 5 GB).' : 'Standard: up to 1 minute, 300 MB, and 3 videos per day.');
         setPublishError(msg);
         onToast(msg);
         return;
@@ -371,9 +371,9 @@ export function CreateStudioSheet({
     const isVideo = file.type.startsWith('video/');
 
     if (isVideo) {
-      const sizeCheck = validateVideoForR2Upload(file);
+      if (!videoPolicy || loadingVideoPolicy) { const msg = 'Your secure upload plan is loading. Please wait and select the video again.'; setPublishError(msg); onToast(msg); return; }\n      const sizeCheck = validateVideoForR2Upload(file, undefined, videoPolicy);
       if (!sizeCheck.ok) {
-        const msg = sizeCheck.error ?? 'Video exceeds the 100 MB limit or uses an unsupported format.';
+        const msg = sizeCheck.error ?? 'Video exceeds your account upload limit or uses an unsupported format.';
         setPublishError(msg);
         onToast(msg);
         clearSelectedMedia();
@@ -396,11 +396,11 @@ export function CreateStudioSheet({
         return;
       }
 
-      const fullCheck = validateVideoForR2Upload(file, durationSec);
+      const fullCheck = validateVideoForR2Upload(file, durationSec, videoPolicy);
       if (!fullCheck.ok) {
         const msg =
           fullCheck.error ??
-          `Video exceeds the ${MAX_VIDEO_DURATION_SECONDS}-second maximum duration.`;
+          (videoPolicy.premium ? 'Premium videos must be 2 minutes or shorter.' : 'Standard videos must be 1 minute or shorter.');
         setValidatingMedia(false);
         setPublishError(msg);
         onToast(msg);
@@ -552,7 +552,7 @@ export function CreateStudioSheet({
               {validatingMedia ? 'Checking video...' : 'Tap to Upload'}
             </p>
             <p className="text-xs text-[#a89bb8]">
-              MP4, MOV, or WebM • Max 3 minutes • Max 100 MB
+              {loadingVideoPolicy ? 'Loading your upload plan…' : videoPolicy?.premium ? 'Premium • Max 2 minutes • No app-set MB quota • Unlimited videos' : `Standard • Max 1 minute • Max 300 MB • 3 videos/day (${videoPolicy?.uploads_remaining_today ?? 0} remaining)`}
             </p>
           </button>
         )}
@@ -978,7 +978,7 @@ export function CreateStudioSheet({
       <footer className="shrink-0 border-t border-white/5 bg-black/95 px-4 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
         <button
           type="button"
-          disabled={publishingPct !== null || validatingMedia}
+          disabled={publishingPct !== null || validatingMedia || loadingVideoPolicy || !videoPolicy}
           onClick={() => void handlePublish()}
           className="h-13 w-full rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] font-display text-base font-extrabold text-white tu-glow-pink transition hover:brightness-110 active:scale-[0.98] disabled:opacity-60 cursor-pointer"
         >
