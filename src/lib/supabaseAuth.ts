@@ -373,7 +373,7 @@ export async function verifyPasswordResetCode(
     }>('tu-password-reset', {
       body: { action: 'reset', email: normalized, token: code, new_password: newPassword },
     });
-    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
+    if (error) return { ok: false, error: await mapSupabaseFunctionInvokeError(error) };
     if (data?.error) return { ok: false, error: data.error };
     return { ok: data?.ok === true, message: data?.message, error: data?.ok === true ? undefined : 'Could not reset your password.' };
   } catch (err) {
