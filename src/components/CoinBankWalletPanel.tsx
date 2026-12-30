@@ -63,7 +63,6 @@ type RemoteCoinLedgerRow = {
 export function CoinBankWalletPanel({
   myUserId,
   bankWithdrawals,
-  platformConfig,
   liveStatus = null,
   onRequestBankWithdrawal,
   onToast,
