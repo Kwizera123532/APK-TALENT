@@ -6,7 +6,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSupabaseClient } from '../lib/supabaseClient';
 import { callTalentUnboundEdgeFunction } from '../lib/supabaseConfig';
 import {
@@ -68,6 +68,8 @@ export function SupportCenterView({
   const [remoteTickets, setRemoteTickets] = useState<HumanSupportTicket[]>([]);
   const [remoteTicketMessages, setRemoteTicketMessages] = useState<Record<string, HumanSupportMessage[]>>({});
   const [ticketsLoading, setTicketsLoading] = useState(false);
+  const onToastRef = useRef(onToast);
+  useEffect(() => { onToastRef.current = onToast; }, [onToast]);
 
   const loadSupportTickets = useCallback(async () => {
     const client = getSupabaseClient();
@@ -122,11 +124,11 @@ export function SupportCenterView({
       }
       setRemoteTicketMessages(grouped);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Could not load your support tickets.');
+      onToastRef.current(err instanceof Error ? err.message : 'Could not load your support tickets.');
     } finally {
       setTicketsLoading(false);
     }
-  }, [myUserId, onToast]);
+  }, [myUserId]);
 
   useEffect(() => {
     void loadSupportTickets();
