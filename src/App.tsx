@@ -157,7 +157,7 @@ type MainTab = 'home' | 'discover' | 'studio' | 'profile' | 'inbox';
 export function App() {
   const [store, setStore] = useState<TalentStoreData>(() => loadStore());
   const [premiumAdStatus, setPremiumAdStatus] = useState<PremiumAdStatus>('unknown');
-  const [, setAdMobReady] = useState(false);
+  const [adMobReady, setAdMobReady] = useState(false);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
@@ -1094,6 +1094,7 @@ export function App() {
               supabaseAccessToken={supabaseAccessToken}
               isGuest={isGuest}
               premiumAdStatus={premiumAdStatus}
+              adMobReady={adMobReady}
               isOnline={isOnline}
               preferredLanguage={store.language}
               userInterests={uid ? (store.interestsByUid[uid] ?? []) : []}
