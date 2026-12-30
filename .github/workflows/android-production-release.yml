@@ -209,29 +209,24 @@ jobs:
 
           _, a_inner_start, a_inner_end, _ = android_span
 
-          signing_config = """release {
+          # Capacitor generates a fresh app module on every runner. Insert the
+          # release signing container immediately inside the actual android DSL
+          # opening line, before buildTypes can reference signingConfigs.release.
+          android_open = re.search(r"(?m)^[ \\t]*android[ \\t]*\\{", source)
+          if not android_open:
+              print("GRADLE_SOURCE_HEAD=" + repr(source[:2500]))
+              raise SystemExit("Could not locate the top-level android { block.")
+          signing_block = """
+              signingConfigs {
+                  release {
                       storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
                       storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
                       keyAlias System.getenv('ANDROID_KEY_ALIAS')
                       keyPassword System.getenv('ANDROID_KEY_PASSWORD')
-                  }"""
-
-          signing_span = find_block_span(source, "signingConfigs", a_inner_start, a_inner_end)
-          if not signing_span:
-              insert_at = a_inner_start
-              source = (
-                  source[:insert_at]
-                  + "\n    signingConfigs {\n        " + signing_config + "\n    }\n"
-                  + source[insert_at:]
-              )
-          else:
-              _, s_inner_start, s_inner_end, _ = signing_span
-              if not find_block_span(source, "release", s_inner_start, s_inner_end):
-                  source = (
-                      source[:s_inner_start]
-                      + "\n        " + signing_config + "\n"
-                      + source[s_inner_start:]
-                  )
+                  }
+              }
+          """
+          source = source[:android_open.end()] + "\\n" + signing_block + source[android_open.end():]
 
           android_span = find_block_span(source, "android")
           _, a_inner_start, a_inner_end, _ = android_span
@@ -279,6 +274,10 @@ jobs:
           source = source[:dc_start] + new_dc + source[dc_end:]
           path.write_text(source, encoding="utf-8")
           print("ANDROID_SIGNING_CONFIGURED=true")
+          print("GRADLE_SIGNING_DIAGNOSTIC_BEGIN")
+          for line_number, line in enumerate(source.splitlines()[:90], 1):
+              print(f"GRADLE_LINE_{line_number}={line}")
+          print("GRADLE_SIGNING_DIAGNOSTIC_END")
           print("ANDROID_VERSION_CONFIGURED=true")
           print(f"VERSION_CODE_SET={os.environ['VERSION_CODE']}")
           print(f"VERSION_NAME_SET={os.environ['VERSION_NAME']}")
