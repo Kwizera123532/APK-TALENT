@@ -33,6 +33,7 @@ export interface SupabaseAuthResult {
   accessToken?: string;
   user?: User;
   preferredHandle?: string;
+  profile?: { handle: string; displayName: string; bio: string | null; avatarPath: string | null };
   roleState?: ServerRoleState;
   assuranceLevel?: 'aal1' | 'aal2' | 'unknown';
   needsEmailConfirmation?: boolean;
@@ -237,13 +238,28 @@ export async function hydrateFromSupabaseSession(
     return { ok: false, error: 'Active Supabase session is missing user information.' };
   }
   const roleState = await fetchServerVerifiedRole(client, user.id);
+  const { data: profileRow, error: profileError } = await client
+    .from('tu_profiles')
+    .select('handle, display_name, bio, avatar_path')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  const profile =
+    !profileError && profileRow
+      ? {
+          handle: String(profileRow.handle ?? ''),
+          displayName: String(profileRow.display_name ?? ''),
+          bio: profileRow.bio == null ? null : String(profileRow.bio),
+          avatarPath: profileRow.avatar_path == null ? null : String(profileRow.avatar_path),
+        }
+      : undefined;
   const authSession = mapSupabaseUserToAuthSession(user, session.expires_at ?? null);
   return {
     ok: true,
     session: authSession,
     accessToken: session.access_token,
     user,
-    preferredHandle: getPreferredHandleFromUser(user),
+    preferredHandle: profile?.handle || getPreferredHandleFromUser(user),
+    profile,
     roleState,
     assuranceLevel: extractJwtAssuranceLevel(session.access_token),
     emailConfirmed: Boolean(user.email_confirmed_at),
