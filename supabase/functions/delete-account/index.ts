@@ -167,6 +167,7 @@ Deno.serve(async (req: Request) => {
     // Anonymize financial/audit references (retention policy: preserve ledger integrity without PII)
     await admin.from('tu_reports').update({ reporter_id: null }).eq('reporter_id', uid);
     await admin.from('tu_wallet_ledger').update({ user_id: null }).eq('user_id', uid);
+    await admin.from('tu_coin_ledger').update({ user_id: null }).eq('user_id', uid);
     await admin.from('tu_payout_requests').update({ user_id: null }).eq('user_id', uid);
 
     // 7. Delete Supabase Auth user ONLY after all storage & DB cleanup succeeds
