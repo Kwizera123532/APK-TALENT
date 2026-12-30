@@ -456,6 +456,39 @@ const REMOVABLE_TEXT_POST_COLUMNS = new Set([
   'author_avatar',
 ]);
 
+const PUBLIC_TU_POST_SELECT = [
+  'id',
+  'author_id',
+  'caption',
+  'media_path',
+  'media_type',
+  'visibility',
+  'created_at',
+  'updated_at',
+  'category',
+  'hashtags',
+  'monetized_ad',
+  'allow_comments',
+  'allow_downloads',
+  'media_storage_provider',
+  'media_key',
+  'thumbnail_key',
+  'media_verified',
+  'media_size_bytes',
+  'media_duration_seconds',
+  'media_content_type',
+  'author_name',
+  'author_handle',
+  'author_avatar',
+  'sound_title',
+  'likes_count',
+  'comments_count',
+  'views_count',
+  'shares_count',
+].join(',');
+
+const AUTH_TU_POST_SELECT = `${PUBLIC_TU_POST_SELECT},moderation_status,removed_by_moderation`;
+
 export async function fetchProductionPostsFromSupabase(options?: {
   limit?: number;
   accessToken?: string | null;
@@ -477,15 +510,21 @@ export async function fetchProductionPostsFromSupabase(options?: {
   const useAuth = cleanJwt.length > 10;
   const includeNonPublic = Boolean(useAuth && options?.includeOwnNonPublic);
 
-  const moderationFilters: ReadonlyArray<string> = [
-    '&or=(removed_by_moderation.eq.false,removed_by_moderation.is.null)',
-    '&or=(moderation_status.eq.ACTIVE,moderation_status.is.null)',
-    '',
-  ];
+  // Row-level security is the authority for public/active visibility. Guests
+  // receive only public-safe columns; authenticated owners may also read the
+  // moderation state for their own posts.
+  const moderationFilters: ReadonlyArray<string> = useAuth
+    ? [
+        '&or=(removed_by_moderation.eq.false,removed_by_moderation.is.null)',
+        '&or=(moderation_status.eq.ACTIVE,moderation_status.is.null)',
+        '',
+      ]
+    : [''];
 
-  const buildUrl = (withNonPublic: boolean, modFilter: string) => {
+  const buildUrl = (withNonPublic: boolean, jwt: string | null, modFilter: string) => {
     const visibilityFilter = withNonPublic ? '' : '&visibility=eq.public';
-    return `${cfg.url}/rest/v1/${TALENT_UNBOUND_POSTS_TABLE}?select=*${visibilityFilter}${modFilter}&order=created_at.desc&limit=${limit}`;
+    const select = jwt ? AUTH_TU_POST_SELECT : PUBLIC_TU_POST_SELECT;
+    return `${cfg.url}/rest/v1/${TALENT_UNBOUND_POSTS_TABLE}?select=${select}${visibilityFilter}${modFilter}&order=created_at.desc&limit=${limit}`;
   };
 
   const executeFetch = async (jwt: string | null, withNonPublic: boolean, modFilter: string) => {
@@ -496,7 +535,7 @@ export async function fetchProductionPostsFromSupabase(options?: {
     if (jwt) {
       headers.Authorization = `Bearer ${jwt}`;
     }
-    return fetch(buildUrl(withNonPublic, modFilter), {
+    return fetch(buildUrl(withNonPublic, jwt, modFilter), {
       method: 'GET',
       headers,
     });
@@ -523,7 +562,7 @@ export async function fetchProductionPostsFromSupabase(options?: {
       if (res.status === 401 && activeJwt) {
         activeJwt = null;
         activeNonPublic = false;
-        res = await executeFetch(null, false, modFilter);
+        res = await executeFetch(null, false, '');
       }
 
       if (res.ok) {
