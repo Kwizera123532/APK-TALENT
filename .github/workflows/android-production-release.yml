@@ -208,9 +208,9 @@ jobs:
 
           android_open, android_close = locate_block(source, "android")
           try:
-              locate_block(source, "signingConfigs", android_open + 1)
+              signing_open, signing_close = locate_block(source, "signingConfigs", android_open + 1)
           except SystemExit:
-              insert = """
+              signing_block = """
               signingConfigs {
                   release {
                       storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
@@ -220,7 +220,20 @@ jobs:
                   }
               }
               """
-              source = source[:android_close] + insert + "\n" + source[android_close:]
+              source = source[:android_close] + signing_block + "\n" + source[android_close:]
+          else:
+              try:
+                  locate_block(source, "release", signing_open + 1)
+              except SystemExit:
+                  release_signing = """
+                  release {
+                      storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
+                      storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                      keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                      keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+                  }
+                  """
+                  source = source[:signing_close] + release_signing + "\n" + source[signing_close:]
 
           android_open, android_close = locate_block(source, "android")
           build_open, build_close = locate_block(source, "buildTypes", android_open + 1)
