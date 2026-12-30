@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSupabaseClient } from '../lib/supabaseClient';
+import { claimDailyCoinReward } from '../utils/coinActions';
 import {
   BANK_PAYOUT_SLA_LABEL,
   computeBankWithdrawalBreakdown,
@@ -82,6 +83,8 @@ export function CoinBankWalletPanel({
   const [remoteCoinBalance, setRemoteCoinBalance] = useState(0);
   const [remoteCoinLedger, setRemoteCoinLedger] = useState<RemoteCoinLedgerRow[]>([]);
   const [walletLoading, setWalletLoading] = useState(true);
+  const [dailyRewardBusy, setDailyRewardBusy] = useState(false);
+  const [dailyRewardNotice, setDailyRewardNotice] = useState<string | null>(null);
   const onToastRef = useRef(onToast);
   useEffect(() => { onToastRef.current = onToast; }, [onToast]);
 
@@ -187,6 +190,21 @@ export function CoinBankWalletPanel({
   const myCoinLedger = remoteCoinLedger;
   const myBankWithdrawals = bankWithdrawals.filter((w) => w.userId === myUserId);
   const selectedPack = packs.find((p) => p.id === selectedPackId) ?? packs[0];
+
+  const handleClaimDailyReward = async () => {
+    if (dailyRewardBusy || walletLoading) return;
+    setDailyRewardBusy(true);
+    setDailyRewardNotice(null);
+    try {
+      const result = await claimDailyCoinReward();
+      if (!result.ok) setDailyRewardNotice(result.error ?? 'Daily reward is unavailable. Please try again.');
+      else if (result.duplicate) setDailyRewardNotice('You have already claimed today’s reward. Come back after 00:00 UTC.');
+      else setDailyRewardNotice(`+${Number(result.coins_awarded ?? 10).toLocaleString()} TU Coins added to your wallet.`);
+      await loadRemoteWallet();
+    } finally {
+      setDailyRewardBusy(false);
+    }
+  };
 
   const handleBuyCoins = async () => {
     if (!selectedPack || checkoutBusy) return;
@@ -320,6 +338,20 @@ export function CoinBankWalletPanel({
           <span className="font-display text-lg font-extrabold text-[#fde047] tabular-nums">
             {walletLoading ? 'Loading…' : remoteCoinBalance.toLocaleString()} coins
           </span>
+        </div>
+
+        <div className="flex flex-col gap-2 rounded-xl border border-[#a855f7]/30 bg-black/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-white">Daily login reward</p>
+            <p className="text-[10px] text-[#a89bb8]">Claim 10 free TU Coins once every UTC day.</p>
+            {dailyRewardNotice && <p className="mt-1 text-[10px] font-semibold text-[#ffb8df]">{dailyRewardNotice}</p>}
+          </div>
+          <button type="button" disabled={dailyRewardBusy || walletLoading}
+            onClick={() => void handleClaimDailyReward()}
+            className="flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-[#ec008c]/50 bg-[#ec008c]/15 px-4 text-xs font-extrabold text-white disabled:opacity-50">
+            {dailyRewardBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Coins className="h-4 w-4 text-[#fde047]" />}
+            Claim 10 Coins
+          </button>
         </div>
 
         <p className="text-[11px] text-[#a89bb8]">
