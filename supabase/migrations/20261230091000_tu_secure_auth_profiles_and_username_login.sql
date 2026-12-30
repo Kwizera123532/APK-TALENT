@@ -88,6 +88,40 @@ create table if not exists public.tu_profiles (
     check (handle_normalized ~ '^[a-z0-9_]{3,24}$')
 );
 
+-- Existing installations may already have tu_profiles with an older shape.
+-- Add missing fields in place and preserve existing avatar paths and handles.
+alter table public.tu_profiles
+  add column if not exists handle_normalized text,
+  add column if not exists avatar_url text;
+
+update public.tu_profiles
+set
+  handle_normalized = case
+    when handle is not null and btrim(handle) <> ''
+      then regexp_replace(lower(trim(handle)), '^@+', '')
+    else 'tu_' || left(replace(user_id::text, '-', ''), 16)
+  end,
+  handle = case
+    when handle is null or btrim(handle) = ''
+      then '@tu_' || left(replace(user_id::text, '-', ''), 16)
+    else handle
+  end,
+  avatar_url = coalesce(avatar_url, avatar_path),
+  display_name = case
+    when display_name is null or btrim(display_name) = '' then 'Creator'
+    else display_name
+  end
+where handle_normalized is null
+   or handle is null
+   or btrim(handle) = ''
+   or (avatar_url is null and avatar_path is not null)
+   or display_name is null
+   or btrim(display_name) = '';
+
+alter table public.tu_profiles
+  alter column handle_normalized set not null,
+  alter column handle set not null;
+
 create unique index if not exists idx_tu_profiles_handle_normalized
   on public.tu_profiles (handle_normalized);
 
