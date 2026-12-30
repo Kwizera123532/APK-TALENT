@@ -314,9 +314,14 @@ export function App() {
                   handle: serverHandle ?? profile.handle,
                   displayName: hydrated.profile?.displayName || profile.displayName,
                   bio: hydrated.profile?.bio ?? profile.bio,
+                  category: hydrated.profile?.category || profile.category,
+                  websiteUrl: hydrated.profile?.websiteUrl ?? profile.websiteUrl,
                 }
               : profile,
           ),
+          locationByUid: hydrated.profile?.location
+            ? { ...next.locationByUid, [hydratedSession.uid]: hydrated.profile.location }
+            : next.locationByUid,
         };
       });
     };
