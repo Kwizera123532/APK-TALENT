@@ -14,6 +14,7 @@ import {
   signOutFromSupabase,
   signUpWithSupabase,
   verifyEmailOtpWithSupabase,
+  verifyPasswordResetOtpWithSupabase,
 } from '../lib/supabaseAuth';
 import {
   TALENT_UNBOUND_SUPABASE_URL,
@@ -59,6 +60,7 @@ function makeMockClient(opts: {
   signOut?: () => Promise<unknown>;
   resend?: () => Promise<unknown>;
   resetPasswordForEmail?: () => Promise<unknown>;
+  functionsInvoke?: (name: string, options: { body: Record<string, unknown> }) => Promise<unknown>;
   roleRow?: Record<string, unknown> | null;
   roleError?: { code?: string; message: string } | null;
   roleSelectHandler?: (columns: string) => Promise<{
@@ -79,6 +81,9 @@ function makeMockClient(opts: {
       signOut: opts.signOut ?? (async () => ({ error: null })),
       resend: opts.resend ?? (async () => ({ error: null })),
       resetPasswordForEmail: opts.resetPasswordForEmail ?? (async () => ({ error: null })),
+    },
+    functions: {
+      invoke: opts.functionsInvoke ?? (async () => ({ data: { ok: true, message: 'Reset code sent.' }, error: null })),
     },
     from: () => ({
       select: (columns: string) => ({
@@ -262,6 +267,49 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
 
     const resetOk = await sendPasswordResetEmail(ADMIN_EMAIL, { client: makeMockClient({}) });
     expect(resetOk.ok).toBe(true);
+
+    let requestBody: Record<string, unknown> | null = null;
+    const resetRequest = await sendPasswordResetEmail(ADMIN_EMAIL, {
+      client: makeMockClient({
+        functionsInvoke: async (name, options) => {
+          expect(name).toBe('tu-password-reset');
+          requestBody = options.body;
+          return { data: { ok: true, message: 'Reset code sent.' }, error: null };
+        },
+      }),
+    });
+    expect(resetRequest.ok).toBe(true);
+    expect(requestBody).toEqual({ action: 'request', email: ADMIN_EMAIL.toLowerCase() });
+
+    const samplePassword = 'x'.repeat(12);
+    const invalidReset = await verifyPasswordResetOtpWithSupabase({
+      email: ADMIN_EMAIL,
+      token: '12',
+      newPassword: samplePassword,
+    }, { client: makeMockClient({}) });
+    expect(invalidReset.ok).toBe(false);
+
+    let verifiedResetBody: Record<string, unknown> | null = null;
+    const verifiedReset = await verifyPasswordResetOtpWithSupabase({
+      email: ADMIN_EMAIL,
+      token: '123456',
+      newPassword: samplePassword,
+    }, {
+      client: makeMockClient({
+        functionsInvoke: async (name, options) => {
+          expect(name).toBe('tu-password-reset');
+          verifiedResetBody = options.body;
+          return { data: { ok: true, message: 'Password updated.' }, error: null };
+        },
+      }),
+    });
+    expect(verifiedReset.ok).toBe(true);
+    expect(verifiedResetBody).toEqual({
+      action: 'reset',
+      email: ADMIN_EMAIL.toLowerCase(),
+      token: '123456',
+      new_password: samplePassword,
+    });
   });
 
   it('maps common Supabase auth errors to clear user-facing copy', () => {
