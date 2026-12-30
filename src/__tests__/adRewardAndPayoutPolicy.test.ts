@@ -378,7 +378,9 @@ describe('Backend security & playback regression invariants', () => {
     expect(src).toContain('https://www.gstatic.com/admob/reward/verifier-keys.json');
     expect(src).toContain('ca-app-pub-3940256099942544');
     expect(src).toContain('ECDSA');
-    expect(src).toContain('tu_credit_ad_reward_coin_ssv');
+    expect(src).toContain('tu_credit_admob_reward');
+    expect(src).toContain('p_reward_timestamp');
+    expect(src).toContain('adUnit !== configuredAdUnit');
   });
 
   it('verifies r2Signer uses ASCII sort and tu-r2-media avoids maybeSingle duplicate 403 bug', async () => {
