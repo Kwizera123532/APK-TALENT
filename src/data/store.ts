@@ -235,17 +235,14 @@ export function loadStore(): TalentStoreData {
     const parsed = JSON.parse(raw) as Partial<TalentStoreData>;
     const seed = createInitialSeed();
     const now = Date.now();
-    // Enforce session expiry on startup — never keep expired sessions active
-    const validSession =
-      parsed.session &&
-      (!parsed.session.expiresAt || parsed.session.expiresAt > now)
-        ? parsed.session
-        : null;
+    // Supabase Auth is the only authority for identity and sessions.
+    // Posts, wallets, payment history and subscription entitlements are loaded
+    // from server APIs and must never be restored from browser storage.
     const hydrated: TalentStoreData = {
       ...seed,
       ...parsed,
-      session: validSession,
-      authCredentialsByEmail: parsed.authCredentialsByEmail ?? {},
+      session: null,
+      authCredentialsByEmail: {},
       likedPostIds: parsed.likedPostIds ?? {},
       notInterestedPostIds: parsed.notInterestedPostIds ?? {},
       likedCommentIds: parsed.likedCommentIds ?? {},
@@ -280,6 +277,16 @@ export function loadStore(): TalentStoreData {
       platformConfig: parsed.platformConfig
         ? { ...DEFAULT_PLATFORM_CONFIG, ...parsed.platformConfig }
         : { ...DEFAULT_PLATFORM_CONFIG },
+      // Never hydrate authoritative production data from localStorage.
+      posts: [],
+      offlinePosts: [],
+      transactions: {},
+      processedPaymentReferences: [],
+      processedIdempotencyKeys: [],
+      premiumSubscriptions: {},
+      coinWallets: {},
+      coinLedger: [],
+      bankWithdrawals: [],
     };
     return pruneExpiredStoriesData(hydrated, now).next;
   } catch {
@@ -289,7 +296,23 @@ export function loadStore(): TalentStoreData {
 
 export function saveStore(data: TalentStoreData): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    const localPreferencesOnly: TalentStoreData = {
+      ...data,
+      // Supabase Auth, posts, wallets, payment records and subscriptions are
+      // server-authoritative; localStorage is not their database or fallback.
+      session: null,
+      authCredentialsByEmail: {},
+      posts: [],
+      offlinePosts: [],
+      transactions: {},
+      processedPaymentReferences: [],
+      processedIdempotencyKeys: [],
+      premiumSubscriptions: {},
+      coinWallets: {},
+      coinLedger: [],
+      bankWithdrawals: [],
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(localPreferencesOnly));
   } catch {
     // Storage full or unavailable
   }
