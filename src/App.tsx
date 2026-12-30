@@ -1683,12 +1683,42 @@ export function App() {
               onToggleDarkTheme={(dark) =>
                 setStore((prev) => ({ ...prev, darkTheme: dark }))
               }
-              onUpdateProfile={(data) => {
-                setStore((prev) => {
-                  const { next, error } = updateProfileData(prev, uid, data);
-                  setToast(error ?? 'Profile updated');
-                  return next;
-                });
+              onUpdateProfile={async (data) => {
+                const { next, error } = updateProfileData(store, uid, data);
+                if (error) {
+                  setToast(error);
+                  return;
+                }
+                const client = getSupabaseClient();
+                const updatedProfile = next.profiles.find((profile) => profile.userId === uid);
+                if (!client || !updatedProfile) {
+                  setToast('Profile updates require an authenticated Supabase connection.');
+                  return;
+                }
+                const cleanHandle = updatedProfile.handle.replace(/^@+/, '');
+                const { error: profileError } = await client.from('tu_profiles').upsert(
+                  {
+                    user_id: uid,
+                    handle: cleanHandle,
+                    display_name: updatedProfile.displayName,
+                    bio: updatedProfile.bio,
+                  },
+                  { onConflict: 'user_id' },
+                );
+                if (profileError) {
+                  setToast(profileError.message || 'Could not save your profile to Supabase.');
+                  return;
+                }
+                const { error: postsError } = await client
+                  .from('tu_posts')
+                  .update({ author_name: updatedProfile.displayName, author_handle: cleanHandle })
+                  .eq('author_id', uid);
+                setStore(next);
+                if (postsError) {
+                  setToast('Profile saved. Some existing post labels may refresh after the next feed sync.');
+                  return;
+                }
+                setToast('Profile updated and saved securely.');
               }}
               onEnable2FA={async (pin, phone) => {
                 const hash = await hashPin(pin);
