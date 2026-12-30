@@ -7,7 +7,6 @@ export type CoinActionResult = {
   coins_charged?: number;
   creator_earnings_cents?: number;
   platform_fee_cents?: number;
-  platform_fee_coins?: number;
   balance_coins?: number;
   error?: string;
 };
@@ -36,11 +35,21 @@ export function claimDailyCoinReward(): Promise<CoinActionResult> {
   return invokeCoinAction({ action: 'claim_daily' });
 }
 
+const inFlightGiftRequests = new Map<string, Promise<CoinActionResult>>();
+
 export function sendCoinGift(
   targetType: 'POST' | 'LIVE',
   targetId: string,
   giftId: string,
   idempotencyKey = `gift_${crypto.randomUUID()}`,
 ): Promise<CoinActionResult> {
-  return invokeCoinAction({ action: 'send_gift', targetType, targetId, giftId, idempotencyKey });
+  const requestKey = `${targetType}:${targetId}:${giftId}`;
+  const existing = inFlightGiftRequests.get(requestKey);
+  if (existing) return existing;
+  const request = invokeCoinAction({ action: 'send_gift', targetType, targetId, giftId, idempotencyKey })
+    .finally(() => {
+      if (inFlightGiftRequests.get(requestKey) === request) inFlightGiftRequests.delete(requestKey);
+    });
+  inFlightGiftRequests.set(requestKey, request);
+  return request;
 }
