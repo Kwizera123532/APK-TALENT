@@ -20,6 +20,7 @@ export interface BackendIntegrationStatus {
   livePayoutsEnabled: boolean;
   liveStreamingEnabled: boolean;
   aiSupportConfigured: boolean;
+  emailConfigured?: boolean;
   missingForPayments: string[];
   missingForPayouts: string[];
 }
@@ -58,14 +59,14 @@ export function isSafePayPalRedirectUrl(raw: string | null | undefined): boolean
 }
 
 export async function fetchBackendIntegrationStatus(): Promise<BackendIntegrationStatus | null> {
+  const auth = await getAuthenticatedAccessToken();
+  if ('error' in auth) return null;
   try {
-    const res = await fetch('/api/integrations/status', {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as BackendIntegrationStatus;
-    return data && data.ok ? data : null;
+    const result = await callTalentUnboundEdgeFunction<BackendIntegrationStatus>(
+      'integration-status',
+      { accessToken: auth.token },
+    );
+    return result.ok && result.data?.ok ? result.data : null;
   } catch {
     return null;
   }
