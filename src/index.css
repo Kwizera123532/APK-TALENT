@@ -360,7 +360,7 @@
 .tu-bottom-bar {
   box-sizing: border-box;
   min-height: calc(60px + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
   padding-top: 0.5rem;
   padding-left: max(0.5rem, env(safe-area-inset-left));
   padding-right: max(0.5rem, env(safe-area-inset-right));
@@ -385,4 +385,27 @@
   .tu-feed-scroll {
     scroll-behavior: auto;
   }
+}
+
+
+/* Keep the feed action rail comfortably tappable on touch screens. */
+.tu-feed-actions > button {
+  min-width: 48px;
+  min-height: 48px;
+  touch-action: manipulation;
+}
+
+/* Upload sheet: keep the title clear of notches and the scroll area shrinkable. */
+.tu-upload-header {
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
+
+.tu-upload-body {
+  min-height: 0;
+  max-width: 100%;
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 1rem;
 }
