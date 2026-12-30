@@ -833,13 +833,13 @@ export function App() {
         .filter((c) => c.memberUids.includes(uid))
         .reduce((acc, c) => acc + (c.unreadCount ?? 0), 0)
     : 0;
-  const transactions = uid ? store.transactions[uid] ?? [] : [];
-  const allMergedPosts = isSupabaseConfigured
-    ? mergePostsById(productionPosts, store.posts)
-    : store.posts;
+  const transactions = [];
+  // Production posts come only from Supabase. Never merge localStorage posts
+  // into Home, Profile or Studio, even as a fallback.
+  const allMergedPosts = isSupabaseConfigured ? productionPosts : [];
   const visiblePublicPosts = isSupabaseConfigured
     ? productionPosts.filter((p) => !p.removedByModeration && p.visibility === 'public')
-    : store.posts.filter((p) => !p.removedByModeration && p.visibility === 'public');
+    : [];
   const visibleStories = store.stories.filter(
     (s) => !s.removedByModeration && s.expiresAt > Date.now(),
   );
@@ -1452,17 +1452,17 @@ export function App() {
               storyCleanupLogs={store.storyCleanupLogs}
               artistSounds={store.artistSounds}
               soundSubmissions={store.soundSubmissions}
-              allTransactions={Object.values(store.transactions).flat()}
+              allTransactions={[]}
               ageVerifications={store.ageVerifications}
               activeQualificationPeriod={uid ? (store.qualificationPeriods?.[uid] ?? null) : null}
               qualificationHistory={store.qualificationHistory}
               partnerApplications={store.partnerApplications}
               qualifiedViewEvents={store.qualifiedViewEvents}
-              premiumSubscriptions={store.premiumSubscriptions}
+              premiumSubscriptions={{}}
               verificationApplications={store.verificationApplications}
-              coinWallet={uid ? (store.coinWallets?.[uid] ?? null) : null}
-              coinLedger={store.coinLedger}
-              bankWithdrawals={store.bankWithdrawals}
+              coinWallet={null}
+              coinLedger={[]}
+              bankWithdrawals={[]}
               appeals={store.appeals}
               aiSupportMessages={store.aiSupportMessages}
               supportTickets={store.supportTickets}
