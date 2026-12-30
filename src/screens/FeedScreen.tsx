@@ -226,6 +226,11 @@ export function FeedScreen({
           return [pinned, ...rawDisplayPosts.filter((p) => p.id !== pinnedTopPostId)];
         })()
       : rawDisplayPosts;
+  const organicVideoCountByIndex = displayPosts.reduce<number[]>((counts, item) => {
+    const previous = counts[counts.length - 1] ?? 0;
+    counts.push(previous + (String(item.mediaType ?? '').toLowerCase() === 'video' ? 1 : 0));
+    return counts;
+  }, []);
   const savedSet = new Set(
     cachedOfflinePosts.filter((p) => p.savedOffline).map((p) => p.postId),
   );
@@ -494,9 +499,7 @@ export function FeedScreen({
           displayPosts.map((post, idx) => {
             const author = profiles.find((p) => p.userId === post.authorId);
             const isOrganicVideo = String(post.mediaType ?? '').toLowerCase() === 'video';
-            const organicVideoCount = displayPosts
-              .slice(0, idx + 1)
-              .filter((item) => String(item.mediaType ?? '').toLowerCase() === 'video').length;
+            const organicVideoCount = organicVideoCountByIndex[idx] ?? 0;
             const isLiked = likedPostIds.includes(post.id);
             const isFollowed = followedUids.includes(post.authorId);
             const isSaved = savedSet.has(post.id);
