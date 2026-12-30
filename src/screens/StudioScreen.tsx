@@ -39,7 +39,6 @@ import { PartnerProgramPanel } from '../components/PartnerProgramPanel';
 import { WorkWithArtistsView } from '../components/WorkWithArtistsView';
 import type { PostDraft } from '../data/store';
 import type { AppStrings } from '../i18n/appStrings';
-import { getFeatureGates } from '../lib/supabaseConfig';
 import {
   fetchBackendIntegrationStatus,
   type BackendIntegrationStatus,
@@ -348,14 +347,9 @@ export function StudioScreen({
   onAdminUpdatePlatformConfig,
   onToast,
 }: StudioScreenProps) {
-  const featureGates = getFeatureGates();
   const [liveStatus, setLiveStatus] = useState<BackendIntegrationStatus | null>(null);
-  const paymentsLive = Boolean(
-    featureGates.livePaymentsEnabled || liveStatus?.livePaymentsEnabled,
-  );
-  const payoutsLive = Boolean(
-    featureGates.livePayoutsEnabled || liveStatus?.livePayoutsEnabled,
-  );
+  const paymentsLive = liveStatus?.livePaymentsEnabled === true;
+  const payoutsLive = liveStatus?.livePayoutsEnabled === true;
   const ledgerSummary = computeWalletLedgerSummary(transactions);
   const [view, setView] = useState<StudioTab>(initialTab);
 
