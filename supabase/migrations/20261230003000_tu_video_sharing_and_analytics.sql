@@ -101,7 +101,7 @@ returns table (
 )
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
   v_creator_id uuid;
@@ -212,7 +212,7 @@ returns jsonb
 language sql
 stable
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
   with scoped as (
     select video_id, event_type, destination, created_at
