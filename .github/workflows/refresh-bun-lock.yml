@@ -1,6 +1,9 @@
 name: Refresh Bun Lockfile
 
 on:
+  push:
+    branches:
+      - fix/production-audit-admob-20261230
   workflow_dispatch:
     inputs:
       release_branch:
@@ -18,7 +21,7 @@ jobs:
       - name: Checkout app branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_branch }}
+          ref: ${{ inputs.release_branch || github.ref_name }}
           fetch-depth: 0
 
       - name: Setup Bun
@@ -31,7 +34,7 @@ jobs:
 
       - name: Commit updated lockfile
         env:
-          RELEASE_BRANCH: ${{ inputs.release_branch }}
+          RELEASE_BRANCH: ${{ inputs.release_branch || github.ref_name }}
         run: |
           if git diff --quiet -- bun.lock; then
             echo "bun.lock is already up to date."
