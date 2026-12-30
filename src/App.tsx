@@ -184,6 +184,7 @@ export function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [supabaseAccessToken, setSupabaseAccessToken] = useState<string | null>(null);
   const [authAssuranceLevel, setAuthAssuranceLevel] = useState<'aal1' | 'aal2' | 'unknown'>('unknown');
+  const [authSessionReady, setAuthSessionReady] = useState(false);
   const [productionPosts, setProductionPosts] = useState<SocialPost[]>([]);
   const [feedLoading, setFeedLoading] = useState(false);
   const [feedLoadError, setFeedLoadError] = useState<string | null>(null);
@@ -214,6 +215,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (!authSessionReady) {
+      setPremiumAdStatus('unknown');
+      return;
+    }
     const userId = store.session?.uid ?? '';
     if (!userId) {
       setPremiumAdStatus('free');
@@ -246,7 +251,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [store.session?.uid]);
+  }, [store.session?.uid, authSessionReady]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', store.darkTheme);
@@ -311,10 +316,12 @@ export function App() {
         setSupabaseAccessToken(null);
         setAuthAssuranceLevel('unknown');
         setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
+        setAuthSessionReady(true);
         return;
       }
       const hydrated = await hydrateFromSupabaseSession(client, data.session);
       applyHydrated(hydrated);
+      setAuthSessionReady(true);
     });
 
     const { data: sub } = client.auth.onAuthStateChange((event, nextSession) => {
