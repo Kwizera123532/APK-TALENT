@@ -66,6 +66,12 @@ Deno.serve(async (req: Request) => {
   const referenceId = `DEL_${(await sha256ShortHash(`${uid}:${Date.now()}`)).toUpperCase()}`;
   const { role } = await getUserRoleState(admin, uid);
 
+  if (role === 'SUPER_ADMIN') {
+    return jsonResponse(req, 403, {
+      error: 'The platform owner account cannot be deleted through the public account-deletion flow. Use an authorized ownership-transfer procedure first.',
+    });
+  }
+
   // 3. Idempotency check: if already completed, return safe confirmation
   const { data: existingDone } = await admin
     .from('tu_deletion_requests')
