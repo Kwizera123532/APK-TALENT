@@ -8,6 +8,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useState } from 'react';
+import { getSupabaseClient } from '../lib/supabaseClient';
+import { callTalentUnboundEdgeFunction } from '../lib/supabaseConfig';
 import {
   AUTHORIZED_SUPPORT_TEAM,
   type AiSupportMessage,
@@ -81,29 +83,31 @@ export function SupportCenterView({
     onAppendAiMessage('user', clean);
     setAiBusy(true);
     try {
-      const resp = await fetch('/api/support/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: clean,
-          context: aiContext,
-        }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.reply) {
+      const client = getSupabaseClient();
+      if (!client) throw new Error('Supabase Auth is not configured.');
+      const { data: sessionData } = await client.auth.getSession();
+      const session = sessionData.session;
+      if (!session?.access_token || session.user.id !== myUserId) {
+        throw new Error('Sign in again to use CHAT WITH TU.');
+      }
+      const result = await callTalentUnboundEdgeFunction<{ ok?: boolean; reply?: string; message?: string; error?: string }>(
+        'chat-with-tu',
+        { accessToken: session.access_token, body: { message: clean } },
+      );
+      if (!result.ok || !result.data?.reply) {
         onAppendAiMessage(
           'system_error',
-          data?.message ||
-            data?.error ||
-            'CHAT WITH TU is currently unavailable. Please switch to CHAT TO HUMAN.',
+          result.ok
+            ? result.data?.message ?? result.data?.error ?? 'CHAT WITH TU is currently unavailable. Please switch to CHAT TO HUMAN.'
+            : result.error ?? 'CHAT WITH TU is currently unavailable. Please switch to CHAT TO HUMAN.',
         );
         return;
       }
-      onAppendAiMessage('assistant', String(data.reply));
-    } catch {
+      onAppendAiMessage('assistant', String(result.data.reply));
+    } catch (err) {
       onAppendAiMessage(
         'system_error',
-        'Could not reach the AI support server right now. Please switch to CHAT TO HUMAN.',
+        err instanceof Error ? err.message : 'Could not reach the AI support service. Please switch to CHAT TO HUMAN.',
       );
     } finally {
       setAiBusy(false);
