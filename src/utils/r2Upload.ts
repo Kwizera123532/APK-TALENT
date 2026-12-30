@@ -11,11 +11,7 @@
  *   video bytes never enter Supabase Storage.
  */
 
-import {
-  TALENT_UNBOUND_VIDEOS_TABLE,
-  callTalentUnboundEdgeFunction,
-  resolveRuntimeSupabaseConfig,
-} from '../lib/supabaseConfig';
+import { callTalentUnboundEdgeFunction } from '../lib/supabaseConfig';
 import {
   MAX_THUMBNAIL_UPLOAD_BYTES,
   MAX_VIDEO_DURATION_SECONDS,
@@ -61,20 +57,6 @@ export interface R2PresignResponse {
   expires_in: number;
   max_bytes: number;
   max_duration_seconds: number;
-}
-
-export interface SupabaseVideoMetadataInput {
-  videoUrl: string;
-  thumbnailUrl: string | null;
-  caption: string;
-  hashtags: string[];
-}
-
-export interface SupabaseVideoMetadataRecord {
-  video_url: string;
-  thumbnail_url: string | null;
-  caption: string;
-  hashtags: string[];
 }
 
 export interface R2UploadProgressEvent {
@@ -136,40 +118,6 @@ export function validateVideoForR2Upload(
     }
   }
   return { ok: true };
-}
-
-export function buildSupabaseVideoMetadataRow(
-  input: SupabaseVideoMetadataInput,
-): { ok: true; row: SupabaseVideoMetadataRecord } | { ok: false; error: string } {
-  if (!isAllowedR2PublicVideoUrl(input.videoUrl)) {
-    return {
-      ok: false,
-      error: 'Video URL must be a valid HTTPS Cloudflare R2 URL (Supabase Storage is not permitted for videos).',
-    };
-  }
-  const cleanThumb = input.thumbnailUrl ? input.thumbnailUrl.trim() : null;
-  if (cleanThumb && !isAllowedR2PublicVideoUrl(cleanThumb)) {
-    return {
-      ok: false,
-      error: 'Thumbnail URL must be a valid HTTPS Cloudflare R2 URL.',
-    };
-  }
-  const caption = String(input.caption ?? '').trim().slice(0, 1000);
-  const hashtags = (input.hashtags ?? [])
-    .map((tag) => String(tag).trim())
-    .filter((tag) => tag.length > 0)
-    .map((tag) => (tag.startsWith('#') ? tag : `#${tag}`))
-    .slice(0, 20);
-
-  return {
-    ok: true,
-    row: {
-      video_url: input.videoUrl.trim(),
-      thumbnail_url: cleanThumb,
-      caption,
-      hashtags,
-    },
-  };
 }
 
 export function probeVideoDurationSeconds(file: File, timeoutMs = 10_000): Promise<number> {
@@ -366,64 +314,6 @@ export function uploadFileToPresignedUrl(
 
     xhr.send(body);
   });
-}
-
-export async function saveVideoMetadataToSupabase(
-  accessToken: string,
-  input: SupabaseVideoMetadataInput,
-): Promise<{ ok: true; id: string | null } | { ok: false; error: string }> {
-  const cfg = resolveRuntimeSupabaseConfig();
-  if (!cfg.isolated) {
-    return { ok: false, error: cfg.error ?? 'Supabase project isolation guard blocked request.' };
-  }
-  if (!cfg.configured) {
-    return {
-      ok: false,
-      error: 'Supabase client key (VITE_SUPABASE_ANON_KEY) is not configured.',
-    };
-  }
-  const built = buildSupabaseVideoMetadataRow(input);
-  if (!built.ok) {
-    return { ok: false, error: built.error };
-  }
-
-  try {
-    const res = await fetch(`${cfg.url}/rest/v1/${TALENT_UNBOUND_VIDEOS_TABLE}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-        apikey: cfg.anonKey,
-        Prefer: 'return=representation',
-      },
-      body: JSON.stringify(built.row),
-    });
-
-    const text = await res.text();
-    if (!res.ok) {
-      let msg = `Could not save video details (HTTP ${res.status}).`;
-      try {
-        const parsed = JSON.parse(text) as { message?: string; error?: string };
-        if (parsed.message) msg = parsed.message;
-        else if (parsed.error) msg = parsed.error;
-      } catch {
-        // keep default message
-      }
-      return { ok: false, error: msg };
-    }
-
-    let id: string | null = null;
-    try {
-      const parsed = JSON.parse(text) as Array<{ id?: string }> | { id?: string };
-      if (Array.isArray(parsed) && parsed[0]?.id) id = String(parsed[0].id);
-      else if (!Array.isArray(parsed) && parsed?.id) id = String(parsed.id);
-    } catch {
-      id = null;
-    }
-    return { ok: true, id };
-  } catch {
-    return { ok: false, error: 'Network error saving video details to Supabase.' };
-  }
 }
 
 export async function uploadVideoToR2(params: {
