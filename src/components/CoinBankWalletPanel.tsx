@@ -173,12 +173,10 @@ export function CoinBankWalletPanel({
     };
   }, [loadRemoteWallet, onToast]);
 
-  const paymentsLive = Boolean(
-    platformConfig.livePaymentsEnabled || liveStatus?.livePaymentsEnabled,
-  );
-  const payoutsLive = Boolean(
-    platformConfig.livePayoutsEnabled || liveStatus?.livePayoutsEnabled,
-  );
+  // Financial actions are enabled only by the server's verified integration status.
+  // Client-side platform settings are display data, never payment authorization.
+  const paymentsLive = liveStatus?.livePaymentsEnabled === true;
+  const payoutsLive = liveStatus?.livePayoutsEnabled === true;
 
   const countryInfo = getCountryProfile(bankCountry);
   const numericAmount = Math.max(0, Number(grossAmount) || 0);
@@ -190,6 +188,10 @@ export function CoinBankWalletPanel({
 
   const handleBuyCoins = async () => {
     if (!selectedPack || checkoutBusy) return;
+    if (!paymentsLive) {
+      setCheckoutError('Live PayPal payments are not enabled yet. No charge has been made.');
+      return;
+    }
     setCheckoutError(null);
     setCheckoutBusy(true);
     const res = await createPayPalCoinOrder(selectedPack.id);
@@ -353,7 +355,7 @@ export function CoinBankWalletPanel({
 
         <button
           type="button"
-          disabled={checkoutBusy}
+          disabled={checkoutBusy || !paymentsLive}
           onClick={() => void handleBuyCoins()}
           className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#ec008c] to-[#9333ea] text-xs font-extrabold text-white tu-glow-pink disabled:opacity-60 cursor-pointer"
         >
@@ -499,7 +501,12 @@ export function CoinBankWalletPanel({
 
         <button
           type="button"
+          disabled={!payoutsLive || numericAmount < 1 || !beneficiaryName.trim() || !bankName.trim() || !accountNumber.trim()}
           onClick={() => {
+            if (!payoutsLive) {
+              onToast('Bank payouts are paused until the real payout provider and settlement backend are verified.');
+              return;
+            }
             const res = onRequestBankWithdrawal({
               grossAmountUsd: numericAmount,
               providerFeeUsd: 0,
@@ -518,7 +525,7 @@ export function CoinBankWalletPanel({
               onToast('Bank withdrawal request submitted for admin review.');
             }
           }}
-          className="h-11 w-full rounded-xl bg-[#ec008c] text-xs font-extrabold text-white tu-glow-pink cursor-pointer"
+          className="h-11 w-full rounded-xl bg-[#ec008c] text-xs font-extrabold text-white tu-glow-pink cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="h-4 w-4" /> Submit Bank Withdrawal Request
