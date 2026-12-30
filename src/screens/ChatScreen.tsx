@@ -239,9 +239,11 @@ export function ChatScreen({
         >
           <button
             type="button"
-            onClick={() => {
-              onSendMessage(activeConv, '[Shared Photo]');
-            }}
+            onClick={() =>
+              onToast?.(
+                'Photo attachments require the cloud media upload backend',
+              )
+            }
             aria-label="Send photo note"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[#d8b4fe] hover:bg-white/20 cursor-pointer"
           >

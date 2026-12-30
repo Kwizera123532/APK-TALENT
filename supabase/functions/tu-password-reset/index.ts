@@ -30,6 +30,17 @@ async function digest(email: string, code: string, secret: string) {
   return [...new Uint8Array(signature)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
+function timingSafeEqual(a: string, b: string): boolean {
+  const bytesA = encoder.encode(a);
+  const bytesB = encoder.encode(b);
+  if (bytesA.length !== bytesB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < bytesA.length; i += 1) {
+    diff |= bytesA[i] ^ bytesB[i];
+  }
+  return diff === 0;
+}
+
 function newCode() {
   const limit = Math.floor(0x1_0000_0000 / 1_000_000) * 1_000_000;
   const word = new Uint32Array(1);
@@ -138,7 +149,7 @@ Deno.serve(async (req) => {
       }
 
       const expected = await digest(email, token, serviceKey);
-      if (expected !== row.code_hash) {
+      if (!timingSafeEqual(expected, String(row.code_hash ?? ""))) {
         await admin.from("tu_password_reset_otps")
           .update({ attempts: Math.min(Number(row.attempts) + 1, 5) })
           .eq("email", email);

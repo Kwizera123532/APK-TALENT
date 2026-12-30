@@ -273,8 +273,8 @@ export async function signUpWithSupabase(
   if (!isValidEmailInput(email)) {
     return { ok: false, error: 'Please enter a valid email address.' };
   }
-  if (password.length < 6) {
-    return { ok: false, error: 'Password must be at least 6 characters.' };
+  if (password.length < 8) {
+    return { ok: false, error: 'Password must be at least 8 characters.' };
   }
 
   const client = deps && 'client' in deps ? deps.client : getSupabaseClient();

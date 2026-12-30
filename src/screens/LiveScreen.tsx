@@ -58,6 +58,7 @@ interface LiveScreenProps {
   liveMessagesByStream: Record<string, LiveMessage[]>;
   privateAccount: PrivateAccount | null;
   blockedUids: string[];
+  supabaseAccessToken?: string | null;
   onSelectStream: (streamId: string | null) => void;
   onStartLiveStream: (title: string, category: string) => void;
   onOpenLiveStudio?: (mode: LiveBroadcastMode, title?: string) => void;
@@ -118,6 +119,7 @@ export function LiveScreen({
   activeStreamId,
   liveMessagesByStream,
   blockedUids,
+  supabaseAccessToken = null,
   onSelectStream,
   onStartLiveStream,
   onOpenLiveStudio,
@@ -227,7 +229,7 @@ export function LiveScreen({
           <button
             type="button"
             onClick={() => onViewCreatorProfile(activeStream.hostId)}
-            className="flex items-center gap-2 rounded-full bg-black/45 py-1 pl-1 pr-3 backdrop-blur-md border border-white/10 max-w-[260px] cursor-pointer"
+            className="flex items-center gap-2 rounded-full bg-black/45 py-1 pl-1 pr-3 backdrop-blur-md border border-white/10 max-w-[min(260px,calc(100vw-88px))] cursor-pointer"
           >
             <CreatorAvatar
               name={activeStream.hostName}
@@ -815,8 +817,14 @@ export function LiveScreen({
                 >
                   <PostMediaGraphic
                     mediaUrl={post.mediaUrl}
+                    mediaKey={post.mediaKey ?? null}
+                    thumbnailKey={post.thumbnailKey ?? null}
+                    accessToken={supabaseAccessToken}
+                    mediaType={post.mediaType}
                     localDrawableKey={post.localDrawableKey}
                     alt={post.caption}
+                    isActive={false}
+                    preload="metadata"
                     className="h-full w-full object-cover"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-transparent" />

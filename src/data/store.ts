@@ -521,8 +521,8 @@ export async function registerAccountData(
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { next: state, error: 'Ingiza barua pepe (email) sahihi.' };
   }
-  if (password.length < 6) {
-    return { next: state, error: 'Nenosiri (password) lazima liwe na angalau herufi 6.' };
+  if (password.length < 8) {
+    return { next: state, error: 'Nenosiri (password) lazima liwe na angalau herufi 8.' };
   }
 
   const creds = state.authCredentialsByEmail ?? {};

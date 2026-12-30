@@ -269,6 +269,9 @@ export function AuthScreen({
               onClick={() => {
                 setMode('welcome');
                 setError(null);
+                setInfoMessage(null);
+                setOtpStep('email');
+                setOtpCode('');
               }}
               aria-label="Back"
               className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition duration-200 hover:bg-white/10 cursor-pointer"
@@ -341,6 +344,9 @@ export function AuthScreen({
                 type="button"
                 onClick={() => {
                   setError(null);
+                  setInfoMessage(null);
+                  setOtpStep('email');
+                  setOtpCode('');
                   setMode('signup');
                 }}
                 className="flex h-[52px] w-full items-center justify-center rounded-2xl bg-[#ec008c] font-display text-base font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] active:scale-[0.99] cursor-pointer"
@@ -358,6 +364,9 @@ export function AuthScreen({
                 type="button"
                 onClick={() => {
                   setError(null);
+                  setInfoMessage(null);
+                  setOtpStep('email');
+                  setOtpCode('');
                   setMode('login');
                 }}
                 className="flex h-[50px] w-full items-center justify-center rounded-2xl border border-[#a855f7]/35 bg-[#160d24] font-display text-base font-semibold text-white transition hover:bg-[#221338] active:scale-[0.99] cursor-pointer"
@@ -385,6 +394,9 @@ export function AuthScreen({
                 type="button"
                 onClick={() => {
                   setError(null);
+                  setInfoMessage(null);
+                  setOtpStep('email');
+                  setOtpCode('');
                   setMode('signup');
                 }}
                 className={`flex-1 rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
@@ -399,6 +411,9 @@ export function AuthScreen({
                 type="button"
                 onClick={() => {
                   setError(null);
+                  setInfoMessage(null);
+                  setOtpStep('email');
+                  setOtpCode('');
                   setMode('login');
                 }}
                 className={`flex-1 rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
@@ -534,11 +549,11 @@ export function AuthScreen({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={8}
                     autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={isSw ? 'Angalau herufi 6' : 'At least 6 characters'}
+                    placeholder={isSw ? 'Angalau herufi 8' : 'At least 8 characters'}
                     className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 pr-10 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
                   />
                   <button
@@ -565,7 +580,7 @@ export function AuthScreen({
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={6}
+                  minLength={8}
                   autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}

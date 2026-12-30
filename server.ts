@@ -86,8 +86,12 @@ async function startServer() {
     const emailConfigured = Boolean((process.env.RESEND_API_KEY ?? '').trim());
     const livePaymentsFlag = isLiveFlag('TU_LIVE_PAYMENTS_ENABLED');
     const livePayoutsFlag = isLiveFlag('TU_LIVE_PAYOUTS_ENABLED');
-    const livePaymentsEnabled = Boolean(paypal.configured && paymentWebhookConfigured && livePaymentsFlag);
-    const livePayoutsEnabled = Boolean(paypal.configured && livePayoutsFlag);
+    const livePaymentsEnabled = Boolean(
+      paypal.configured &&
+        paymentWebhookConfigured &&
+        livePaymentsFlag &&
+        paypal.env === 'live',
+    );
 
     return {
       ok: true,
@@ -101,18 +105,24 @@ async function startServer() {
       livePaymentsFlag,
       livePayoutsFlag,
       livePaymentsEnabled,
-      livePayoutsEnabled,
-      liveStreamingEnabled: liveKitConfigured,
+      livePayoutsEnabled: false,
+      liveStreamingProviderConfigured: liveKitConfigured,
+      liveStreamingEnabled: false,
+      missingForLiveStreaming: liveKitConfigured
+        ? ['LIVEKIT_PUBLISHER_NOT_DEPLOYED']
+        : ['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET'],
       aiSupportConfigured,
       emailConfigured,
       missingForPayments: [
-        ...(!paypal.configured ? ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET'] : []),
+        ...(!paypal.configured ? ['TU_PAYPAL_CLIENT_ID', 'TU_PAYPAL_CLIENT_SECRET'] : []),
         ...(!paymentWebhookConfigured ? ['TU_PAYMENT_WEBHOOK_SECRET (or TU_PAYPAL_WEBHOOK_ID)'] : []),
         ...(!livePaymentsFlag ? ['TU_LIVE_PAYMENTS_ENABLED=true'] : []),
+        ...(paypal.env !== 'live' ? ['TU_PAYPAL_ENV=live'] : []),
       ],
       missingForPayouts: [
-        ...(!paypal.configured ? ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET'] : []),
+        ...(!paypal.configured ? ['TU_PAYPAL_CLIENT_ID', 'TU_PAYPAL_CLIENT_SECRET'] : []),
         ...(!livePayoutsFlag ? ['TU_LIVE_PAYOUTS_ENABLED=true'] : []),
+        'PAYOUT_SETTLEMENT_BACKEND_NOT_DEPLOYED',
       ],
     };
   }
@@ -202,6 +212,14 @@ async function startServer() {
       ok: false,
       code: 'PAYOUT_BACKEND_NOT_DEPLOYED',
       error: 'Creator payouts are paused. No withdrawal request or charge has been created.',
+    });
+  });
+
+  // Never let unknown /api/* paths fall through to the SPA HTML shell.
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({
+      ok: false,
+      error: 'API route not found.',
     });
   });
 

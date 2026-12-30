@@ -679,8 +679,8 @@ export function FeedScreen({
                         className="flex min-h-[48px] min-w-[48px] items-center justify-center cursor-pointer"
                         aria-label={strings.reportContent}
                       >
-                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-tr from-[#6d28d9] to-[#ec008c] p-1.5 text-white shadow-lg">
-                          <Music2 className="h-4 w-4 animate-tu-spin" />
+                        <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/55 p-1.5 text-white/90 shadow-lg backdrop-blur-sm transition hover:border-[#f43f5e]/60 hover:text-[#fda4af]">
+                          <Flag className="h-4 w-4" />
                         </span>
                       </button>
 
@@ -865,12 +865,12 @@ export function FeedScreen({
                           </div>
                           <p className="mt-0.5 text-sm text-white/95">{cmt.text}</p>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-0.5">
                           {onToggleCommentLike && (
                             <button
                               type="button"
                               onClick={() => onToggleCommentLike(cmt.id)}
-                              className="rounded-lg p-1.5 hover:bg-white/10 cursor-pointer"
+                              className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer"
                               aria-label="Like comment"
                             >
                               <Heart
@@ -886,7 +886,7 @@ export function FeedScreen({
                             <button
                               type="button"
                               onClick={() => onTogglePinComment(commentPostId, cmt.id)}
-                              className={`rounded-lg p-1.5 hover:bg-white/10 cursor-pointer ${
+                              className={`flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer ${
                                 isPinned ? 'text-[#fde68a]' : 'text-[#a89bb8]'
                               }`}
                               aria-label="Pin comment"
@@ -898,7 +898,7 @@ export function FeedScreen({
                             <button
                               type="button"
                               onClick={() => onDeleteComment(commentPostId, cmt.id)}
-                              className="rounded-lg p-1.5 text-[#fda4af] hover:bg-[#f43f5e]/20 cursor-pointer"
+                              className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-[#fda4af] hover:bg-[#f43f5e]/20 cursor-pointer"
                               aria-label="Delete comment"
                             >
                               <Trash2 className="h-3.5 w-3.5" />

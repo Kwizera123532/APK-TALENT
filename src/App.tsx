@@ -58,9 +58,7 @@ import {
   adminResolveReportData,
   adminVerifyCreatorData,
   createAdCampaignData,
-  depositWithCardData,
   markNotificationReadData,
-  requestPayoutData,
   submitReportData,
   toggleBlockUserData,
   toggleCampaignData,
@@ -144,9 +142,7 @@ import { canAccessAdminConsole } from './utils/securityPolicy';
 import { sendCoinGift } from './utils/coinActions';
 import { parseVideoIdFromLocation } from './utils/videoSharing';
 import {
-  detectCardBrand,
   hashPin,
-  validateCardLuhn,
   verifyPin,
 } from './utils/securityUtils';
 
@@ -1174,6 +1170,7 @@ export function App() {
               liveMessagesByStream={store.liveMessages}
               privateAccount={privateAccount}
               blockedUids={blockedUids}
+              supabaseAccessToken={supabaseAccessToken}
               onSelectStream={setActiveLiveId}
               onRequestGoLiveAuth={() => {
                 requireAuthOrPrompt({ type: 'OPEN_LIVE_STUDIO' });
@@ -1497,30 +1494,10 @@ export function App() {
                 setPreselectedSoundId(soundId);
                 setShowCreateSheet(true);
               }}
-              onDepositCard={(cardNumber, expiry, cvv, amount, toAds) => {
-                const digits = cardNumber.replace(/\D/g, '');
-                if (!validateCardLuhn(digits)) {
-                  setToast('Namba ya kadi si sahihi / Invalid card number');
-                  return;
-                }
-                if (expiry.length < 4 || cvv.length < 3 || cvv.length > 4) {
-                  setToast('Tarehe au CVV si sahihi / Invalid expiry or CVV');
-                  return;
-                }
-                const idemKey = `dep_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error } = depositWithCardData(prev, uid, {
-                    amountUsd: amount,
-                    cardLast4: digits.slice(-4),
-                    cardBrand: detectCardBrand(digits),
-                    allocateToAds: toAds,
-                    idempotencyKey: idemKey,
-                  });
-                  setToast(
-                    error ?? `Deposit $${amount.toFixed(2)} imefanikiwa!`,
-                  );
-                  return next;
-                });
+              onDepositCard={() => {
+                setToast(
+                  'Live payment processing is not enabled yet. No charge has been made.',
+                );
               }}
               onCreateAdCampaign={(title, region, format, budget, postId) => {
                 const idemKey = `ad_${crypto.randomUUID()}`;
@@ -1540,22 +1517,10 @@ export function App() {
               onToggleCampaign={(campaignId) =>
                 setStore((prev) => toggleCampaignData(prev, uid, campaignId))
               }
-              onRequestPayout={(amount, method) => {
-                const idemKey = `pay_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error, netUsd } = requestPayoutData(
-                    prev,
-                    uid,
-                    amount,
-                    method,
-                    idemKey,
-                  );
-                  setToast(
-                    error ??
-                      `Payout requested! Net $${(netUsd ?? amount).toFixed(2)} after 15% fee.`,
-                  );
-                  return next;
-                });
+              onRequestPayout={() => {
+                setToast(
+                  'Creator payouts are paused until the verified payout settlement backend is deployed. No withdrawal request was created.',
+                );
               }}
               onActivateMonetization={() => {
                 setStore((prev) => activateMonetizationData(prev, uid));

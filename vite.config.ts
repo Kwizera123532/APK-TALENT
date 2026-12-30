@@ -61,6 +61,7 @@ export default defineConfig({
           '**/assets/aistudio/official_*.png',
         ],
         navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//, /^\/video\//, /^\/talent-unbound\/video\//],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

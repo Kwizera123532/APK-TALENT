@@ -2077,7 +2077,7 @@ export function ProfileScreen({
                   <button
                     type="button"
                     onClick={() => setConfirmDeletePost(post)}
-                    className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/65 text-[#fda4af] hover:bg-[#e11d48] hover:text-white cursor-pointer"
+                    className="absolute right-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-[#fda4af] hover:bg-[#e11d48] hover:text-white cursor-pointer"
                     aria-label="Delete post"
                   >
                     <Trash2 className="h-3 w-3" />
