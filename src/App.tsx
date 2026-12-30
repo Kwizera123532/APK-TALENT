@@ -288,14 +288,37 @@ export function App() {
       const roleState = hydrated.roleState;
       setSupabaseAccessToken(hydrated.accessToken ?? null);
       setAuthAssuranceLevel(hydrated.assuranceLevel ?? 'unknown');
-      setStore((prev) =>
-        bootstrapSession(prev, hydratedSession, false, hydrated.preferredHandle, {
-          verifiedBootstrapRole: roleState?.role ?? 'CREATOR',
-          verifiedCreator: roleState?.verifiedCreator ?? false,
-          suspended: roleState?.suspended ?? false,
-          syncServerRole: true,
-        }),
-      );
+      setStore((prev) => {
+        const next = bootstrapSession(
+          prev,
+          hydratedSession,
+          false,
+          hydrated.profile?.handle || hydrated.preferredHandle,
+          {
+            verifiedBootstrapRole: roleState?.role ?? 'CREATOR',
+            verifiedCreator: roleState?.verifiedCreator ?? false,
+            suspended: roleState?.suspended ?? false,
+            syncServerRole: true,
+          },
+        );
+        if (!hydrated.profile) return next;
+        const serverHandle = hydrated.profile.handle
+          ? `@${hydrated.profile.handle.replace(/^@+/, '')}`
+          : undefined;
+        return {
+          ...next,
+          profiles: next.profiles.map((profile) =>
+            profile.userId === hydratedSession.uid
+              ? {
+                  ...profile,
+                  handle: serverHandle ?? profile.handle,
+                  displayName: hydrated.profile?.displayName || profile.displayName,
+                  bio: hydrated.profile?.bio ?? profile.bio,
+                }
+              : profile,
+          ),
+        };
+      });
     };
 
     void client.auth.getSession().then(async ({ data, error }) => {
