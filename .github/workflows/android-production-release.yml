@@ -178,18 +178,18 @@ jobs:
                   i += 1
               raise SystemExit("GRADLE_PATCH_ERROR: unbalanced block: " + pattern)
 
-          android_open, android_close = find_block(source, r"\\bandroid\\s*\\{")
+          android_open, android_close = find_block(source, r"\bandroid\s*\{")
           android_body = source[android_open + 1:android_close]
-          default_match = re.search(r"\\bdefaultConfig\\s*\\{", android_body)
+          default_match = re.search(r"\bdefaultConfig\s*\{", android_body)
           if not default_match:
               raise SystemExit("GRADLE_PATCH_ERROR: android.defaultConfig block not found.")
           default_open = android_open + 1 + default_match.start()
-          default_open, default_close = find_block(source, r"\\bdefaultConfig\\s*\\{", android_open + 1)
+          default_open, default_close = find_block(source, r"\bdefaultConfig\s*\{", android_open + 1)
           body = source[default_open + 1:default_close]
 
           def set_gradle_value(text, field, value, quoted=False):
               pattern = re.compile(
-                  r"(?m)^([ \\t]*" + re.escape(field) + r"[ \\t]*(?:=[ \\t]*)?)([^\\r\\n]+?)([ \\t]*(?://.*)?)$"
+                  r"(?m)^([ \t]*" + re.escape(field) + r"[ \t]*(?:=[ \t]*)?)([^\r\n]+?)([ \t]*(?://.*)?)$"
               )
               matches = list(pattern.finditer(text))
               if len(matches) != 1:
@@ -205,9 +205,9 @@ jobs:
           body = set_gradle_value(body, "versionName", os.environ["VERSION_NAME"], quoted=True)
           source = source[:default_open + 1] + body + source[default_close:]
 
-          android_open, android_close = find_block(source, r"\\bandroid\\s*\\{")
+          android_open, android_close = find_block(source, r"\bandroid\s*\{")
           android_body = source[android_open + 1:android_close]
-          signing_match = re.search(r"\\bsigningConfigs\\s*\\{", android_body)
+          signing_match = re.search(r"\bsigningConfigs\s*\{", android_body)
           if not signing_match:
               insert = """
               signingConfigs {
@@ -219,25 +219,25 @@ jobs:
                   }
               }
               """
-              source = source[:android_close] + insert + "\\n" + source[android_close:]
+              source = source[:android_close] + insert + "\n" + source[android_close:]
 
-          android_open, android_close = find_block(source, r"\\bandroid\\s*\\{")
+          android_open, android_close = find_block(source, r"\bandroid\s*\{")
           android_body = source[android_open + 1:android_close]
-          build_match = re.search(r"\\bbuildTypes\\s*\\{", android_body)
+          build_match = re.search(r"\bbuildTypes\s*\{", android_body)
           if not build_match:
               raise SystemExit("GRADLE_PATCH_ERROR: android.buildTypes block not found.")
           build_start = android_open + 1 + build_match.start()
-          _, build_close = find_block(source, r"\\bbuildTypes\\s*\\{", android_open + 1)
-          release_match = re.search(r"\\brelease\\s*\\{", source[build_start:build_close])
+          _, build_close = find_block(source, r"\bbuildTypes\s*\{", android_open + 1)
+          release_match = re.search(r"\brelease\s*\{", source[build_start:build_close])
           if not release_match:
               raise SystemExit("GRADLE_PATCH_ERROR: android.buildTypes.release block not found.")
           release_start = build_start + release_match.start()
-          release_open, release_close = find_block(source, r"\\brelease\\s*\\{", release_start)
+          release_open, release_close = find_block(source, r"\brelease\s*\{", release_start)
           release_body = source[release_open + 1:release_close]
-          if not re.search(r"\\bsigningConfig\\s*(?:=\\s*)?signingConfigs\\.release\\b", release_body):
-              source = source[:release_open + 1] + "\\n                signingConfig signingConfigs.release" + source[release_open + 1:]
+          if not re.search(r"\bsigningConfig\s*(?:=\s*)?signingConfigs\.release\b", release_body):
+              source = source[:release_open + 1] + "\n                signingConfig signingConfigs.release" + source[release_open + 1:]
 
-          path.write_text(source, encoding="utf-8", newline="\\n")
+          path.write_text(source, encoding="utf-8", newline="\n")
           print("ANDROID_SIGNING_CONFIGURED=true")
           print("ANDROID_VERSION_CONFIGURED=true")
           print("GRADLE_DEFAULT_CONFIG_FIELDS=verified")
