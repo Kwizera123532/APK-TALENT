@@ -65,9 +65,7 @@ export function AuthScreen({
   onPublicDeleteAccount,
 }: AuthScreenProps) {
   const [mode, setMode] = useState<AuthScreenMode>(initialMode);
-  const [loginMethod, setLoginMethod] = useState<'otp' | 'password'>(
-    onSendEmailOtp && onVerifyEmailOtp ? 'otp' : 'password',
-  );
+  const [loginMethod, setLoginMethod] = useState<'otp' | 'password'>('otp');
   const [otpStep, setOtpStep] = useState<'email' | 'code'>('email');
   const [otpPurpose, setOtpPurpose] = useState<'email' | 'signup'>('email');
   const [resetMode, setResetMode] = useState(false);
@@ -270,13 +268,7 @@ export function AuthScreen({
         return;
       }
 
-      setSubmitting(true);
-      try {
-        const res = await onLoginAccount({ email, password });
-        if (res.error) setError(res.error);
-      } finally {
-        setSubmitting(false);
-      }
+      setError('Email code sign-in is unavailable. Please refresh and try again.');
     }
   };
 
@@ -708,7 +700,7 @@ export function AuthScreen({
               </div>
             )}
 
-            <p className="pt-1 text-center text-[10px] leading-relaxed text-[#a89bb8]"            {mode === 'login' && resetMode && (
+            {mode === 'login' && resetMode && (
               <button
                 type="button"
                 onClick={() => {
@@ -726,7 +718,7 @@ export function AuthScreen({
               </button>
             )}
 
->
+            <p className="pt-1 text-center text-[10px] leading-relaxed text-[#a89bb8]">
               {isSw
                 ? 'Akaunti hii inalindwa na Supabase Auth halisi (zrrswraouvjceoacrkhw). Hakuna funguo za siri zinazohifadhiwa kwenye app.'
                 : 'Secured by Talent Unbound Supabase Auth (zrrswraouvjceoacrkhw). Sessions persist securely with automatic token refresh.'}
