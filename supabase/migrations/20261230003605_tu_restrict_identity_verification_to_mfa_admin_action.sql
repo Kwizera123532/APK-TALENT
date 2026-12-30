@@ -1,0 +1,1 @@
+drop policy if exists tu_age_identity_admin_update on public.tu_age_identity_verifications;
