@@ -425,7 +425,7 @@ export async function sendEmailOtpWithSupabase(
  * server-verified role state from public.tu_user_roles.
  */
 export async function verifyEmailOtpWithSupabase(
-  input: { email: string; token: string },
+  input: { email: string; token: string; type?: 'signup' | 'email' },
   deps?: { client?: SupabaseClient | null },
 ): Promise<SupabaseAuthResult> {
   const email = input.email.trim().toLowerCase();
@@ -450,7 +450,7 @@ export async function verifyEmailOtpWithSupabase(
     const { data, error } = await client.auth.verifyOtp({
       email,
       token,
-      type: 'email',
+      type: input.type ?? 'email',
     });
     if (error) {
       return { ok: false, error: mapSupabaseAuthError(error) };
@@ -532,13 +532,60 @@ export async function sendPasswordResetEmail(
     };
   }
   try {
-    const { error } = await client.auth.resetPasswordForEmail(normalized, {
-      redirectTo: getSafeAuthRedirectUrl(),
+    const { data, error } = await client.functions.invoke('tu-password-reset', {
+      body: { action: 'request', email: normalized },
     });
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
+    if (!data?.ok) {
+      return { ok: false, error: data?.error ?? 'Could not send the six-digit reset code.' };
+    }
     return {
       ok: true,
-      message: 'If an account exists for that email, a password reset link has been sent.',
+      message: data.message ?? 'A six-digit password reset code was sent. It expires in 5 minutes.',
+    };
+  } catch (err) {
+    return { ok: false, error: mapSupabaseAuthError(err) };
+  }
+}
+
+export async function verifyPasswordResetOtpWithSupabase(
+  input: { email: string; token: string; newPassword: string },
+  deps?: { client?: SupabaseClient | null },
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const email = input.email.trim().toLowerCase();
+  const token = input.token.replace(/\\D/g, '').trim();
+  const newPassword = input.newPassword;
+
+  if (!isValidEmailInput(email)) return { ok: false, error: 'Enter a valid account email.' };
+  if (!OTP_CODE_REGEX.test(token)) return { ok: false, error: 'Enter the exact six-digit reset code.' };
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    return { ok: false, error: 'New password must be between 8 and 128 characters.' };
+  }
+
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
+    };
+  }
+
+  try {
+    const { data, error } = await client.functions.invoke('tu-password-reset', {
+      body: {
+        action: 'reset',
+        email,
+        token,
+        new_password: newPassword,
+      },
+    });
+    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
+    if (!data?.ok) {
+      return { ok: false, error: data?.error ?? 'The password reset could not be completed.' };
+    }
+    return {
+      ok: true,
+      message: data.message ?? 'Password updated. Sign in using your new password.',
     };
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };
