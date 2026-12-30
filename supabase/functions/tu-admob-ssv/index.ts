@@ -94,8 +94,13 @@ async function verifyCallback(url: URL): Promise<boolean> {
   const keyId = Number(params.get('key_id'));
   if (!signatureValue || !Number.isSafeInteger(keyId)) return false;
 
-  const keys = await getVerifierKeys();
-  const matchingKey = keys.find((key) => Number(key.keyId) === keyId);
+  let keys = await getVerifierKeys();
+  let matchingKey = keys.find((key) => Number(key.keyId) === keyId);
+  if (!matchingKey && cachedKeys) {
+    cachedKeys = null;
+    keys = await getVerifierKeys();
+    matchingKey = keys.find((key) => Number(key.keyId) === keyId);
+  }
   if (!matchingKey) return false;
 
   const keyBytes = matchingKey.base64
@@ -147,6 +152,12 @@ Deno.serve(async (req) => {
     const rewardCoins = Number(params.get('reward_amount'));
     const timestamp = (params.get('timestamp') ?? '').trim();
 
+    const timestampMs = Number(timestamp);
+    const timestampIsFresh =
+      Number.isSafeInteger(timestampMs) &&
+      timestampMs <= Date.now() + 5 * 60 * 1000 &&
+      Date.now() - timestampMs <= 24 * 60 * 60 * 1000;
+
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId) ||
       !/^[A-Za-z0-9_-]{8,128}$/.test(transactionId) ||
@@ -154,9 +165,10 @@ Deno.serve(async (req) => {
       !Number.isSafeInteger(rewardCoins) ||
       rewardCoins < 1 ||
       rewardCoins > 10000 ||
-      !/^\d{6,20}$/.test(timestamp)
+      !/^\d{6,20}$/.test(timestamp) ||
+      !timestampIsFresh
     ) {
-      return response(400, { ok: false, error: 'Invalid AdMob reward callback fields.' });
+      return response(400, { ok: false, error: 'Invalid or expired AdMob reward callback fields.' });
     }
 
     if (!(await verifyCallback(callbackUrl))) {
