@@ -102,9 +102,9 @@ Deno.serve(async (req: Request) => {
     const [usersRes, videosRes, removedVideosRes, reportsRes, livesRes, payoutsPendingRes] =
       await Promise.all([
         admin.from('tu_user_roles').select('user_id', { count: 'exact', head: true }),
-        admin.from('videos').select('id', { count: 'exact', head: true }).eq('visibility', 'PUBLIC'),
-        admin.from('videos').select('id', { count: 'exact', head: true }).neq('visibility', 'PUBLIC'),
-        admin.from('tu_moderation_reports').select('id', { count: 'exact', head: true }).in('status', ['OPEN', 'IN_REVIEW']),
+        admin.from('tu_posts').select('id', { count: 'exact', head: true }).eq('media_type', 'VIDEO').eq('visibility', 'public'),
+        admin.from('tu_posts').select('id', { count: 'exact', head: true }).eq('media_type', 'VIDEO').eq('moderation_status', 'REMOVED'),
+        admin.from('tu_reports').select('id', { count: 'exact', head: true }).in('status', ['OPEN', 'REVIEWING']),
         admin.from('tu_live_sessions').select('id', { count: 'exact', head: true }).eq('status', 'LIVE'),
         admin.from('tu_payout_requests').select('id', { count: 'exact', head: true }).in('status', ['PENDING_REVIEW', 'APPROVED', 'PROCESSING']),
       ]);
@@ -231,31 +231,26 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(req, 403, { error: 'Admin or SUPER_ADMIN required for permanent video deletion.' });
       }
       const { data: vid } = await admin
-        .from('videos')
-        .select('id, r2_object_key, video_url')
+        .from('tu_posts')
+        .select('id, media_path')
         .eq('id', videoId)
         .maybeSingle();
 
       if (!vid) return jsonResponse(req, 404, { error: 'Video not found.' });
 
       let r2Deleted = false;
-      const accountId = (Deno.env.get('R2_ACCOUNT_ID') ?? '').trim();
+      const accountId = (Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? Deno.env.get('R2_ACCOUNT_ID') ?? '').trim();
       const accessKeyId = (Deno.env.get('R2_ACCESS_KEY_ID') ?? '').trim();
       const secretAccessKey = (Deno.env.get('R2_SECRET_ACCESS_KEY') ?? '').trim();
       const bucketName = (Deno.env.get('R2_BUCKET_NAME') ?? '').trim();
 
-      const derivedKey =
-        vid.r2_object_key ||
-        (() => {
-          try {
-            const p = new URL(vid.video_url).pathname.replace(/^\/+/, '');
-            return p.startsWith('videos/') ? p : '';
-          } catch {
-            return '';
-          }
-        })();
+      const mediaPath = typeof vid.media_path === 'string' ? vid.media_path : '';
+      const derivedKey = mediaPath.startsWith('r2:') ? mediaPath.slice(3) : '';
 
-      if (derivedKey && accountId && accessKeyId && secretAccessKey && bucketName) {
+      if (derivedKey) {
+        if (!accountId || !accessKeyId || !secretAccessKey || !bucketName) {
+          return jsonResponse(req, 503, { error: 'R2 credentials are missing; the video was not deleted.' });
+        }
         const delRes = await deleteR2Object({
           accountId,
           accessKeyId,
@@ -263,10 +258,13 @@ Deno.serve(async (req: Request) => {
           bucketName,
           objectKey: derivedKey,
         });
-        r2Deleted = delRes.ok;
+        if (!delRes.ok) {
+          return jsonResponse(req, 502, { error: 'R2 could not confirm deletion; the database record was preserved.' });
+        }
+        r2Deleted = true;
       }
 
-      const { error: delErr } = await admin.from('videos').delete().eq('id', videoId);
+      const { error: delErr } = await admin.from('tu_posts').delete().eq('id', videoId);
       if (delErr) return jsonResponse(req, 500, { error: delErr.message });
 
       await writeAudit(
@@ -279,12 +277,12 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(req, 200, { ok: true, videoId, deleted: true, r2Deleted });
     }
 
-    const nextVisibility =
-      modAction === 'RESTORE' ? 'PUBLIC' : modAction === 'HIDE' ? 'HIDDEN' : 'REMOVED';
+    const nextVisibility = modAction === 'RESTORE' ? 'public' : 'private';
     const { error } = await admin
-      .from('videos')
+      .from('tu_posts')
       .update({
         visibility: nextVisibility,
+        moderation_status: modAction === 'RESTORE' ? 'ACTIVE' : modAction === 'HIDE' ? 'HIDDEN' : 'REMOVED',
         moderation_reason: modAction === 'RESTORE' ? null : `${reasonCode}: ${reason}`.trim(),
         removed_at: modAction === 'RESTORE' ? null : new Date().toISOString(),
         removed_by: modAction === 'RESTORE' ? null : actor.userId,
@@ -311,10 +309,11 @@ Deno.serve(async (req: Request) => {
     const resolutionNotes = String(body.resolutionNotes ?? reason).slice(0, 400);
     const status = body.status === 'DISMISSED' ? 'DISMISSED' : 'RESOLVED';
     const { error } = await admin
-      .from('tu_moderation_reports')
+      .from('tu_reports')
       .update({
         status,
-        assigned_moderator_id: actor.userId,
+        reviewed_by: actor.userId,
+        reviewed_at: new Date().toISOString(),
         resolution_notes: resolutionNotes,
         updated_at: new Date().toISOString(),
       })
