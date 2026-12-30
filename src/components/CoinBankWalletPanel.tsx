@@ -266,6 +266,16 @@ export function CoinBankWalletPanel({
                     ? 'Configured'
                     : 'Set LIVEKIT_URL, API_KEY, API_SECRET',
                 },
+                {
+                  label: 'Email Password Recovery (Resend)',
+                  ok: liveStatus.emailConfigured === true,
+                  hint: liveStatus.emailConfigured ? 'Configured' : 'Needs RESEND_API_KEY in Supabase Edge Function Secrets',
+                },
+                {
+                  label: 'CHAT WITH TU (Gemini)',
+                  ok: liveStatus.aiSupportConfigured,
+                  hint: liveStatus.aiSupportConfigured ? 'Configured' : 'Needs GEMINI_API_KEY in Supabase Edge Function Secrets',
+                },
               ].map((item) => (
                 <div
                   key={item.label}
