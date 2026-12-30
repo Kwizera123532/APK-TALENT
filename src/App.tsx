@@ -125,6 +125,7 @@ import {
   signOutFromSupabase,
   signUpWithSupabase,
   verifyEmailOtpWithSupabase,
+  verifyPasswordResetOtpWithSupabase,
 } from './lib/supabaseAuth';
 import {
   getSupabaseAuthConfigError,
@@ -699,6 +700,7 @@ export function App() {
   const handleVerifyEmailOtp = async (input: {
     email: string;
     token: string;
+    type?: 'signup' | 'email';
   }): Promise<{ error?: string }> => {
     const res = await verifyEmailOtpWithSupabase(input);
     if (!res.ok || !res.session) {
@@ -740,6 +742,12 @@ export function App() {
 
   const handleResetPassword = async (email: string) =>
     sendPasswordResetEmail(email);
+
+  const handleVerifyPasswordReset = async (input: {
+    email: string;
+    token: string;
+    newPassword: string;
+  }) => verifyPasswordResetOtpWithSupabase(input);
 
   const handleClaimOwnerBootstrap = async (
     bootstrapToken: string,
@@ -1292,6 +1300,7 @@ export function App() {
                 onVerifyEmailOtp={handleVerifyEmailOtp}
                 onResendVerification={handleResendVerification}
                 onResetPassword={handleResetPassword}
+                onVerifyPasswordReset={handleVerifyPasswordReset}
                 authConfigError={authConfigError}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
