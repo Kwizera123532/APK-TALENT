@@ -490,12 +490,13 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
         expect(res.posts.length).toBe(1);
         expect(res.posts[0]?.id).toBe('pub-1');
       }
-      expect(seenCalls.length).toBe(2);
-      expect(seenCalls[0]?.auth).toBe('Bearer expired.jwt.token.value');
-      expect(seenCalls[0]?.url).toContain('removed_by_moderation.is.null');
-      expect(seenCalls[0]?.url).not.toContain('visibility=eq.public');
-      expect(seenCalls[1]?.auth).toBeUndefined();
-      expect(seenCalls[1]?.url).toContain('visibility=eq.public');
+      const feedCalls = seenCalls.filter((call) => call.url.includes('/rest/v1/tu_posts'));
+      expect(feedCalls.length).toBe(2);
+      expect(feedCalls[0]?.auth).toBe('Bearer expired.jwt.token.value');
+      expect(feedCalls[0]?.url).toContain('removed_by_moderation.is.null');
+      expect(feedCalls[0]?.url).not.toContain('visibility=eq.public');
+      expect(feedCalls[1]?.auth).toBeUndefined();
+      expect(feedCalls[1]?.url).toContain('visibility=eq.public');
     } finally {
       globalThis.fetch = prevFetch;
       if (procEnv) {
@@ -618,13 +619,14 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
       if (res.ok) {
         expect(res.posts.map((p) => p.id).join(',')).toBe('live-active-1');
       }
-      expect(seenUrls.length).toBe(1);
-      expect(seenUrls[0]).toContain('select=');
-      expect(seenUrls[0]).not.toContain('select=*');
-      expect(seenUrls[0]).not.toContain('moderation_reason');
-      expect(seenUrls[0]).not.toContain('removed_by_moderation');
-      expect(seenUrls[0]).not.toContain('moderation_status');
-      expect(seenUrls[0]).toContain('visibility=eq.public');
+      const guestFeedUrls = seenUrls.filter((url) => url.includes('/rest/v1/tu_posts'));
+      expect(guestFeedUrls.length).toBe(1);
+      expect(guestFeedUrls[0]).toContain('select=');
+      expect(guestFeedUrls[0]).not.toContain('select=*');
+      expect(guestFeedUrls[0]).not.toContain('moderation_reason');
+      expect(guestFeedUrls[0]).not.toContain('removed_by_moderation');
+      expect(guestFeedUrls[0]).not.toContain('moderation_status');
+      expect(guestFeedUrls[0]).toContain('visibility=eq.public');
 
       const mappedRemoved = mapTuPostRowToSocialPost({
         id: 'mod-1',
