@@ -35,6 +35,7 @@ import { useEffect, useState } from 'react';
 import { AdminModerationPanel } from '../components/AdminModerationPanel';
 import { AdminMfaSetup } from '../components/AdminMfaSetup';
 import { CoinBankWalletPanel } from '../components/CoinBankWalletPanel';
+import type { PremiumAdStatus } from '../services/admob';
 import { CreatorAvatar } from '../components/MediaHelpers';
 import { PartnerProgramPanel } from '../components/PartnerProgramPanel';
 import { ShareAnalyticsCard } from '../components/ShareAnalyticsCard';
@@ -102,6 +103,7 @@ export type StudioTab =
 interface StudioScreenProps {
   strings: AppStrings;
   isAdminUser: boolean;
+  premiumAdStatus?: PremiumAdStatus;
   myProfile: PublicProfile | null;
   privateAccount: PrivateAccount | null;
   myPosts: SocialPost[];
@@ -287,6 +289,7 @@ const ACADEMY_LESSONS = [
 export function StudioScreen({
   strings,
   isAdminUser,
+  premiumAdStatus = 'unknown',
   myProfile,
   privateAccount,
   myPosts,
@@ -1113,6 +1116,7 @@ export function StudioScreen({
 
           <CoinBankWalletPanel
             myUserId={myProfile?.userId ?? ''}
+            premiumAdStatus={premiumAdStatus}
             coinWallet={coinWallet}
             coinLedger={coinLedger}
             bankWithdrawals={bankWithdrawals}
