@@ -204,14 +204,14 @@ export function FeedScreen({
   return (
     <div className="relative h-full w-full overflow-hidden bg-black text-white">
       {/* Top Floating TikTok Overlay Header */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/80 via-black/35 to-transparent px-4 pt-3 pb-5">
+      <div className="tu-feed-header pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/80 via-black/35 to-transparent px-3 pb-5 sm:px-4">
         <div className="pointer-events-auto flex items-center justify-between gap-2">
           {/* Stacked Gradient Brand Wordmark + PNG Logo (matching official design) */}
           <div className="flex items-center gap-2 min-w-0">
             <img
               src="/pwa-192x192.png"
               alt="Talent Unbound"
-              className="h-8 w-8 rounded-lg object-contain border border-[#ff2aa3]/55 bg-black"
+              className="tu-feed-brand-logo rounded-lg object-contain border border-[#ff2aa3]/55 bg-black"
             />
             <div className="flex flex-col leading-[0.95] min-w-0">
               <span className="font-display text-[15px] font-extrabold tracking-tight tu-gradient-text truncate">
@@ -252,8 +252,8 @@ export function FeedScreen({
         </div>
 
         {/* Second Row: For You | Following | Friends | LIVE + Mute */}
-        <div className="pointer-events-auto mt-3 flex items-center justify-between">
-          <div className="flex items-center gap-4">
+        <div className="pointer-events-auto mt-3 flex min-w-0 items-center justify-between gap-1">
+          <div className="tu-feed-tabs flex-1">
             {(
               [
                 { id: 'foryou', label: 'For You' },
@@ -278,7 +278,7 @@ export function FeedScreen({
                     }
                     setFeedTab(tab.id);
                   }}
-                  className={`relative pb-1.5 text-sm font-bold transition cursor-pointer ${
+                  className={`relative flex items-center pb-1.5 text-sm font-bold transition cursor-pointer ${
                     active ? 'text-white' : 'text-white/65 hover:text-white'
                   }`}
                 >
@@ -324,7 +324,7 @@ export function FeedScreen({
       </div>
 
       {/* Vertical Full-Screen Snap Feed */}
-      <div className="h-full w-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain no-scrollbar">
+      <div className="tu-feed-scroll h-full snap-y snap-mandatory no-scrollbar">
         {displayPosts.length === 0 ? (
           <div className="flex h-full w-full flex-col items-center justify-center px-6 pb-20 text-center">
             <div className="mb-4 h-20 w-20 overflow-hidden rounded-[22px] border border-[#ff2aa3]/55 bg-black p-0.5 tu-glow-icon">
@@ -391,7 +391,7 @@ export function FeedScreen({
             return (
               <section
                 key={post.id}
-                className="relative h-full w-full snap-start snap-always overflow-hidden bg-black"
+                className="tu-feed-slide relative w-full snap-start snap-always overflow-hidden bg-black"
               >
                 {/* Full-Bleed Media (tap to pause/resume) */}
                 <button
@@ -412,7 +412,7 @@ export function FeedScreen({
                     mediaType={post.mediaType}
                     muted={isMuted}
                     paused={Boolean(pausedPostIds[post.id])}
-                    className="h-full w-full object-cover"
+                    className="tu-feed-media h-full w-full object-cover"
                   />
                   {pausedPostIds[post.id] && (
                     <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20">
