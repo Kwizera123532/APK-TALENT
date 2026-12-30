@@ -75,25 +75,20 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      const { data: activePeriod } = await admin
+      const { data: eligiblePeriods } = await admin
         .from('tu_qualification_periods')
         .select('*')
         .eq('user_id', user.userId)
-        .eq('status', 'ACTIVE')
+        .in('status', ['ACTIVE', 'QUALIFIED'])
+        .gte('followers_snapshot', PARTNER_MIN_FOLLOWERS)
+        .gte('period_qualified_views', PARTNER_MIN_QUALIFIED_VIEWS)
         .order('window_end', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        .limit(1);
 
+      const activePeriod = eligiblePeriods?.[0] ?? null;
       if (!activePeriod) {
-        return jsonResponse(req, 400, { error: 'No active 3-month qualification period found.' });
-      }
-
-      if (
-        activePeriod.followers_snapshot < PARTNER_MIN_FOLLOWERS ||
-        activePeriod.period_qualified_views < PARTNER_MIN_QUALIFIED_VIEWS
-      ) {
         return jsonResponse(req, 400, {
-          error: `Requires at least ${PARTNER_MIN_FOLLOWERS.toLocaleString()} followers and ${PARTNER_MIN_QUALIFIED_VIEWS.toLocaleString()} qualified views inside the current 3-month period.`,
+          error: `Requires at least ${PARTNER_MIN_FOLLOWERS.toLocaleString()} followers and ${PARTNER_MIN_QUALIFIED_VIEWS.toLocaleString()} qualified views in one 3-month period.`,
         });
       }
 
@@ -105,7 +100,7 @@ Deno.serve(async (req: Request) => {
           followers_at_apply: activePeriod.followers_snapshot,
           qualified_views_at_apply: activePeriod.period_qualified_views,
           identity_verified: true,
-          payment_account_verified: Boolean(body.paymentAccountVerified),
+          payment_account_verified: false,
           status: 'PENDING',
         })
         .select()
@@ -119,8 +114,20 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === 'ADMIN_REVIEW') {
-      if (ROLE_RANK[roleState.role] < ROLE_RANK.GRSEI_ADMIN) {
+      if (!['SUPER_ADMIN', 'ADMIN'].includes(roleState.role)) {
         return jsonResponse(req, 403, { error: 'Admin privileges required.' });
+      }
+      const authorization = req.headers.get('Authorization') ?? '';
+      const token = authorization.replace(/^Bearer\\s+/i, '');
+      let aal2 = false;
+      try {
+        const payload = token.split('.')[1]?.replace(/-/g, '+').replace(/_/g, '/');
+        if (payload) {
+          const claims = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, '=')));
+          aal2 = claims.aal === 'aal2';
+        }
+      } catch { aal2 = false; }
+      if (!aal2) return jsonResponse(req, 403, { error: 'Admin MFA verification (AAL2) is required.' });
       }
       const applicationId = String(body.applicationId ?? '');
       const decision = String(body.decision ?? '');
@@ -128,6 +135,14 @@ Deno.serve(async (req: Request) => {
       const allowed = new Set(['APPROVED', 'REJECTED', 'INFO_REQUESTED', 'SUSPENDED']);
       if (!applicationId || !allowed.has(decision)) {
         return jsonResponse(req, 400, { error: 'Valid applicationId and decision required.' });
+      }
+
+      const { data: existingApplication } = await admin.from('tu_partner_applications')
+        .select('payment_account_verified,identity_verified')
+        .eq('id', applicationId).maybeSingle();
+      if (!existingApplication) return jsonResponse(req, 404, { error: 'Partner application not found.' });
+      if (decision === 'APPROVED' && (!existingApplication.identity_verified || !existingApplication.payment_account_verified)) {
+        return jsonResponse(req, 409, { error: 'Identity and payout account must both be verified before approval.' });
       }
 
       const { data: updated, error } = await admin
