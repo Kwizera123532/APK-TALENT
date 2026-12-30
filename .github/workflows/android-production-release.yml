@@ -138,8 +138,8 @@ jobs:
                   }"""
           if "signingConfigs" not in text:
               text, count = re.subn(
-                  r"buildTypes\\s*\\{\\s*release\\s*\\{",
-                  "signingConfigs {\\n                  " + signing_config + "\\n              }\\nbuildTypes {\\n                  release {\\n                      signingConfig signingConfigs.release",
+                  r"buildTypes\s*\{\s*release\s*\{",
+                  "signingConfigs {\n                  " + signing_config + "\n              }\nbuildTypes {\n                  release {\n                      signingConfig signingConfigs.release",
                   text,
                   count=1,
               )
@@ -148,14 +148,14 @@ jobs:
           else:
               # Generated Gradle files can already declare signingConfigs.
               # Add our release entry if absent, then attach it to buildTypes.release.
-              if not re.search(r"signingConfigs\\s*\\{[\\s\\S]*?\\brelease\\s*\\{", text):
-                  text = re.sub(r"(signingConfigs\\s*\\{)", r"\\1\\n                  " + signing_config, text, count=1)
-              release_type = re.search(r"buildTypes\\s*\\{\\s*release\\s*\\{", text)
+              if not re.search(r"signingConfigs\s*\{[\s\S]*?\brelease\s*\{", text):
+                  text = re.sub(r"(signingConfigs\s*\{)", r"\1\n                  " + signing_config, text, count=1)
+              release_type = re.search(r"buildTypes\s*\{\s*release\s*\{", text)
               if not release_type:
                   raise SystemExit("Could not locate release buildTypes block.")
               after = release_type.end()
-              if not re.search(r"signingConfig\\s+signingConfigs\\.release", text[after:after+1000]):
-                  text = text[:after] + "\\n                      signingConfig signingConfigs.release" + text[after:]
+              if not re.search(r"signingConfig\s+signingConfigs\.release", text[after:after+1000]):
+                  text = text[:after] + "\n                      signingConfig signingConfigs.release" + text[after:]
           text, code_count = re.subn(r"versionCode\s+\d+", "versionCode " + os.environ["VERSION_CODE"], text, count=1)
           text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "' + os.environ["VERSION_NAME"] + '"', text, count=1)
           if code_count != 1 or name_count != 1 or "signingConfig signingConfigs.release" not in text:
