@@ -833,7 +833,7 @@ export function StudioScreen({
   }
 
   return (
-    <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
+    <div className="tu-mobile-scroll h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
       {/* Header */}
       <div className="flex items-center justify-between px-4 pt-5 pb-3">
         {view !== 'dashboard' ? (
