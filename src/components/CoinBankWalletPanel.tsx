@@ -196,21 +196,24 @@ export function CoinBankWalletPanel({
   const handleWatchRewardedAd = async () => {
     if (!myUserId || premiumAdStatus !== 'free' || rewardedAdBusy) return;
     setRewardedAdBusy(true);
-    const result = await showRewardedAd({
-      userId: myUserId,
-      premiumStatus: premiumAdStatus,
-      onRewardEarned: async () => {
-        if (isAdMobTestMode()) {
-          onToastRef.current('Google test ad completed. Test ads do not credit real coins.');
-          return;
-        }
-        onToastRef.current('Reward callback received. Google is verifying it before coins are credited.');
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-        await loadRemoteWallet();
-      },
-    });
-    setRewardedAdBusy(false);
-    if (!result.ok) onToastRef.current(result.error ?? 'Rewarded ad was not completed.');
+    try {
+      const result = await showRewardedAd({
+        userId: myUserId,
+        premiumStatus: premiumAdStatus,
+        onRewardEarned: async () => {
+          if (isAdMobTestMode()) {
+            onToastRef.current('Google test ad completed. Test ads do not credit real coins.');
+            return;
+          }
+          onToastRef.current('Reward callback received. Google is verifying it before coins are credited.');
+          await new Promise((resolve) => setTimeout(resolve, 2500));
+          await loadRemoteWallet();
+        },
+      });
+      if (!result.ok) onToastRef.current(result.error ?? 'Rewarded ad was not completed.');
+    } finally {
+      setRewardedAdBusy(false);
+    }
   };
 
   const handleBuyCoins = async () => {
