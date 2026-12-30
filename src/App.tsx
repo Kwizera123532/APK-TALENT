@@ -1707,6 +1707,9 @@ export function App() {
                     handle: cleanHandle,
                     display_name: updatedProfile.displayName,
                     bio: updatedProfile.bio,
+                    category: updatedProfile.category,
+                    website_url: updatedProfile.websiteUrl ?? null,
+                    location: next.locationByUid[uid] ?? null,
                   },
                   { onConflict: 'user_id' },
                 );
