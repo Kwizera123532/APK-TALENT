@@ -4,6 +4,7 @@ import {
   EyeOff,
   Flag,
   Heart,
+  Loader2,
   MessageCircle,
   Music2,
   Pin,
@@ -17,7 +18,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CreatorAvatar,
   CreatorBadgesRow,
@@ -40,6 +41,7 @@ import { canDeleteComment, canDeletePost } from '../utils/securityPolicy';
 interface FeedScreenProps {
   strings: AppStrings;
   currentUserId: string;
+  supabaseAccessToken?: string | null;
   isGuest?: boolean;
   isOnline: boolean;
   preferredLanguage?: AppLanguage;
@@ -76,11 +78,17 @@ interface FeedScreenProps {
   onViewCreatorProfile: (creatorUid: string) => void;
   onOpenCreatePost?: () => void;
   onOpenAuth?: (mode: 'signup' | 'login') => void;
+  feedLoading?: boolean;
+  feedError?: string | null;
+  onRetryFeed?: () => void;
+  resetSignal?: number;
+  pinnedTopPostId?: string | null;
 }
 
 export function FeedScreen({
   strings,
   currentUserId,
+  supabaseAccessToken = null,
   isGuest = false,
   isOnline,
   preferredLanguage = 'en',
@@ -117,6 +125,11 @@ export function FeedScreen({
   onViewCreatorProfile,
   onOpenCreatePost,
   onOpenAuth,
+  feedLoading = false,
+  feedError = null,
+  onRetryFeed,
+  resetSignal = 0,
+  pinnedTopPostId = null,
 }: FeedScreenProps) {
   const [feedTab, setFeedTab] = useState<'foryou' | 'following' | 'friends' | 'global'>('foryou');
   const [commentPostId, setCommentPostId] = useState<string | null>(null);
@@ -125,6 +138,11 @@ export function FeedScreen({
   const [reportReason, setReportReason] = useState('Inappropriate content');
   const [isMuted, setIsMuted] = useState(true);
   const [pausedPostIds, setPausedPostIds] = useState<Record<string, boolean>>({});
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [sharingPostId, setSharingPostId] = useState<string | null>(null);
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const sheetDragStartRef = useRef<number | null>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   const sourcePosts: SocialPost[] =
     isOnline || posts.length > 0
@@ -195,65 +213,134 @@ export function FeedScreen({
             )
           : unblocked;
 
-  const displayPosts = filteredPosts.length > 0 ? filteredPosts : unblocked;
+  const rawDisplayPosts = filteredPosts.length > 0 ? filteredPosts : unblocked;
+  const displayPosts =
+    pinnedTopPostId && feedTab === 'foryou'
+      ? (() => {
+          const pinned = rawDisplayPosts.find((p) => p.id === pinnedTopPostId);
+          if (!pinned) return rawDisplayPosts;
+          return [pinned, ...rawDisplayPosts.filter((p) => p.id !== pinnedTopPostId)];
+        })()
+      : rawDisplayPosts;
   const savedSet = new Set(
     cachedOfflinePosts.filter((p) => p.savedOffline).map((p) => p.postId),
   );
   const activeLive = liveStreams.find((s) => s.status === 'LIVE');
 
+  useEffect(() => {
+    if (!resetSignal) return;
+    setFeedTab('foryou');
+    setActiveSlideIndex(0);
+    scrollerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+  }, [resetSignal]);
+
+  useEffect(() => {
+    const root = scrollerRef.current;
+    if (!root || displayPosts.length === 0) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const slides = root.querySelectorAll<HTMLElement>('[data-slide-index]');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let bestIdx: number | null = null;
+        let bestRatio = 0;
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= bestRatio) {
+            const raw = entry.target.getAttribute('data-slide-index');
+            const parsed = raw ? Number(raw) : NaN;
+            if (!Number.isNaN(parsed)) {
+              bestRatio = entry.intersectionRatio;
+              bestIdx = parsed;
+            }
+          }
+        }
+        if (bestIdx !== null && bestRatio >= 0.5) {
+          setActiveSlideIndex(bestIdx);
+        }
+      },
+      { root, threshold: [0.5, 0.75] },
+    );
+    slides.forEach((s) => observer.observe(s));
+    return () => observer.disconnect();
+  }, [displayPosts.length, feedTab]);
+
   return (
-    <div className="relative h-full w-full overflow-hidden bg-black text-white">
-      {/* Top Floating TikTok Overlay Header */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/80 via-black/35 to-transparent px-4 pt-3 pb-5">
-        <div className="pointer-events-auto flex items-center justify-between gap-2">
-          {/* Stacked Gradient Brand Wordmark + PNG Logo (matching official design) */}
-          <div className="flex items-center gap-2 min-w-0">
-            <img
-              src="/pwa-192x192.png"
-              alt="Talent Unbound"
-              className="h-8 w-8 rounded-lg object-contain border border-[#ff2aa3]/55 bg-black"
-            />
-            <div className="flex flex-col leading-[0.95] min-w-0">
-              <span className="font-display text-[15px] font-extrabold tracking-tight tu-gradient-text truncate">
-                Talent
-              </span>
-              <span className="font-display text-[15px] font-extrabold tracking-tight text-white truncate">
-                Unbound
-              </span>
+    <div className="relative h-full w-full overflow-hidden bg-black text-white select-none">
+      {/* Top Floating TikTok Overlay Header (safe-area below selfie camera/notch; pointer-events pass through except buttons) */}
+      <div className="tu-safe-top-bar pointer-events-none fixed inset-x-0 top-0 z-20 bg-gradient-to-b from-black/85 via-black/40 to-transparent pb-5 min-[601px]:absolute">
+        <div className="tu-feed-overlay-frame">
+          <div className="flex items-center justify-between gap-2">
+            {/* Compact Brand Logo + Wordmark (never overlaps tab row) */}
+            <div className="flex items-center gap-2 min-w-0">
+              <img
+                src="/pwa-192x192.png"
+                alt="Talent Unbound"
+                draggable={false}
+                className="shrink-0 rounded-lg object-contain border border-[#ff2aa3]/55 bg-black"
+                style={{ width: 'clamp(36px, 9vw, 44px)', height: 'clamp(36px, 9vw, 44px)' }}
+              />
+              <div className="tu-landscape-row-brand flex flex-col leading-[0.98] min-w-0">
+                <span className="font-display font-extrabold tracking-tight tu-gradient-text truncate" style={{ fontSize: 'clamp(14px, 3.8vw, 17px)' }}>
+                  Talent
+                </span>
+                <span className="font-display font-extrabold tracking-tight text-white truncate" style={{ fontSize: 'clamp(14px, 3.8vw, 17px)' }}>
+                  Unbound
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={onOpenDiscover}
+                className="pointer-events-auto flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm transition duration-200 hover:bg-white/15 cursor-pointer"
+                aria-label="Search"
+              >
+                <Search className="h-5 w-5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                className="pointer-events-auto relative flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm transition duration-200 hover:bg-white/15 cursor-pointer"
+                aria-label="Notifications"
+              >
+                <Bell className="h-5 w-5" />
+                {unreadNotifsCount + unreadMessagesCount > 0 && (
+                  <span className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#ec008c] px-1 text-[9px] font-bold text-white tabular-nums">
+                    {Math.min(99, unreadNotifsCount + unreadMessagesCount)}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenMessages}
+                className="pointer-events-auto relative flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-black/40 text-white/90 backdrop-blur-sm transition duration-200 hover:bg-white/15 cursor-pointer"
+                aria-label="Messages"
+              >
+                <MessageCircle className="h-5 w-5" />
+                {unreadMessagesCount > 0 && (
+                  <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-[#ec008c]" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsMuted((m) => !m)}
+                className="pointer-events-auto flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-black/40 text-white/90 backdrop-blur-sm transition duration-200 hover:bg-white/15 cursor-pointer"
+                aria-label={isMuted ? 'Unmute video' : 'Mute video'}
+              >
+                {isMuted ? (
+                  <VolumeX className="h-5 w-5" />
+                ) : (
+                  <Volume2 className="h-5 w-5" />
+                )}
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {/* Search */}
-            <button
-              type="button"
-              onClick={onOpenDiscover}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm hover:bg-white/15 cursor-pointer"
-              aria-label="Search"
-            >
-              <Search className="h-5 w-5" />
-            </button>
-
-            {/* Notifications Bell with unread badge */}
-            <button
-              type="button"
-              onClick={onOpenNotifications}
-              className="relative flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm hover:bg-white/15 cursor-pointer"
-              aria-label="Notifications"
-            >
-              <Bell className="h-5 w-5" />
-              {unreadNotifsCount + unreadMessagesCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#ec008c] px-1 text-[9px] font-bold text-white tabular-nums">
-                  {Math.min(99, unreadNotifsCount + unreadMessagesCount)}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Second Row: For You | Following | Friends | LIVE + Mute */}
-        <div className="pointer-events-auto mt-3 flex items-center justify-between">
-          <div className="flex items-center gap-4">
+          {/* Second Row: For You | Following/Unafuata | Friends | LIVE — one equal-spaced row, never overlapped */}
+          <div className="mt-1 grid grid-cols-4 items-center gap-1">
             {(
               [
                 { id: 'foryou', label: 'For You' },
@@ -278,55 +365,31 @@ export function FeedScreen({
                     }
                     setFeedTab(tab.id);
                   }}
-                  className={`relative pb-1.5 text-sm font-bold transition cursor-pointer ${
-                    active ? 'text-white' : 'text-white/65 hover:text-white'
+                  className={`pointer-events-auto relative flex min-h-[48px] w-full items-center justify-center whitespace-nowrap px-1 font-bold transition duration-200 cursor-pointer ${
+                    active ? 'text-white' : 'text-white/70 hover:text-white'
                   }`}
+                  style={{ fontSize: 'var(--tu-text-sm)', textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
                 >
-                  <span className="inline-flex items-center gap-1">
+                  <span className="inline-flex items-center gap-1 truncate">
                     {tab.id === 'global' && activeLive && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#ec008c] animate-pulse" />
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#ec008c] animate-pulse" />
                     )}
                     {tab.label}
                   </span>
                   {active && (
-                    <span className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-[#ec008c]" />
+                    <span className="absolute inset-x-3 bottom-1.5 h-[2.5px] rounded-full bg-[#ec008c]" />
                   )}
                 </button>
               );
             })}
           </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onOpenMessages}
-              className="relative flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:bg-white/15 cursor-pointer"
-              aria-label="Messages"
-            >
-              <MessageCircle className="h-4.5 w-4.5" />
-              {unreadMessagesCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#ec008c]" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsMuted((m) => !m)}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-white/90 hover:bg-white/15 cursor-pointer"
-              aria-label={isMuted ? 'Unmute video' : 'Mute video'}
-            >
-              {isMuted ? (
-                <VolumeX className="h-4.5 w-4.5" />
-              ) : (
-                <Volume2 className="h-4.5 w-4.5" />
-              )}
-            </button>
-          </div>
         </div>
       </div>
 
       {/* Vertical Full-Screen Snap Feed */}
-      <div className="h-full w-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain no-scrollbar">
+      <div ref={scrollerRef} className="tu-feed-scroller no-scrollbar">
         {displayPosts.length === 0 ? (
-          <div className="flex h-full w-full flex-col items-center justify-center px-6 pb-20 text-center">
+          <div className="flex h-full w-full flex-col items-center justify-center px-6 pt-24 pb-[calc(var(--tu-nav-total)+24px)] text-center">
             <div className="mb-4 h-20 w-20 overflow-hidden rounded-[22px] border border-[#ff2aa3]/55 bg-black p-0.5 tu-glow-icon">
               <img
                 src="/pwa-192x192.png"
@@ -334,55 +397,102 @@ export function FeedScreen({
                 className="h-full w-full rounded-[18px] object-cover"
               />
             </div>
-            <p className="font-display text-xl font-extrabold text-white">
-              {preferredLanguage === 'sw' ? 'Hakuna video bado' : 'No videos yet'}
-            </p>
-            <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-[#a89bb8]">
-              {isGuest
-                ? preferredLanguage === 'sw'
-                  ? 'Unda akaunti yako halisi na uwe wa kwanza kuchapisha video kwenye Talent Unbound.'
-                  : 'Create your real account and be the first to publish on Talent Unbound.'
-                : preferredLanguage === 'sw'
-                  ? 'Bonyeza kitufe cha + hapa chini kuchapisha video yako ya kwanza.'
-                  : 'Tap the + button below to publish your first video.'}
-            </p>
-            <div className="mt-5 flex w-full max-w-[260px] flex-col gap-2.5">
-              {isGuest && onOpenAuth ? (
-                <>
+            {feedLoading ? (
+              <>
+                <Loader2 className="mb-2 h-6 w-6 animate-spin text-[#ec008c]" />
+                <p className="font-display text-lg font-extrabold text-white">
+                  {preferredLanguage === 'sw' ? 'Inapakia video...' : 'Loading feed...'}
+                </p>
+              </>
+            ) : feedError ? (
+              <>
+                <p className="font-display text-xl font-extrabold text-white">
+                  {preferredLanguage === 'sw' ? 'Feed haijafunguka' : 'Could not load feed'}
+                </p>
+                <p className="mt-1.5 max-w-[300px] text-xs leading-relaxed text-[#fecdd3]">
+                  {feedError}
+                </p>
+                {onRetryFeed && (
                   <button
                     type="button"
-                    onClick={() => onOpenAuth('signup')}
-                    className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
+                    onClick={onRetryFeed}
+                    className="mt-5 h-11 w-full max-w-[220px] rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
                   >
-                    {preferredLanguage === 'sw' ? 'Unda Akaunti' : 'Create Account'}
+                    {preferredLanguage === 'sw' ? 'Jaribu Tena' : 'Retry'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAuth('login')}
-                    className="h-10 w-full rounded-2xl border border-[#a855f7]/35 bg-[#160d24] font-display text-xs font-semibold text-white cursor-pointer"
-                  >
-                    {preferredLanguage === 'sw' ? 'Ingia' : 'Log In'}
-                  </button>
-                </>
-              ) : (
-                onOpenCreatePost && (
-                  <button
-                    type="button"
-                    onClick={onOpenCreatePost}
-                    className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
-                  >
-                    {preferredLanguage === 'sw' ? 'Chapisha Video ya Kwanza' : 'Post First Video'}
-                  </button>
-                )
-              )}
-            </div>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="font-display text-xl font-extrabold text-white">
+                  {preferredLanguage === 'sw' ? 'Hakuna video bado' : 'No videos yet'}
+                </p>
+                <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-[#a89bb8]">
+                  {isGuest
+                    ? preferredLanguage === 'sw'
+                      ? 'Unda akaunti yako halisi na uwe wa kwanza kuchapisha video kwenye Talent Unbound.'
+                      : 'Create your real account and be the first to publish on Talent Unbound.'
+                    : preferredLanguage === 'sw'
+                      ? 'Bonyeza kitufe cha + hapa chini kuchapisha video yako ya kwanza.'
+                      : 'Tap the + button below to publish your first video.'}
+                </p>
+                <div className="mt-5 flex w-full max-w-[260px] flex-col gap-2.5">
+                  {isGuest && onOpenAuth ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onOpenAuth('signup')}
+                        className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
+                      >
+                        {preferredLanguage === 'sw' ? 'Unda Akaunti' : 'Create Account'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenAuth('login')}
+                        className="h-10 w-full rounded-2xl border border-[#a855f7]/35 bg-[#160d24] font-display text-xs font-semibold text-white cursor-pointer"
+                      >
+                        {preferredLanguage === 'sw' ? 'Ingia' : 'Log In'}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {onOpenCreatePost && (
+                        <button
+                          type="button"
+                          onClick={onOpenCreatePost}
+                          className="h-11 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink cursor-pointer"
+                        >
+                          {preferredLanguage === 'sw' ? 'Chapisha Video ya Kwanza' : 'Post First Video'}
+                        </button>
+                      )}
+                      {onRetryFeed && (
+                        <button
+                          type="button"
+                          onClick={onRetryFeed}
+                          className="h-10 w-full rounded-2xl border border-[#a855f7]/35 bg-[#160d24] font-display text-xs font-semibold text-white cursor-pointer"
+                        >
+                          {preferredLanguage === 'sw' ? 'Onyesha upya' : 'Refresh Feed'}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         ) : (
-          displayPosts.map((post) => {
+          displayPosts.map((post, idx) => {
             const author = profiles.find((p) => p.userId === post.authorId);
             const isLiked = likedPostIds.includes(post.id);
             const isFollowed = followedUids.includes(post.authorId);
             const isSaved = savedSet.has(post.id);
+            const isSlideActive = idx === activeSlideIndex;
+            const slidePreload: 'none' | 'metadata' | 'auto' =
+              idx === activeSlideIndex
+                ? 'auto'
+                : idx === activeSlideIndex + 1
+                  ? 'metadata'
+                  : 'none';
             const hashtags =
               post.hashtags && post.hashtags.length > 0
                 ? post.hashtags
@@ -391,9 +501,10 @@ export function FeedScreen({
             return (
               <section
                 key={post.id}
-                className="relative h-full w-full snap-start snap-always overflow-hidden bg-black"
+                data-slide-index={idx}
+                className="tu-feed-slide bg-black"
               >
-                {/* Full-Bleed Media (tap to pause/resume) */}
+                {/* Full-Bleed Media (tap to pause/resume; 9:16 centered with blurred sides on wide screens) */}
                 <button
                   type="button"
                   onClick={() =>
@@ -407,12 +518,18 @@ export function FeedScreen({
                 >
                   <PostMediaGraphic
                     mediaUrl={post.mediaUrl}
+                    mediaKey={post.mediaKey ?? null}
+                    thumbnailKey={post.thumbnailKey ?? null}
+                    accessToken={supabaseAccessToken}
                     localDrawableKey={post.localDrawableKey}
                     alt={post.caption}
                     mediaType={post.mediaType}
                     muted={isMuted}
                     paused={Boolean(pausedPostIds[post.id])}
-                    className="h-full w-full object-cover"
+                    isActive={isSlideActive}
+                    preload={slidePreload}
+                    ambientBackdrop
+                    className="h-full w-full object-cover object-center"
                   />
                   {pausedPostIds[post.id] && (
                     <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20">
@@ -423,162 +540,205 @@ export function FeedScreen({
                   )}
                 </button>
 
-                {/* Bottom Gradient Legibility Scrim */}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[48%] bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
+                {/* Bottom Gradient Legibility Scrim + Tablet 480px overlay alignment frame */}
+                <div className="pointer-events-none absolute inset-0">
+                  <div className="tu-feed-overlay-frame relative h-full w-full">
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[50%] bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
 
-                {/* Right Vertical TikTok Action Rail */}
-                <div className="absolute right-3 bottom-24 z-10 flex flex-col items-center gap-4">
-                  {/* Creator Avatar + Pink Follow Badge */}
-                  <div className="relative mb-1">
-                    <button
-                      type="button"
-                      onClick={() => onViewCreatorProfile(post.authorId)}
-                      className="block rounded-full border-2 border-[#ec008c] p-[1px] tu-glow-pink cursor-pointer"
-                    >
-                      <CreatorAvatar
-                        name={post.authorName}
-                        avatarUrl={post.authorAvatar || author?.avatarUrl}
-                        size={44}
-                      />
-                    </button>
-                    {post.authorId !== currentUserId && !isFollowed && (
+                    {/* Right Vertical TikTok Action Rail (min 48x48 touch targets) */}
+                    <div className="tu-feed-rail pointer-events-auto">
+                      {/* Creator Avatar + Pink Follow Badge */}
+                      <div className="relative mb-1">
+                        <button
+                          type="button"
+                          onClick={() => onViewCreatorProfile(post.authorId)}
+                          className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border-2 border-[#ec008c] p-[1px] tu-glow-pink cursor-pointer"
+                        >
+                          <CreatorAvatar
+                            name={post.authorName}
+                            avatarUrl={post.authorAvatar || author?.avatarUrl}
+                            size={44}
+                          />
+                        </button>
+                        {post.authorId !== currentUserId && !isFollowed && (
+                          <button
+                            type="button"
+                            onClick={() => onFollowCreator(post.authorId)}
+                            className="absolute -bottom-2.5 left-1/2 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full bg-[#ec008c] text-white shadow-lg cursor-pointer"
+                            aria-label={strings.follow}
+                          >
+                            <Plus className="h-3.5 w-3.5 stroke-[3]" />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Like */}
                       <button
                         type="button"
-                        onClick={() => onFollowCreator(post.authorId)}
-                        className="absolute -bottom-2 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full bg-[#ec008c] text-white shadow-lg cursor-pointer"
-                        aria-label={strings.follow}
+                        onClick={() => onLikePost(post.id)}
+                        className="flex min-h-[48px] min-w-[48px] flex-col items-center justify-center gap-0.5 cursor-pointer group"
+                        aria-label={strings.likesLabel}
                       >
-                        <Plus className="h-3.5 w-3.5 stroke-[3]" />
+                        <Heart
+                          style={{ width: 'var(--tu-icon-size)', height: 'var(--tu-icon-size)' }}
+                          className={`drop-shadow-lg transition duration-200 group-active:scale-125 ${
+                            isLiked
+                              ? 'fill-[#ec008c] text-[#ec008c]'
+                              : 'fill-white/95 text-white'
+                          }`}
+                        />
+                        <span className="font-bold text-white drop-shadow tabular-nums" style={{ fontSize: 'var(--tu-text-sm)' }}>
+                          {formatCompactCount(post.likesCount)}
+                        </span>
                       </button>
-                    )}
-                  </div>
 
-                  {/* Like */}
-                  <button
-                    type="button"
-                    onClick={() => onLikePost(post.id)}
-                    className="flex flex-col items-center gap-1 cursor-pointer group"
-                    aria-label={strings.likesLabel}
-                  >
-                    <Heart
-                      className={`h-8 w-8 drop-shadow-lg transition group-active:scale-125 ${
-                        isLiked
-                          ? 'fill-[#ec008c] text-[#ec008c]'
-                          : 'fill-white/95 text-white'
-                      }`}
-                    />
-                    <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
-                      {formatCompactCount(post.likesCount)}
-                    </span>
-                  </button>
+                      {/* Comment */}
+                      <button
+                        type="button"
+                        onClick={() => setCommentPostId(post.id)}
+                        className="flex min-h-[48px] min-w-[48px] flex-col items-center justify-center gap-0.5 cursor-pointer"
+                        aria-label={strings.commentsLabel}
+                      >
+                        <MessageCircle
+                          style={{ width: 'var(--tu-icon-size)', height: 'var(--tu-icon-size)' }}
+                          className="fill-white/95 text-white drop-shadow-lg"
+                        />
+                        <span className="font-bold text-white drop-shadow tabular-nums" style={{ fontSize: 'var(--tu-text-sm)' }}>
+                          {formatCompactCount(post.commentsCount)}
+                        </span>
+                      </button>
 
-                  {/* Comment */}
-                  <button
-                    type="button"
-                    onClick={() => setCommentPostId(post.id)}
-                    className="flex flex-col items-center gap-1 cursor-pointer"
-                    aria-label={strings.commentsLabel}
-                  >
-                    <MessageCircle className="h-8 w-8 fill-white/95 text-white drop-shadow-lg" />
-                    <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
-                      {formatCompactCount(post.commentsCount)}
-                    </span>
-                  </button>
+                      {/* Share */}
+                      <button
+                        type="button"
+                        disabled={sharingPostId === post.id}
+                        onClick={() => {
+                          if (sharingPostId) return;
+                          setSharingPostId(post.id);
+                          Promise.resolve(onSharePost(post)).finally(() => {
+                            setTimeout(() => setSharingPostId(null), 350);
+                          });
+                        }}
+                        className="flex min-h-[48px] min-w-[48px] flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-70"
+                        aria-label={strings.shareLabel}
+                      >
+                        {sharingPostId === post.id ? (
+                          <Loader2
+                            style={{ width: 'clamp(22px, 6.2vw, 28px)', height: 'clamp(22px, 6.2vw, 28px)' }}
+                            className="animate-spin text-[#ff79c6] drop-shadow-lg"
+                          />
+                        ) : (
+                          <Share2
+                            style={{ width: 'clamp(22px, 6.2vw, 28px)', height: 'clamp(22px, 6.2vw, 28px)' }}
+                            className="text-white drop-shadow-lg"
+                          />
+                        )}
+                        <span className="font-bold text-white drop-shadow tabular-nums" style={{ fontSize: 'var(--tu-text-sm)' }}>
+                          {formatCompactCount(post.sharesCount)}
+                        </span>
+                      </button>
 
-                  {/* Share */}
-                  <button
-                    type="button"
-                    onClick={() => onSharePost(post)}
-                    className="flex flex-col items-center gap-1 cursor-pointer"
-                    aria-label={strings.shareLabel}
-                  >
-                    <Share2 className="h-7 w-7 text-white drop-shadow-lg" />
-                    <span className="text-[11px] font-bold text-white drop-shadow tabular-nums">
-                      {formatCompactCount(post.sharesCount)}
-                    </span>
-                  </button>
+                      {/* Save Offline / Bookmark */}
+                      <button
+                        type="button"
+                        onClick={() => onSaveOffline(post)}
+                        className="flex min-h-[48px] min-w-[48px] flex-col items-center justify-center cursor-pointer"
+                        aria-label={strings.saveOffline}
+                      >
+                        <Bookmark
+                          style={{ width: 'clamp(22px, 6.2vw, 28px)', height: 'clamp(22px, 6.2vw, 28px)' }}
+                          className={`drop-shadow-lg ${
+                            isSaved
+                              ? 'fill-[#ec008c] text-[#ec008c]'
+                              : 'text-white'
+                          }`}
+                        />
+                      </button>
 
-                  {/* Save Offline / Bookmark */}
-                  <button
-                    type="button"
-                    onClick={() => onSaveOffline(post)}
-                    className="flex flex-col items-center gap-1 cursor-pointer"
-                    aria-label={strings.saveOffline}
-                  >
-                    <Bookmark
-                      className={`h-7 w-7 drop-shadow-lg ${
-                        isSaved
-                          ? 'fill-[#ec008c] text-[#ec008c]'
-                          : 'text-white'
-                      }`}
-                    />
-                  </button>
+                      {/* Report */}
+                      <button
+                        type="button"
+                        onClick={() => setReportPostId(post.id)}
+                        className="flex min-h-[48px] min-w-[48px] items-center justify-center cursor-pointer"
+                        aria-label={strings.reportContent}
+                      >
+                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-tr from-[#6d28d9] to-[#ec008c] p-1.5 text-white shadow-lg">
+                          <Music2 className="h-4 w-4 animate-tu-spin" />
+                        </span>
+                      </button>
 
-                  {/* Report */}
-                  <button
-                    type="button"
-                    onClick={() => setReportPostId(post.id)}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-tr from-[#6d28d9] to-[#ec008c] p-1.5 text-white shadow-lg cursor-pointer"
-                    aria-label={strings.reportContent}
-                  >
-                    <Music2 className="h-4 w-4 animate-tu-spin" />
-                  </button>
+                      {/* Spinning Orbit Disc */}
+                      <button
+                        type="button"
+                        onClick={() => onViewCreatorProfile(post.authorId)}
+                        className="flex min-h-[48px] min-w-[48px] items-center justify-center cursor-pointer"
+                        aria-label="Sound"
+                      >
+                        <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white/40 bg-black overflow-hidden animate-tu-spin">
+                          <img
+                            src={OFFICIAL_APP_ICON}
+                            alt="Sound"
+                            draggable={false}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        </span>
+                      </button>
+                    </div>
 
-                  {/* Spinning Orbit Disc */}
-                  <button
-                    type="button"
-                    onClick={() => onViewCreatorProfile(post.authorId)}
-                    className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white/40 bg-black overflow-hidden animate-tu-spin cursor-pointer"
-                    aria-label="Sound"
-                  >
-                    <img
-                      src={OFFICIAL_APP_ICON}
-                      alt="Sound"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
-                  </button>
-                </div>
-
-                {/* Bottom-Left Creator Info, Caption, Hashtags & Sound */}
-                <div className="absolute bottom-24 left-4 right-20 z-10 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {post.sponsored && (
-                      <span className="inline-block rounded-full bg-[#ec008c]/85 px-2.5 py-0.5 text-[10px] font-bold text-white">
-                        {strings.sponsoredLabel}
-                      </span>
-                    )}
-                    {feedTab === 'foryou' && reasonByPostId.get(post.id) && (
-                      <span className="inline-block rounded-full bg-black/50 border border-white/15 px-2 py-0.5 text-[9px] font-semibold text-white/85 backdrop-blur-sm">
-                        {reasonByPostId.get(post.id)}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onViewCreatorProfile(post.authorId)}
-                    className="flex items-center text-left cursor-pointer"
-                  >
-                    <span className="font-display text-base font-extrabold text-white drop-shadow">
-                      {post.authorHandle}
-                    </span>
-                    <CreatorBadgesRow
-                      verified={Boolean(author?.verified)}
-                      monetized={false}
-                      hideMonetized
-                    />
-                  </button>
-                  <p className="text-sm leading-snug text-white/95 drop-shadow line-clamp-2">
-                    {post.caption}
-                  </p>
-                  <p className="text-xs font-semibold text-[#d8b4fe] drop-shadow">
-                    {hashtags.join(' ')}
-                  </p>
-                  <div className="flex items-center gap-1.5 pt-0.5 text-xs font-medium text-white/90">
-                    <Music2 className="h-3.5 w-3.5 shrink-0 text-[#ff79c6]" />
-                    <span className="truncate">
-                      {post.soundTitle || 'Original Sound - Talent Unbound'}
-                    </span>
+                    {/* Bottom-Left Creator Info, Caption, Hashtags & Sound */}
+                    <div className="tu-feed-caption-box pointer-events-auto space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {post.sponsored && (
+                          <span className="inline-block rounded-full bg-[#ec008c]/85 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                            {strings.sponsoredLabel}
+                          </span>
+                        )}
+                        {feedTab === 'foryou' && reasonByPostId.get(post.id) && (
+                          <span className="inline-block rounded-full bg-black/50 border border-white/15 px-2 py-0.5 text-[10px] font-semibold text-white/85 backdrop-blur-sm">
+                            {reasonByPostId.get(post.id)}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onViewCreatorProfile(post.authorId)}
+                        className="flex min-h-[32px] items-center text-left cursor-pointer"
+                      >
+                        <span
+                          className="font-display font-extrabold text-white drop-shadow truncate"
+                          style={{ fontSize: 'var(--tu-text-username)' }}
+                        >
+                          {post.authorHandle}
+                        </span>
+                        <CreatorBadgesRow
+                          verified={Boolean(author?.verified)}
+                          monetized={false}
+                          hideMonetized
+                        />
+                      </button>
+                      <p
+                        className="leading-snug text-white/95 drop-shadow line-clamp-2 overflow-hidden text-ellipsis"
+                        style={{ fontSize: 'var(--tu-text-body)' }}
+                      >
+                        {post.caption}
+                      </p>
+                      <p
+                        className="font-semibold text-[#d8b4fe] drop-shadow truncate"
+                        style={{ fontSize: 'var(--tu-text-sm)' }}
+                      >
+                        {hashtags.join(' ')}
+                      </p>
+                      <div
+                        className="flex items-center gap-1.5 pt-0.5 font-medium text-white/90"
+                        style={{ fontSize: 'var(--tu-text-sm)' }}
+                      >
+                        <Music2 className="h-3.5 w-3.5 shrink-0 text-[#ff79c6]" />
+                        <span className="truncate">
+                          {post.soundTitle || 'Original Sound - Talent Unbound'}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </section>
@@ -587,24 +747,61 @@ export function FeedScreen({
         )}
       </div>
 
-      {/* Comments Drawer Sheet */}
+      {/* Comments Drawer Sheet (max-height 85dvh, drag handle, swipe down to close) */}
       {commentPostId && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-xs">
-          <div className="w-full max-w-[480px] rounded-t-3xl border border-[#a855f7]/30 bg-[#0e0717] p-5 text-white shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <h3 className="font-display text-lg font-bold">
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setCommentPostId(null);
+              setSheetDragY(0);
+            }
+          }}
+        >
+          <div
+            className="tu-modal-sheet w-full max-w-[480px] border border-[#a855f7]/30 bg-[#0e0717] px-4 pt-2 text-white shadow-2xl transition-transform duration-200"
+            style={{
+              transform: sheetDragY > 0 ? `translateY(${sheetDragY}px)` : undefined,
+              paddingLeft: 'max(16px, env(safe-area-inset-left, 0px))',
+              paddingRight: 'max(16px, env(safe-area-inset-right, 0px))',
+            }}
+          >
+            {/* Drag Handle (swipe down to close) */}
+            <div
+              className="flex shrink-0 cursor-grab justify-center py-2"
+              onTouchStart={(e) => {
+                sheetDragStartRef.current = e.touches[0]?.clientY ?? null;
+              }}
+              onTouchMove={(e) => {
+                if (sheetDragStartRef.current === null) return;
+                const delta = (e.touches[0]?.clientY ?? 0) - sheetDragStartRef.current;
+                if (delta > 0) setSheetDragY(delta);
+              }}
+              onTouchEnd={() => {
+                if (sheetDragY > 90) {
+                  setCommentPostId(null);
+                }
+                setSheetDragY(0);
+                sheetDragStartRef.current = null;
+              }}
+            >
+              <span className="h-1.5 w-12 rounded-full bg-white/30" />
+            </div>
+            <div className="flex shrink-0 items-center justify-between pb-3 border-b border-white/10">
+              <h3 className="font-display font-bold" style={{ fontSize: 'var(--tu-text-username)' }}>
                 {strings.commentsLabel} (
                 {(commentsByPost[commentPostId] ?? []).length})
               </h3>
               <button
                 type="button"
                 onClick={() => setCommentPostId(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+                className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+                aria-label="Close comments"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="my-3 max-h-[280px] space-y-2.5 overflow-y-auto pr-1">
+            <div className="my-3 flex-1 min-h-0 space-y-2.5 overflow-y-auto overscroll-y-contain pr-1">
               {(commentsByPost[commentPostId] ?? []).length === 0 ? (
                 <p className="py-6 text-center text-xs text-[#a89bb8]">
                   No comments yet. Be the first!
@@ -696,7 +893,7 @@ export function FeedScreen({
                   })
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2 pt-2">
               <input
                 value={commentDraft}
                 onChange={(e) => setCommentDraft(e.target.value)}
@@ -707,7 +904,7 @@ export function FeedScreen({
                   }
                 }}
                 placeholder={strings.sendMessageHint}
-                className="flex-1 rounded-full border border-[#a855f7]/30 bg-[#180e26] px-4 py-2.5 text-sm text-white outline-none focus:border-[#ec008c]"
+                className="min-h-[48px] flex-1 rounded-full border border-[#a855f7]/30 bg-[#180e26] px-4 py-2.5 text-base text-white outline-none focus:border-[#ec008c]"
               />
               <button
                 type="button"
@@ -716,7 +913,8 @@ export function FeedScreen({
                   onAddComment(commentPostId, commentDraft);
                   setCommentDraft('');
                 }}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ec008c] text-white disabled:opacity-40 cursor-pointer"
+                className="flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-full bg-[#ec008c] text-white disabled:opacity-40 cursor-pointer"
+                aria-label="Send comment"
               >
                 <Send className="h-4 w-4" />
               </button>
@@ -728,7 +926,7 @@ export function FeedScreen({
       {/* Report / Block Sheet */}
       {reportPostId && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4">
-          <div className="w-full max-w-sm space-y-3 rounded-t-3xl border border-[#a855f7]/30 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+          <div className="tu-modal-sheet w-full max-w-sm space-y-3 border border-[#a855f7]/30 bg-[#12091e] p-5 text-white sm:rounded-3xl overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-2 font-display text-lg font-bold">
                 <Flag className="h-5 w-5 text-[#ec008c]" />

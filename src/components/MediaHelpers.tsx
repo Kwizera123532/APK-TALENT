@@ -1,6 +1,10 @@
 import { BadgeCheck, CircleDollarSign } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { OFFICIAL_APP_ICON } from '../types/talent';
+import {
+  getCachedSignedPlaybackUrl,
+  requestSignedPlaybackUrl,
+} from '../utils/r2Upload';
 import { isSafeAvatarSrc, isSafeHttpUrl } from '../utils/securityPolicy';
 import { resolveBundledDrawable } from '../utils/securityUtils';
 
@@ -116,24 +120,130 @@ export function CreatorBadgesRow({
 
 export function PostMediaGraphic({
   mediaUrl,
+  mediaKey = null,
+  thumbnailKey = null,
+  accessToken = null,
   localDrawableKey,
   alt,
   mediaType,
   muted = true,
   paused = false,
+  isActive = true,
+  preload = 'metadata',
+  ambientBackdrop = false,
   className = '',
 }: {
   mediaUrl: string | null;
+  mediaKey?: string | null;
+  thumbnailKey?: string | null;
+  accessToken?: string | null;
   localDrawableKey: string | null;
   alt: string;
   mediaType?: 'PHOTO' | 'VIDEO' | 'TEXT';
   muted?: boolean;
   paused?: boolean;
+  isActive?: boolean;
+  preload?: 'none' | 'metadata' | 'auto';
+  ambientBackdrop?: boolean;
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  const safeMediaUrl = mediaUrl && isSafeHttpUrl(mediaUrl) ? mediaUrl : null;
-  const src = safeMediaUrl || resolveBundledDrawable(localDrawableKey);
+  const [retriedRefresh, setRetriedRefresh] = useState(false);
+  const [signedMediaUrl, setSignedMediaUrl] = useState<string | null>(() =>
+    mediaKey ? getCachedSignedPlaybackUrl(mediaKey) : null,
+  );
+  const [signedThumbUrl, setSignedThumbUrl] = useState<string | null>(() =>
+    thumbnailKey ? getCachedSignedPlaybackUrl(thumbnailKey) : null,
+  );
+
+  useEffect(() => {
+    setFailed(false);
+    setRetriedRefresh(false);
+  }, [mediaUrl, mediaKey, thumbnailKey]);
+
+  useEffect(() => {
+    if (!mediaKey) {
+      setSignedMediaUrl(null);
+      return;
+    }
+    const cached = getCachedSignedPlaybackUrl(mediaKey);
+    if (cached) {
+      setSignedMediaUrl(cached);
+      return;
+    }
+    let active = true;
+    void requestSignedPlaybackUrl(mediaKey, accessToken).then((res) => {
+      if (!active) return;
+      if (res.ok) {
+        setSignedMediaUrl(res.url);
+      } else {
+        setFailed(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [mediaKey, accessToken]);
+
+  useEffect(() => {
+    if (!thumbnailKey) {
+      setSignedThumbUrl(null);
+      return;
+    }
+    const cached = getCachedSignedPlaybackUrl(thumbnailKey);
+    if (cached) {
+      setSignedThumbUrl(cached);
+      return;
+    }
+    let active = true;
+    void requestSignedPlaybackUrl(thumbnailKey, accessToken).then((res) => {
+      if (!active) return;
+      if (res.ok) {
+        setSignedThumbUrl(res.url);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [thumbnailKey, accessToken]);
+
+  const safeDirectUrl = mediaUrl && isSafeHttpUrl(mediaUrl) ? mediaUrl : null;
+  const safeSignedUrl =
+    signedMediaUrl && isSafeHttpUrl(signedMediaUrl) ? signedMediaUrl : null;
+  const safeThumbUrl =
+    signedThumbUrl && isSafeHttpUrl(signedThumbUrl) ? signedThumbUrl : undefined;
+  const src =
+    (mediaKey ? safeSignedUrl : safeDirectUrl) || resolveBundledDrawable(localDrawableKey);
+
+  if (mediaKey && !safeSignedUrl && !failed) {
+    return (
+      <div
+        className={`relative flex items-center justify-center overflow-hidden tu-skeleton ${className}`}
+      >
+        {safeThumbUrl && (
+          <img
+            src={safeThumbUrl}
+            alt={alt}
+            draggable={false}
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover object-center opacity-80"
+          />
+        )}
+      </div>
+    );
+  }
+
+  if (mediaType === 'TEXT' && !src) {
+    return (
+      <div
+        className={`flex items-center justify-center bg-gradient-to-br from-[#2a0a2e] via-[#12081c] to-[#1a0b33] px-8 py-12 text-center text-white ${className}`}
+      >
+        <p className="max-w-md font-display text-2xl font-extrabold leading-snug tracking-tight text-white drop-shadow-lg sm:text-3xl">
+          {alt}
+        </p>
+      </div>
+    );
+  }
 
   if (!src || failed) {
     return (
@@ -147,38 +257,100 @@ export function PostMediaGraphic({
 
   const isPlayableVideo =
     mediaType === 'VIDEO' &&
-    Boolean(safeMediaUrl) &&
-    (safeMediaUrl!.startsWith('blob:') || /\.(mp4|webm|mov)(\?|$)/i.test(safeMediaUrl!));
+    (Boolean(mediaKey && safeSignedUrl) ||
+      (Boolean(safeDirectUrl) &&
+        (safeDirectUrl!.startsWith('blob:') ||
+          /\.(mp4|webm|mov)(\?|$)/i.test(safeDirectUrl!))));
+
+  const handleVideoError = () => {
+    if (mediaKey && !retriedRefresh) {
+      setRetriedRefresh(true);
+      void requestSignedPlaybackUrl(mediaKey, accessToken, {
+        forceRefresh: true,
+      }).then((res) => {
+        if (res.ok) {
+          setSignedMediaUrl(res.url);
+        } else {
+          setFailed(true);
+        }
+      });
+      return;
+    }
+    setFailed(true);
+  };
+
+  const shouldPlay = isActive && !paused;
 
   if (isPlayableVideo) {
-    return (
+    const videoEl = (
       <video
         src={src}
-        autoPlay={!paused}
+        poster={safeThumbUrl}
+        autoPlay={shouldPlay}
         loop
         muted={muted}
         playsInline
+        preload={preload}
         ref={(el) => {
           if (!el) return;
-          if (paused) {
+          if (!shouldPlay) {
             el.pause();
           } else {
             el.play().catch(() => {});
           }
         }}
-        onError={() => setFailed(true)}
-        className={`object-cover ${className}`}
+        onError={handleVideoError}
+        className={`object-cover object-center pointer-events-none select-none ${className}`}
       />
+    );
+
+    if (!ambientBackdrop) return videoEl;
+
+    return (
+      <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-black">
+        {safeThumbUrl && (
+          <img
+            src={safeThumbUrl}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            referrerPolicy="no-referrer"
+            className="pointer-events-none absolute inset-0 hidden h-full w-full scale-125 object-cover opacity-45 blur-2xl min-[601px]:block"
+          />
+        )}
+        <div className="tu-video-stage-inner overflow-hidden bg-black">
+          {videoEl}
+        </div>
+      </div>
     );
   }
 
-  return (
+  const imgEl = (
     <img
       src={src}
       alt={alt}
+      draggable={false}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className={`object-cover ${className}`}
+      className={`object-cover object-center pointer-events-none select-none ${className}`}
     />
+  );
+
+  if (!ambientBackdrop) return imgEl;
+
+  return (
+    <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-black">
+      <img
+        src={src}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        referrerPolicy="no-referrer"
+        className="pointer-events-none absolute inset-0 hidden h-full w-full scale-125 object-cover opacity-45 blur-2xl min-[601px]:block"
+      />
+      <div className="tu-video-stage-inner overflow-hidden bg-black">
+        {imgEl}
+      </div>
+    </div>
   );
 }

@@ -1,15 +1,20 @@
 /**
- * Pure Web Crypto AWS Signature Version 4 (SigV4) presigned PUT URL signer
- * for Cloudflare R2.
+ * Pure Web Crypto AWS Signature Version 4 (SigV4) signer for PRIVATE Cloudflare R2 buckets.
  *
  * Works identically in Deno (Supabase Edge Functions), Bun, Node.js 20+, and browsers
  * with ZERO external S3 SDK dependencies.
+ *
+ * Limits:
+ * - Maximum video size: 100 MB (104,857,600 bytes)
+ * - Maximum video duration: 180 seconds (3 minutes)
+ * - Maximum thumbnail size: 5 MB (5,242,880 bytes)
  */
 
-export const R2_MAX_VIDEO_BYTES = 15 * 1024 * 1024; // 15 MB
-export const R2_MAX_VIDEO_DURATION_SECONDS = 60; // 60 seconds
+export const R2_MAX_VIDEO_BYTES = 100 * 1024 * 1024; // 100 MB
+export const R2_MAX_VIDEO_DURATION_SECONDS = 180; // 180 seconds
 export const R2_MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024; // 5 MB
-export const R2_PRESIGN_DEFAULT_EXPIRES_SECONDS = 300; // 5 minutes
+export const R2_PRESIGN_UPLOAD_EXPIRES_SECONDS = 300; // 5 minutes
+export const R2_PRESIGN_PLAYBACK_EXPIRES_SECONDS = 3600; // 1 hour
 
 export const ALLOWED_R2_VIDEO_CONTENT_TYPES: Record<string, string> = {
   'video/mp4': 'mp4',
@@ -23,15 +28,28 @@ export const ALLOWED_R2_THUMBNAIL_CONTENT_TYPES: Record<string, string> = {
   'image/webp': 'webp',
 };
 
-export interface R2PresignInput {
+export interface R2BaseSignerInput {
   accountId: string;
   accessKeyId: string;
   secretAccessKey: string;
   bucketName: string;
+  endpoint?: string;
   objectKey: string;
-  contentType: string;
   expiresInSeconds?: number;
   now?: Date;
+}
+
+export interface R2PresignPutInput extends R2BaseSignerInput {
+  contentType: string;
+}
+
+export interface R2HeadResult {
+  exists: boolean;
+  status: number;
+  contentLength: number | null;
+  contentType: string | null;
+  etag: string | null;
+  error?: string;
 }
 
 function encodeRfc3986(value: string): string {
@@ -92,19 +110,6 @@ export function formatAmzTimestamp(date: Date): {
   };
 }
 
-export function normalizeR2PublicBaseUrl(raw: string): string | null {
-  if (!raw || typeof raw !== 'string') return null;
-  const trimmed = raw.trim().replace(/\/+$/, '');
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:') return null;
-    if (parsed.href.toLowerCase().includes('.supabase.co/storage/')) return null;
-    return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
-  } catch {
-    return null;
-  }
-}
-
 export function isSafeR2Identifier(value: string): boolean {
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]{1,127}$/.test(value);
 }
@@ -116,46 +121,91 @@ export function isSafeR2ObjectKey(key: string): boolean {
   return /^(videos|thumbnails)\/[a-zA-Z0-9-]+\/[a-zA-Z0-9._-]+$/.test(key);
 }
 
-export async function createR2PresignedPutUrl(
-  input: R2PresignInput,
-): Promise<{ uploadUrl: string; host: string; expiresInSeconds: number }> {
-  const accountId = input.accountId.trim();
-  const bucketName = input.bucketName.trim();
-  const objectKey = input.objectKey.trim();
-  const contentType = input.contentType.trim().toLowerCase();
-
-  if (!isSafeR2Identifier(accountId)) {
-    throw new Error('Invalid R2_ACCOUNT_ID.');
+/**
+ * Resolves the Cloudflare R2 S3-compatible host from R2_ENDPOINT (preferred)
+ * or CLOUDFLARE_ACCOUNT_ID. Rejects non-HTTPS, non-R2, or Supabase Storage hosts.
+ */
+export function resolveR2EndpointHost(
+  accountId: string,
+  endpoint?: string,
+): string {
+  const trimmedEndpoint = (endpoint ?? '').trim();
+  if (trimmedEndpoint) {
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmedEndpoint);
+    } catch {
+      throw new Error('Invalid R2_ENDPOINT URL.');
+    }
+    if (parsed.protocol !== 'https:') {
+      throw new Error('R2_ENDPOINT must use HTTPS.');
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host.includes('supabase.co')) {
+      throw new Error('R2_ENDPOINT cannot point to Supabase.');
+    }
+    if (!host.endsWith('.r2.cloudflarestorage.com')) {
+      throw new Error('R2_ENDPOINT must be a valid *.r2.cloudflarestorage.com endpoint.');
+    }
+    return host;
   }
+
+  const cleanAccount = accountId.trim();
+  if (!isSafeR2Identifier(cleanAccount)) {
+    throw new Error('Invalid CLOUDFLARE_ACCOUNT_ID.');
+  }
+  return `${cleanAccount}.r2.cloudflarestorage.com`;
+}
+
+async function signR2Request(params: {
+  method: 'PUT' | 'GET' | 'HEAD' | 'DELETE';
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucketName: string;
+  endpoint?: string;
+  objectKey: string;
+  contentType?: string;
+  expiresInSeconds: number;
+  now?: Date;
+}): Promise<{ url: string; host: string; expiresInSeconds: number }> {
+  const bucketName = params.bucketName.trim();
+  const objectKey = params.objectKey.trim();
+
   if (!isSafeR2Identifier(bucketName)) {
     throw new Error('Invalid R2_BUCKET_NAME.');
   }
   if (!isSafeR2ObjectKey(objectKey)) {
     throw new Error('Invalid R2 object key.');
   }
-  if (!contentType || /[\r\n]/.test(contentType)) {
-    throw new Error('Invalid Content-Type header.');
-  }
 
-  const expiresInSeconds = Math.max(
-    60,
-    Math.min(900, Math.round(input.expiresInSeconds ?? R2_PRESIGN_DEFAULT_EXPIRES_SECONDS)),
-  );
-  const { amzDate, dateStamp } = formatAmzTimestamp(input.now ?? new Date());
+  const host = resolveR2EndpointHost(params.accountId, params.endpoint);
+  const { amzDate, dateStamp } = formatAmzTimestamp(params.now ?? new Date());
   const region = 'auto';
   const service = 's3';
-  const host = `${accountId}.r2.cloudflarestorage.com`;
   const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
 
   const encodedKey = objectKey.split('/').map(encodeRfc3986).join('/');
   const canonicalUri = `/${encodeRfc3986(bucketName)}/${encodedKey}`;
 
+  const cleanContentType = params.contentType?.trim().toLowerCase();
+  if (params.method === 'PUT') {
+    if (!cleanContentType || /[\r\n]/.test(cleanContentType)) {
+      throw new Error('Invalid Content-Type header.');
+    }
+  }
+
+  const signedHeaders = cleanContentType ? 'content-type;host' : 'host';
+  const canonicalHeaders = cleanContentType
+    ? `content-type:${cleanContentType}\nhost:${host}\n`
+    : `host:${host}\n`;
+
   const queryParams: Array<[string, string]> = [
     ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
-    ['X-Amz-Credential', `${input.accessKeyId.trim()}/${credentialScope}`],
+    ['X-Amz-Credential', `${params.accessKeyId.trim()}/${credentialScope}`],
     ['X-Amz-Date', amzDate],
-    ['X-Amz-Expires', String(expiresInSeconds)],
-    ['X-Amz-SignedHeaders', 'content-type;host'],
+    ['X-Amz-Expires', String(params.expiresInSeconds)],
+    ['X-Amz-SignedHeaders', signedHeaders],
   ];
   queryParams.sort((a, b) => a[0].localeCompare(b[0]));
 
@@ -163,82 +213,12 @@ export async function createR2PresignedPutUrl(
     .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
     .join('&');
 
-  const canonicalHeaders = `content-type:${contentType}\nhost:${host}\n`;
-  const signedHeaders = 'content-type;host';
-  const payloadHash = 'UNSIGNED-PAYLOAD';
-
   const canonicalRequest = [
-    'PUT',
+    params.method,
     canonicalUri,
     canonicalQueryString,
     canonicalHeaders,
     signedHeaders,
-    payloadHash,
-  ].join('\n');
-
-  const stringToSign = [
-    'AWS4-HMAC-SHA256',
-    amzDate,
-    credentialScope,
-    await sha256Hex(canonicalRequest),
-  ].join('\n');
-
-  const encoder = new TextEncoder();
-  const kDate = await hmacSha256(encoder.encode(`AWS4${input.secretAccessKey.trim()}`), dateStamp);
-  const kRegion = await hmacSha256(kDate, region);
-  const kService = await hmacSha256(kRegion, service);
-  const kSigning = await hmacSha256(kService, 'aws4_request');
-  const signature = bytesToHex(await hmacSha256(kSigning, stringToSign));
-
-  const uploadUrl = `https://${host}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
-  return { uploadUrl, host, expiresInSeconds };
-}
-
-export async function createR2PresignedDeleteUrl(input: {
-  accountId: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  bucketName: string;
-  objectKey: string;
-  expiresInSeconds?: number;
-  now?: Date;
-}): Promise<{ deleteUrl: string; expiresInSeconds: number }> {
-  const accountId = input.accountId.trim();
-  const bucketName = input.bucketName.trim();
-  const objectKey = input.objectKey.trim();
-
-  if (!isSafeR2Identifier(accountId)) throw new Error('Invalid R2_ACCOUNT_ID.');
-  if (!isSafeR2Identifier(bucketName)) throw new Error('Invalid R2_BUCKET_NAME.');
-  if (!isSafeR2ObjectKey(objectKey)) throw new Error('Invalid R2 object key.');
-
-  const expiresInSeconds = Math.max(60, Math.min(300, Math.round(input.expiresInSeconds ?? 120)));
-  const { amzDate, dateStamp } = formatAmzTimestamp(input.now ?? new Date());
-  const region = 'auto';
-  const service = 's3';
-  const host = `${accountId}.r2.cloudflarestorage.com`;
-  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
-  const encodedKey = objectKey.split('/').map(encodeRfc3986).join('/');
-  const canonicalUri = `/${encodeRfc3986(bucketName)}/${encodedKey}`;
-
-  const queryParams: Array<[string, string]> = [
-    ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
-    ['X-Amz-Credential', `${input.accessKeyId.trim()}/${credentialScope}`],
-    ['X-Amz-Date', amzDate],
-    ['X-Amz-Expires', String(expiresInSeconds)],
-    ['X-Amz-SignedHeaders', 'host'],
-  ];
-  queryParams.sort((a, b) => a[0].localeCompare(b[0]));
-
-  const canonicalQueryString = queryParams
-    .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
-    .join('&');
-
-  const canonicalRequest = [
-    'DELETE',
-    canonicalUri,
-    canonicalQueryString,
-    `host:${host}\n`,
-    'host',
     'UNSIGNED-PAYLOAD',
   ].join('\n');
 
@@ -250,25 +230,147 @@ export async function createR2PresignedDeleteUrl(input: {
   ].join('\n');
 
   const encoder = new TextEncoder();
-  const kDate = await hmacSha256(encoder.encode(`AWS4${input.secretAccessKey.trim()}`), dateStamp);
+  const kDate = await hmacSha256(encoder.encode(`AWS4${params.secretAccessKey.trim()}`), dateStamp);
   const kRegion = await hmacSha256(kDate, region);
   const kService = await hmacSha256(kRegion, service);
   const kSigning = await hmacSha256(kService, 'aws4_request');
   const signature = bytesToHex(await hmacSha256(kSigning, stringToSign));
 
   return {
-    deleteUrl: `https://${host}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`,
-    expiresInSeconds,
+    url: `https://${host}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`,
+    host,
+    expiresInSeconds: params.expiresInSeconds,
   };
 }
 
-export async function deleteR2Object(input: {
-  accountId: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  bucketName: string;
-  objectKey: string;
-}): Promise<{ ok: boolean; status: number; error?: string }> {
+export async function createR2PresignedPutUrl(
+  input: R2PresignPutInput,
+): Promise<{ uploadUrl: string; host: string; expiresInSeconds: number }> {
+  const expiresInSeconds = Math.max(
+    60,
+    Math.min(900, Math.round(input.expiresInSeconds ?? R2_PRESIGN_UPLOAD_EXPIRES_SECONDS)),
+  );
+  const signed = await signR2Request({
+    method: 'PUT',
+    accountId: input.accountId,
+    accessKeyId: input.accessKeyId,
+    secretAccessKey: input.secretAccessKey,
+    bucketName: input.bucketName,
+    endpoint: input.endpoint,
+    objectKey: input.objectKey,
+    contentType: input.contentType,
+    expiresInSeconds,
+    now: input.now,
+  });
+  return { uploadUrl: signed.url, host: signed.host, expiresInSeconds: signed.expiresInSeconds };
+}
+
+export async function createR2PresignedGetUrl(
+  input: R2BaseSignerInput,
+): Promise<{ downloadUrl: string; host: string; expiresInSeconds: number }> {
+  const expiresInSeconds = Math.max(
+    60,
+    Math.min(7200, Math.round(input.expiresInSeconds ?? R2_PRESIGN_PLAYBACK_EXPIRES_SECONDS)),
+  );
+  const signed = await signR2Request({
+    method: 'GET',
+    accountId: input.accountId,
+    accessKeyId: input.accessKeyId,
+    secretAccessKey: input.secretAccessKey,
+    bucketName: input.bucketName,
+    endpoint: input.endpoint,
+    objectKey: input.objectKey,
+    expiresInSeconds,
+    now: input.now,
+  });
+  return { downloadUrl: signed.url, host: signed.host, expiresInSeconds: signed.expiresInSeconds };
+}
+
+export async function createR2PresignedHeadUrl(
+  input: R2BaseSignerInput,
+): Promise<{ headUrl: string; expiresInSeconds: number }> {
+  const expiresInSeconds = Math.max(60, Math.min(300, Math.round(input.expiresInSeconds ?? 120)));
+  const signed = await signR2Request({
+    method: 'HEAD',
+    accountId: input.accountId,
+    accessKeyId: input.accessKeyId,
+    secretAccessKey: input.secretAccessKey,
+    bucketName: input.bucketName,
+    endpoint: input.endpoint,
+    objectKey: input.objectKey,
+    expiresInSeconds,
+    now: input.now,
+  });
+  return { headUrl: signed.url, expiresInSeconds: signed.expiresInSeconds };
+}
+
+export async function headR2Object(
+  input: R2BaseSignerInput,
+): Promise<R2HeadResult> {
+  const { headUrl } = await createR2PresignedHeadUrl(input);
+  try {
+    const res = await fetch(headUrl, { method: 'HEAD' });
+    if (res.status === 404) {
+      return {
+        exists: false,
+        status: 404,
+        contentLength: null,
+        contentType: null,
+        etag: null,
+      };
+    }
+    if (!res.ok) {
+      return {
+        exists: false,
+        status: res.status,
+        contentLength: null,
+        contentType: null,
+        etag: null,
+        error: `R2 HEAD verification failed (HTTP ${res.status}).`,
+      };
+    }
+    const rawLen = res.headers.get('content-length');
+    const parsedLen = rawLen !== null ? Number(rawLen) : NaN;
+    return {
+      exists: true,
+      status: res.status,
+      contentLength: Number.isFinite(parsedLen) && parsedLen >= 0 ? parsedLen : null,
+      contentType: res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? null,
+      etag: res.headers.get('etag')?.replace(/"/g, '') ?? null,
+    };
+  } catch (err) {
+    return {
+      exists: false,
+      status: 0,
+      contentLength: null,
+      contentType: null,
+      etag: null,
+      error: err instanceof Error ? err.message : 'Network error verifying R2 object.',
+    };
+  }
+}
+
+export async function createR2PresignedDeleteUrl(
+  input: R2BaseSignerInput,
+): Promise<{ deleteUrl: string; expiresInSeconds: number }> {
+  const expiresInSeconds = Math.max(60, Math.min(300, Math.round(input.expiresInSeconds ?? 120)));
+  const signed = await signR2Request({
+    method: 'DELETE',
+    accountId: input.accountId,
+    accessKeyId: input.accessKeyId,
+    secretAccessKey: input.secretAccessKey,
+    bucketName: input.bucketName,
+    endpoint: input.endpoint,
+    objectKey: input.objectKey,
+    expiresInSeconds,
+    now: input.now,
+  });
+  return { deleteUrl: signed.url, expiresInSeconds: signed.expiresInSeconds };
+}
+
+export async function deleteR2Object(
+  input: R2BaseSignerInput,
+): Promise<{ ok: boolean; status: number; error?: string }> {
   const { deleteUrl } = await createR2PresignedDeleteUrl(input);
   try {
     const res = await fetch(deleteUrl, { method: 'DELETE' });
@@ -284,4 +386,3 @@ export async function deleteR2Object(input: {
     };
   }
 }
-

@@ -131,61 +131,94 @@ Deno.serve(async (req: Request) => {
     .maybeSingle();
 
   if (existingLock) {
+    const isClaimedByActor = existingLock.claimed_user_id === actor.userId;
+    const { data: currentRoleRow } = await admin
+      .from('tu_user_roles')
+      .select('role')
+      .eq('user_id', actor.userId)
+      .maybeSingle();
+    const roleVerified = isClaimedByActor && currentRoleRow?.role === 'SUPER_ADMIN';
     return jsonResponse(req, 409, {
       ok: false,
       code: 'ALREADY_BOOTSTRAPPED',
-      error: 'Official SUPER_ADMIN has already been claimed and the bootstrap endpoint is permanently locked.',
+      claimedByCurrentUser: isClaimedByActor,
+      roleVerified,
+      error: roleVerified
+        ? 'Official SUPER_ADMIN is already assigned to your verified account and the bootstrap endpoint is permanently locked.'
+        : 'Official SUPER_ADMIN has already been claimed and the bootstrap endpoint is permanently locked.',
     });
   }
 
   const emailHash = `eml_${await sha256ShortHash(actualEmail)}`;
 
-  const { error: lockErr } = await admin.from('tu_super_admin_bootstrap').insert({
-    id: 'official_owner',
-    claimed_user_id: actor.userId,
-    claimed_email_hash: emailHash,
-    bootstrap_method: 'SERVER_TOKEN_VERIFIED',
+  // Prefer the atomic database RPC when migration 20261228234600 is deployed.
+  const { error: rpcErr } = await admin.rpc('tu_claim_super_admin_bootstrap', {
+    p_user_id: actor.userId,
+    p_email_hash: emailHash,
+    p_actor_hash: actorHash,
   });
 
-  if (lockErr) {
-    return jsonResponse(req, 409, {
-      ok: false,
-      code: 'BOOTSTRAP_LOCK_CONFLICT',
-      error: 'Bootstrap was already completed concurrently.',
+  if (rpcErr) {
+    const rpcMsg = `${rpcErr.code ?? ''} ${rpcErr.message ?? ''}`.toLowerCase();
+    const rpcMissing =
+      rpcMsg.includes('pgrst202') ||
+      rpcMsg.includes('42883') ||
+      rpcMsg.includes('could not find the function') ||
+      rpcMsg.includes('does not exist');
+
+    if (!rpcMissing) {
+      return jsonResponse(req, 409, {
+        ok: false,
+        code: 'BOOTSTRAP_LOCK_CONFLICT',
+        error: 'Bootstrap was already completed or rejected by database constraints.',
+      });
+    }
+
+    // Fallback: two-step lock + role upsert with rollback if role write fails.
+    const { error: lockErr } = await admin.from('tu_super_admin_bootstrap').insert({
+      id: 'official_owner',
+      claimed_user_id: actor.userId,
+      claimed_email_hash: emailHash,
+      bootstrap_method: 'SERVER_TOKEN_VERIFIED',
+    });
+
+    if (lockErr) {
+      return jsonResponse(req, 409, {
+        ok: false,
+        code: 'BOOTSTRAP_LOCK_CONFLICT',
+        error: 'Bootstrap was already completed concurrently.',
+      });
+    }
+
+    const { error: roleErr } = await admin.from('tu_user_roles').upsert({
+      user_id: actor.userId,
+      role: 'SUPER_ADMIN',
+      assigned_by: actor.userId,
+      updated_at: new Date().toISOString(),
+    });
+
+    if (roleErr) {
+      await admin
+        .from('tu_super_admin_bootstrap')
+        .delete()
+        .eq('id', 'official_owner')
+        .eq('claimed_user_id', actor.userId);
+      return jsonResponse(req, 500, {
+        ok: false,
+        error: 'Role assignment failed and bootstrap lock was rolled back. Check server logs and retry.',
+      });
+    }
+
+    await admin.from('tu_audit_logs').insert({
+      action: 'SUPER_ADMIN_BOOTSTRAPPED',
+      actor_hash: actorHash,
+      actor_role: 'SUPER_ADMIN',
+      target_type: 'USER',
+      target_id: actorHash,
+      outcome: 'ALLOWED',
+      note: 'Official Platform Owner SUPER_ADMIN claimed via one-time server bootstrap.',
     });
   }
-
-  const { error: roleErr } = await admin.from('tu_user_roles').upsert({
-    user_id: actor.userId,
-    role: 'SUPER_ADMIN',
-    account_status: 'ACTIVE',
-    suspended: false,
-    assigned_by: actor.userId,
-    updated_at: new Date().toISOString(),
-  });
-
-  if (roleErr) {
-    // Roll back the lock row so a transient role-table failure does not permanently lock out the owner.
-    await admin
-      .from('tu_super_admin_bootstrap')
-      .delete()
-      .eq('id', 'official_owner')
-      .eq('claimed_user_id', actor.userId);
-    return jsonResponse(req, 500, {
-      ok: false,
-      error: 'Role assignment failed and bootstrap lock was rolled back. Check server logs and retry.',
-    });
-  }
-
-  await admin.from('tu_audit_logs').insert({
-    action: 'SUPER_ADMIN_BOOTSTRAPPED',
-    actor_hash: actorHash,
-    actor_role: 'SUPER_ADMIN',
-    target_type: 'USER',
-    target_id: actorHash,
-    outcome: 'ALLOWED',
-    note: 'Official Platform Owner SUPER_ADMIN claimed via one-time server bootstrap.',
-  });
 
   return jsonResponse(req, 200, {
     ok: true,

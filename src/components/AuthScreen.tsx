@@ -26,16 +26,23 @@ interface AuthScreenProps {
   recentDeletions?: DeletionRequestRecord[];
   initialMode?: AuthScreenMode;
   onSelectLanguage: (lang: AppLanguage) => void;
-  onRequestPasswordResetCode?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
-  onVerifyPasswordResetCode?: (email: string, code: string, newPassword: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onLoginAccount: (data: {
     email: string;
     password: string;
   }) => Promise<{ error?: string }>;
+  onSendEmailOtp?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
+  onVerifyEmailOtp?: (data: {
+    email: string;
+    token: string;
+  }) => Promise<{ error?: string }>;
+  onResendVerification?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
+  onResetPassword?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onRegisterAccount: (data: {
+    displayName: string;
+    handle: string;
     email: string;
     password: string;
-  }) => Promise<{ error?: string }>;
+  }) => Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }>;
   authConfigError?: string | null;
   onContinueAsGuest?: () => void;
   onPublicDeleteAccount?: (email: string) => DeletionRequestRecord | null;
@@ -48,15 +55,25 @@ export function AuthScreen({
   onSelectLanguage,
   onRegisterAccount,
   onLoginAccount,
-  onRequestPasswordResetCode,
-  onVerifyPasswordResetCode,
+  onSendEmailOtp,
+  onVerifyEmailOtp,
+  onResendVerification,
+  onResetPassword,
   authConfigError = null,
   onContinueAsGuest,
   onPublicDeleteAccount,
 }: AuthScreenProps) {
   const [mode, setMode] = useState<AuthScreenMode>(initialMode);
+  const [loginMethod, setLoginMethod] = useState<'otp' | 'password'>(
+    onSendEmailOtp && onVerifyEmailOtp ? 'otp' : 'password',
+  );
+  const [otpStep, setOtpStep] = useState<'email' | 'code'>('email');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpCooldownSec, setOtpCooldownSec] = useState(0);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocType>(null);
+  const [displayName, setDisplayName] = useState('');
+  const [handle, setHandle] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -64,18 +81,20 @@ export function AuthScreen({
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [resetCode, setResetCode] = useState('');
-  const [resetCodeSent, setResetCodeSent] = useState(false);
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState('');
 
   useEffect(() => {
     setMode(initialMode);
     setError(null);
     setInfoMessage(null);
-    setResetCode('');
-    setResetCodeSent(false);
+    setOtpStep('email');
+    setOtpCode('');
   }, [initialMode]);
+
+  useEffect(() => {
+    if (otpCooldownSec <= 0) return;
+    const t = setTimeout(() => setOtpCooldownSec((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [otpCooldownSec]);
 
   const strings = stringsFor(currentLanguage);
   const isSw = currentLanguage === 'sw';
@@ -118,20 +137,22 @@ export function AuthScreen({
       }
       setSubmitting(true);
       try {
-        const res = await onRegisterAccount({ email, password });
+        const res = await onRegisterAccount({
+          displayName,
+          handle,
+          email,
+          password,
+        });
         if (res.error) {
-          if (/already exists|already registered/i.test(res.error)) {
-            // A duplicate email is a sign-in path, not a failed signup loop.
-            setMode('login');
-            setConfirmPassword('');
-            setInfoMessage(
-              isSw
-                ? 'Akaunti yenye email hii tayari ipo. Ingia kwa email na nenosiri lako.'
-                : 'An account with this email already exists. Sign in with your email and password.',
-            );
-          } else {
-            setError(res.error);
-          }
+          setError(res.error);
+        } else if (res.needsEmailConfirmation) {
+          setInfoMessage(
+            res.message ??
+              'Account created! Please confirm your email address before signing in.',
+          );
+          setPassword('');
+          setConfirmPassword('');
+          setMode('login');
         }
       } finally {
         setSubmitting(false);
@@ -140,6 +161,49 @@ export function AuthScreen({
     }
 
     if (mode === 'login') {
+      if (loginMethod === 'otp' && onSendEmailOtp && onVerifyEmailOtp) {
+        if (otpStep === 'email') {
+          setSubmitting(true);
+          try {
+            const res = await onSendEmailOtp(email);
+            if (res.ok) {
+              setOtpStep('code');
+              setOtpCode('');
+              setOtpCooldownSec(60);
+              setInfoMessage(
+                res.message ??
+                  (isSw
+                    ? 'Nambari ya uthibitisho ya tarakimu 6 imetumwa kwenye barua pepe yako.'
+                    : 'A 6-digit verification code has been sent to your email.'),
+              );
+            } else {
+              setError(res.error ?? 'Could not send 6-digit verification code.');
+            }
+          } finally {
+            setSubmitting(false);
+          }
+          return;
+        }
+
+        const cleanCode = otpCode.replace(/\D/g, '');
+        if (cleanCode.length !== 6) {
+          setError(
+            isSw
+              ? 'Weka nambari kamili ya tarakimu 6 iliyotumwa kwenye email.'
+              : 'Enter the exact 6-digit verification code sent to your email.',
+          );
+          return;
+        }
+        setSubmitting(true);
+        try {
+          const res = await onVerifyEmailOtp({ email, token: cleanCode });
+          if (res.error) setError(res.error);
+        } finally {
+          setSubmitting(false);
+        }
+        return;
+      }
+
       setSubmitting(true);
       try {
         const res = await onLoginAccount({ email, password });
@@ -150,53 +214,41 @@ export function AuthScreen({
     }
   };
 
-  const handleRequestPasswordResetCode = async () => {
+  const handleResendOtp = async () => {
+    if (!onSendEmailOtp || otpCooldownSec > 0) return;
     setError(null);
     setInfoMessage(null);
-    if (!onRequestPasswordResetCode) return;
     setSubmitting(true);
     try {
-      const res = await onRequestPasswordResetCode(email);
+      const res = await onSendEmailOtp(email);
       if (res.ok) {
-        setResetCodeSent(true);
-        setResetCode('');
-        setInfoMessage(res.message ?? 'If the account exists, a reset code has been sent.');
+        setOtpCooldownSec(60);
+        setInfoMessage(
+          res.message ??
+            (isSw
+              ? 'Nambari mpya ya tarakimu 6 imetumwa.'
+              : 'A fresh 6-digit verification code has been sent.'),
+        );
       } else {
-        setError(res.error ?? 'Could not send the password reset code.');
+        setError(res.error ?? 'Could not resend verification code.');
       }
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleVerifyPasswordResetCode = async () => {
+  const handleAuxAction = async (kind: 'reset' | 'resend') => {
     setError(null);
     setInfoMessage(null);
-    if (!onVerifyPasswordResetCode) return;
-    if (!/^\d{6}$/.test(resetCode.trim())) {
-      setError(isSw ? 'Weka namba 6 iliyotumwa kwenye barua pepe.' : 'Enter the 6-digit code from your email.');
-      return;
-    }
-    if (newPassword.length < 8) {
-      setError(isSw ? 'Nenosiri jipya liwe na angalau herufi 8.' : 'New password must be at least 8 characters.');
-      return;
-    }
-    if (newPassword !== confirmNewPassword) {
-      setError(isSw ? 'Nenosiri jipya halilingani.' : 'New passwords do not match.');
-      return;
-    }
+    const fn = kind === 'reset' ? onResetPassword : onResendVerification;
+    if (!fn) return;
     setSubmitting(true);
     try {
-      const res = await onVerifyPasswordResetCode(email, resetCode.trim(), newPassword);
+      const res = await fn(email);
       if (res.ok) {
-        setResetCodeSent(false);
-        setResetCode('');
-        setNewPassword('');
-        setConfirmNewPassword('');
-        setPassword('');
-        setInfoMessage(res.message ?? 'Password updated. You can now log in.');
+        setInfoMessage(res.message ?? 'Request sent. Check your email inbox.');
       } else {
-        setError(res.error ?? 'Could not reset your password.');
+        setError(res.error ?? 'Could not complete email request.');
       }
     } finally {
       setSubmitting(false);
@@ -208,9 +260,9 @@ export function AuthScreen({
       {/* Top purple-magenta ambient glow */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[360px] tu-header-glow opacity-90" />
 
-      {/* Top Bar */}
-      <div className="relative z-20 flex items-center justify-between px-5 py-4">
-        <div className="w-9">
+      {/* Top Bar (safe-area below selfie camera/notch) */}
+      <div className="tu-safe-header relative z-20 flex items-center justify-between pb-3">
+        <div className="min-w-[48px]">
           {mode !== 'welcome' && (
             <button
               type="button"
@@ -219,7 +271,7 @@ export function AuthScreen({
                 setError(null);
               }}
               aria-label="Back"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition hover:bg-white/10 cursor-pointer"
+              className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition duration-200 hover:bg-white/10 cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
@@ -359,6 +411,72 @@ export function AuthScreen({
               </button>
             </div>
 
+            {mode === 'signup' && (
+              <>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
+                    {isSw ? 'Jina Kamili' : 'Display Name'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder={isSw ? 'Mfano: Amina Musa' : 'e.g. Amina Musa'}
+                    className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
+                    {isSw ? 'Username (@handle)' : 'Username (@handle)'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={handle}
+                    onChange={(e) => setHandle(e.target.value)}
+                    placeholder="@aminamusa"
+                    className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                  />
+                </div>
+              </>
+            )}
+
+            {mode === 'login' && onSendEmailOtp && onVerifyEmailOtp && (
+              <div className="flex rounded-xl border border-white/10 bg-[#0d0618] p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMethod('otp');
+                    setError(null);
+                    setInfoMessage(null);
+                  }}
+                  className={`flex-1 rounded-lg py-1.5 transition cursor-pointer ${
+                    loginMethod === 'otp'
+                      ? 'bg-[#9333ea] text-white'
+                      : 'text-[#a89bb8] hover:text-white'
+                  }`}
+                >
+                  {isSw ? 'Kodi ya Email (6-digit)' : 'Email Code (OTP)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMethod('password');
+                    setError(null);
+                    setInfoMessage(null);
+                  }}
+                  className={`flex-1 rounded-lg py-1.5 transition cursor-pointer ${
+                    loginMethod === 'password'
+                      ? 'bg-[#9333ea] text-white'
+                      : 'text-[#a89bb8] hover:text-white'
+                  }`}
+                >
+                  {isSw ? 'Nenosiri' : 'Password'}
+                </button>
+              </div>
+            )}
+
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
                 {isSw ? 'Barua Pepe (Email)' : 'Email'}
@@ -366,47 +484,78 @@ export function AuthScreen({
               <input
                 type="email"
                 required
+                disabled={mode === 'login' && loginMethod === 'otp' && otpStep === 'code'}
                 autoComplete="email"
                 value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setResetCode('');
-                  setResetCodeSent(false);
-                }}
+                onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c] disabled:opacity-70"
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
-                {isSw ? 'Nenosiri (Password)' : 'Password'}
-              </label>
-              <div className="relative">
+            {mode === 'login' && loginMethod === 'otp' && otpStep === 'code' && (
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-[11px] font-semibold text-[#b8a9cc]">
+                    {isSw ? 'Kodi ya Uthibitisho (tarakimu 6)' : '6-Digit Verification Code'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtpStep('email');
+                      setOtpCode('');
+                      setError(null);
+                    }}
+                    className="text-[10px] font-semibold text-[#d8b4fe] hover:underline cursor-pointer"
+                  >
+                    {isSw ? 'Badili email' : 'Change email'}
+                  </button>
+                </div>
                 <input
-                  type={showPassword ? 'text' : 'password'}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
                   required
-                  minLength={mode === 'signup' ? 8 : 1}
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={isSw ? 'Angalau herufi 8' : 'At least 8 characters'}
-                  className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 pr-10 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  className="w-full rounded-xl border border-[#a855f7]/45 bg-[#140a21] px-3.5 py-3 text-center font-display text-xl font-bold tracking-[0.4em] text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#a89bb8] hover:text-white cursor-pointer"
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
               </div>
-            </div>
+            )}
+
+            {(mode === 'signup' || (mode === 'login' && loginMethod === 'password')) && (
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[#b8a9cc]">
+                  {isSw ? 'Nenosiri (Password)' : 'Password'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={isSw ? 'Angalau herufi 6' : 'At least 6 characters'}
+                    className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 pr-10 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#a89bb8] hover:text-white cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {mode === 'signup' && (
               <div>
@@ -416,7 +565,7 @@ export function AuthScreen({
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={8}
+                  minLength={6}
                   autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
@@ -455,70 +604,60 @@ export function AuthScreen({
                   : 'Please wait...'
                 : mode === 'signup'
                   ? createAccountLabel
-                  : logInLabel}
+                  : loginMethod === 'otp' && onSendEmailOtp && onVerifyEmailOtp
+                    ? otpStep === 'email'
+                      ? isSw
+                        ? 'Tuma Kodi ya Tarakimu 6'
+                        : 'Send 6-Digit Code'
+                      : isSw
+                        ? 'Thibitisha & Ingia'
+                        : 'Verify Code & Sign In'
+                    : logInLabel}
             </button>
 
-            {mode === 'login' && onRequestPasswordResetCode && onVerifyPasswordResetCode && (
-              <div className="space-y-2 pt-1">
-                {!resetCodeSent ? (
+            {mode === 'login' && loginMethod === 'otp' && otpStep === 'code' && onSendEmailOtp && (
+              <div className="flex items-center justify-between pt-1 text-[11px]">
+                <button
+                  type="button"
+                  disabled={submitting || otpCooldownSec > 0}
+                  onClick={() => void handleResendOtp()}
+                  className="font-semibold text-[#d8b4fe] hover:text-white hover:underline disabled:opacity-50 cursor-pointer"
+                >
+                  {otpCooldownSec > 0
+                    ? isSw
+                      ? `Tuma tena baada ya ${otpCooldownSec}s`
+                      : `Resend code in ${otpCooldownSec}s`
+                    : isSw
+                      ? 'Tuma tena kodi'
+                      : 'Resend code'}
+                </button>
+                <span className="text-[10px] text-[#a89bb8]">
+                  {isSw ? 'Inaisha baada ya dak. 10' : 'Expires in 10 min'}
+                </span>
+              </div>
+            )}
+
+            {mode === 'login' && loginMethod === 'password' && (onResetPassword || onResendVerification) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                {onResetPassword && (
                   <button
                     type="button"
-                    disabled={submitting || !email.trim()}
-                    onClick={handleRequestPasswordResetCode}
-                    className="font-semibold text-[#d8b4fe] hover:text-white hover:underline disabled:opacity-50 cursor-pointer text-[11px]"
+                    disabled={submitting}
+                    onClick={() => handleAuxAction('reset')}
+                    className="font-semibold text-[#d8b4fe] hover:text-white hover:underline disabled:opacity-50 cursor-pointer"
                   >
                     {isSw ? 'Umesahau nenosiri?' : 'Forgot password?'}
                   </button>
-                ) : (
-                  <div className="space-y-2 rounded-xl border border-[#a855f7]/25 bg-[#120a1d] p-3">
-                    <p className="text-[11px] text-[#b8a9cc]">
-                      {isSw ? 'Weka code ya tarakimu 6 tuliyotuma kwenye email yako.' : 'Enter the 6-digit code sent to your email.'}
-                    </p>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      maxLength={6}
-                      value={resetCode}
-                      onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="000000"
-                      className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-center text-lg font-bold tracking-[0.5em] text-white outline-none focus:border-[#ec008c]"
-                    />
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      minLength={8}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder={isSw ? 'Nenosiri jipya (angalau herufi 8)' : 'New password (at least 8 characters)'}
-                      className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
-                    />
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      minLength={8}
-                      value={confirmNewPassword}
-                      onChange={(e) => setConfirmNewPassword(e.target.value)}
-                      placeholder={isSw ? 'Thibitisha nenosiri jipya' : 'Confirm new password'}
-                      className="w-full rounded-xl border border-[#a855f7]/35 bg-[#140a21] px-3.5 py-3 text-sm text-white placeholder-[#7d6c92] outline-none focus:border-[#ec008c]"
-                    />
-                    <button
-                      type="button"
-                      disabled={submitting || resetCode.length !== 6 || !newPassword || !confirmNewPassword}
-                      onClick={handleVerifyPasswordResetCode}
-                      className="w-full rounded-xl bg-[#ec008c] px-3 py-3 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
-                    >
-                      {isSw ? 'Badilisha nenosiri' : 'Reset password'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={handleRequestPasswordResetCode}
-                      className="w-full px-3 py-2 text-xs font-semibold text-[#d8b4fe] hover:text-white disabled:opacity-50 cursor-pointer"
-                    >
-                      {isSw ? 'Tuma code nyingine' : 'Resend code'}
-                    </button>
-                  </div>
+                )}
+                {onResendVerification && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleAuxAction('resend')}
+                    className="font-semibold text-[#a89bb8] hover:text-white hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    {isSw ? 'Tuma tena uthibitisho' : 'Resend verification'}
+                  </button>
                 )}
               </div>
             )}

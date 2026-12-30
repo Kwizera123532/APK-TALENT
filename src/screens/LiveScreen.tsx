@@ -189,7 +189,7 @@ export function LiveScreen({
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/70 via-transparent to-black/92" />
 
         {/* Top Bar: LIVE badge + Viewer count + Close X */}
-        <div className="relative z-10 flex items-center justify-between gap-2 px-4 pt-4 pb-2">
+        <div className="tu-safe-header relative z-10 flex items-center justify-between gap-2 pb-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="inline-flex items-center gap-1 rounded-full bg-[#ec008c] px-3 py-1 text-[11px] font-extrabold tracking-wide text-white tu-glow-pink">
               <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
@@ -404,7 +404,7 @@ export function LiveScreen({
         {/* Gift Picker Sheet */}
         {showGiftSheet && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70">
-            <div className="w-full max-w-[460px] space-y-4 rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
+            <div className="tu-modal-sheet w-full max-w-[480px] space-y-4 overflow-y-auto border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="font-display text-lg font-bold">
@@ -451,16 +451,16 @@ export function LiveScreen({
   // --- FULL-SCREEN GO LIVE SETUP (Matches Showcase Panel 4) ---
   if (showGoLive) {
     return (
-      <div className="flex h-full w-full flex-col bg-black text-white overflow-y-auto overscroll-y-contain no-scrollbar pb-24">
+      <div className="tu-scroll-page flex h-full w-full flex-col bg-black text-white no-scrollbar">
         {/* Top Bar: Back + Go LIVE + Help ? */}
-        <header className="flex shrink-0 items-center justify-between px-4 pt-4 pb-2">
+        <header className="tu-safe-header flex shrink-0 items-center justify-between pb-2">
           <button
             type="button"
             onClick={() => {
               setShowGoLive(false);
               setShowLiveHelp(false);
             }}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+            className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
             aria-label="Back"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -679,9 +679,9 @@ export function LiveScreen({
   });
 
   return (
-    <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
+    <div className="tu-scroll-page h-full w-full bg-black text-white no-scrollbar">
       {/* Top Purple-Magenta Ambient Header */}
-      <div className="tu-header-glow px-4 pt-5 pb-4">
+      <div className="tu-header-glow tu-safe-header pb-4">
         <div className="flex items-center justify-between gap-2">
           <h1 className="font-display text-2xl font-extrabold tracking-tight">
             Discover

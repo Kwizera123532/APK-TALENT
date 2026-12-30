@@ -15,14 +15,15 @@ export const TALENT_UNBOUND_EMAIL_SENDER =
 
 /**
  * Storage architecture:
- * - Supabase (zrrswraouvjceoacrkhw) is used for Auth and Database ONLY.
- * - Videos are NEVER stored in Supabase Storage.
- * - Videos are uploaded directly to Cloudflare R2 using presigned PUT URLs
- *   issued by the `tu-r2-media` Supabase Edge Function.
+ * - Supabase (zrrswraouvjceoacrkhw) is used for Auth and Database (`tu_posts`) ONLY.
+ * - Videos are stored in the PRIVATE Cloudflare R2 bucket (`talent-unbound-videos`).
+ * - ALL presigned upload, server verification, post creation, and signed playback URLs
+ *   flow exclusively through the `tu-r2-media` Supabase Edge Function.
+ * - No public bucket access and NO VITE_R2_PUBLIC_BASE_URL required.
  */
-export const TALENT_UNBOUND_VIDEO_STORAGE_PROVIDER = 'cloudflare-r2' as const;
-export const TALENT_UNBOUND_R2_UPLOAD_FUNCTION = 'tu-r2-media' as const;
-export const TALENT_UNBOUND_VIDEOS_TABLE = 'tu_posts' as const;
+export const TALENT_UNBOUND_VIDEO_STORAGE_PROVIDER = 'cloudflare-r2-private' as const;
+export const TALENT_UNBOUND_R2_MEDIA_FUNCTION = 'tu-r2-media' as const;
+export const TALENT_UNBOUND_POSTS_TABLE = 'tu_posts' as const;
 export const TALENT_UNBOUND_MAX_VIDEO_MB = 100;
 export const TALENT_UNBOUND_MAX_VIDEO_SECONDS = 180;
 
@@ -139,7 +140,7 @@ export interface EdgeFunctionResult<T = unknown> {
 export async function callTalentUnboundEdgeFunction<T = unknown>(
   functionName: string,
   options: {
-    accessToken: string;
+    accessToken?: string | null;
     body?: Record<string, unknown>;
     timeoutMs?: number;
   },
@@ -152,23 +153,29 @@ export async function callTalentUnboundEdgeFunction<T = unknown>(
     return {
       ok: false,
       status: 0,
-      error: 'Supabase client key (VITE_SUPABASE_ANON_KEY) is not configured in this environment.',
+      error:
+        'Supabase client key (VITE_SUPABASE_PUBLISHABLE_KEY or VITE_SUPABASE_ANON_KEY) is not configured in this environment.',
     };
   }
   if (!/^[a-z0-9-]+$/.test(functionName)) {
     return { ok: false, status: 400, error: 'Invalid Edge Function name.' };
   }
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    apikey: cfg.anonKey,
+  };
+  const cleanJwt = (options.accessToken ?? '').trim();
+  if (cleanJwt) {
+    headers.Authorization = `Bearer ${cleanJwt}`;
+  }
+
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 20_000);
   try {
     const res = await fetch(`${cfg.url}/functions/v1/${functionName}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${options.accessToken}`,
-        apikey: cfg.anonKey,
-      },
+      headers,
       body: JSON.stringify(options.body ?? {}),
       signal: controller.signal,
     });

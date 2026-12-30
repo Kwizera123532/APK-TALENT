@@ -25,6 +25,7 @@ import {
   type ArtistSound,
   type AudienceVisibility,
   type MediaType,
+  type SocialPost,
 } from '../types/talent';
 import {
   calculateFinancialSplit,
@@ -32,12 +33,14 @@ import {
   validateUploadFile,
 } from '../utils/securityPolicy';
 import {
+  MAX_VIDEO_DURATION_SECONDS,
+  MAX_VIDEO_UPLOAD_BYTES,
   captureVideoThumbnailBlob,
-  getVideoUploadPolicy,
+  createTextPostInSupabase,
+  inferVideoMimeType,
   probeVideoDurationSeconds,
-  uploadVideoToR2,
+  uploadVideoToR2AndCreatePost,
   validateVideoForR2Upload,
-  type VideoUploadPolicy,
 } from '../utils/r2Upload';
 
 interface CreateStudioSheetProps {
@@ -46,7 +49,11 @@ interface CreateStudioSheetProps {
   availableSounds?: ArtistSound[];
   preselectedSoundId?: string | null;
   currentUserId?: string;
+  authorName?: string;
+  authorHandle?: string;
+  authorAvatar?: string | null;
   supabaseAccessToken?: string | null;
+  isSupabaseConfigured?: boolean;
   onClose: () => void;
   onOpenLiveStudio: () => void;
   onSaveDraft: (draft: {
@@ -71,7 +78,12 @@ interface CreateStudioSheetProps {
     hashtags: string[];
     soundId?: string | null;
     soundTitle?: string | null;
-  }) => Promise<boolean | void> | boolean | void;
+  }) => void;
+  onPublishedProductionPost?: (
+    post: SocialPost,
+    playbackUrl: string,
+    soundId?: string | null,
+  ) => void;
   onToast: (msg: string) => void;
 }
 
@@ -88,12 +100,17 @@ export function CreateStudioSheet({
   availableSounds = [],
   preselectedSoundId = null,
   currentUserId = '',
+  authorName,
+  authorHandle,
+  authorAvatar = null,
   supabaseAccessToken = null,
+  isSupabaseConfigured = false,
   onClose,
   onOpenLiveStudio,
   onSaveDraft,
   onDeleteDraft,
   onPublish,
+  onPublishedProductionPost,
   onToast,
 }: CreateStudioSheetProps) {
   const [caption, setCaption] = useState('');
@@ -123,27 +140,12 @@ export function CreateStudioSheet({
   const [publishingPct, setPublishingPct] = useState<number | null>(null);
   const [publishingLabel, setPublishingLabel] = useState<string>('');
   const [publishError, setPublishError] = useState<string | null>(null);
-  const [videoPolicy, setVideoPolicy] = useState<VideoUploadPolicy | null>(null);
-  const [loadingVideoPolicy, setLoadingVideoPolicy] = useState(true);
 
   const mediaFileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-
-
-  useEffect(() => {
-    let active = true;
-    setLoadingVideoPolicy(true);
-    if (!supabaseAccessToken) { setVideoPolicy(null); setLoadingVideoPolicy(false); return; }
-    void getVideoUploadPolicy(supabaseAccessToken).then((policy) => {
-      if (!active) return;
-      setVideoPolicy(policy);
-      setLoadingVideoPolicy(false);
-      if (!policy) setPublishError('Could not load your secure video upload plan. Please sign in again.');
-    });
-    return () => { active = false; };
-  }, [supabaseAccessToken]);
+  const handedOffBlobRef = useRef(false);
 
   const stopPreviewAudio = () => {
     if (audioRef.current) {
@@ -210,7 +212,7 @@ export function CreateStudioSheet({
 
   useEffect(() => {
     return () => {
-      if (mediaUrl && mediaUrl.startsWith('blob:')) {
+      if (mediaUrl && mediaUrl.startsWith('blob:') && !handedOffBlobRef.current) {
         URL.revokeObjectURL(mediaUrl);
       }
     };
@@ -286,30 +288,45 @@ export function CreateStudioSheet({
         : baseCaption;
     const finalTags = parsedTags.length > 0 ? parsedTags : ['#TalentUnbound'];
 
-    // Video uploads MUST go directly to Cloudflare R2 via Supabase Edge Function presigned URL
+    // Video uploads MUST go directly to private Cloudflare R2 via `tu-r2-media` and persist in `public.tu_posts`
     if (selectedFile && mediaType === 'VIDEO') {
-      if (!videoPolicy || loadingVideoPolicy) { setPublishError('Your video upload plan is still loading.'); return; }
-      const check = validateVideoForR2Upload(selectedFile, selectedDurationSec, videoPolicy);
+      if (isSupabaseConfigured && (!supabaseAccessToken || supabaseAccessToken.trim().length < 10)) {
+        const msg = 'Please sign in with your verified Talent Unbound account to publish videos.';
+        setPublishError(msg);
+        onToast(msg);
+        return;
+      }
+      const check = validateVideoForR2Upload(selectedFile, selectedDurationSec);
       if (!check.ok || selectedDurationSec === null) {
         const msg =
           check.error ??
-          (videoPolicy.premium ? 'Premium: up to 2 minutes; no app-set MB quota (R2 single-upload ceiling 5 GB).' : 'Standard: up to 1 minute, 300 MB, and 3 videos per day.');
+          `Videos must be MP4, MOV, or WebM, max ${MAX_VIDEO_DURATION_SECONDS} seconds and ${formatBytesCompact(MAX_VIDEO_UPLOAD_BYTES)}.`;
         setPublishError(msg);
         onToast(msg);
         return;
       }
 
       setPublishingPct(2);
-      setPublishingLabel('Preparing Cloudflare R2 upload...');
+      setPublishingLabel('Preparing private Cloudflare R2 upload...');
 
-      const uploadRes = await uploadVideoToR2({
+      const uploadRes = await uploadVideoToR2AndCreatePost({
         file: selectedFile,
         durationSeconds: selectedDurationSec,
         thumbnailBlob,
         caption: fullCaption,
         hashtags: finalTags,
+        category,
+        visibility,
+        allowComments,
+        allowDownloads,
+        monetizedAd: monetized,
+        soundTitle: selectedSound
+          ? `${selectedSound.title} - ${selectedSound.artistName}`
+          : null,
+        authorName,
+        authorHandle,
+        authorAvatar,
         accessToken: supabaseAccessToken ?? '',
-        policy: videoPolicy,
         onProgress: (evt) => {
           setPublishingPct(evt.percent);
           setPublishingLabel(evt.message);
@@ -324,27 +341,11 @@ export function CreateStudioSheet({
         return;
       }
 
-      const published = await onPublish({
-        caption: fullCaption,
-        category,
-        mediaType: 'VIDEO',
-        mediaUrl: uploadRes.videoUrl,
-        thumbnailUrl: uploadRes.thumbnailUrl,
-        monetizedAd: monetized,
-        visibility,
-        allowComments,
-        allowDownloads,
-        hashtags: finalTags,
-        soundId: selectedSound?.id ?? null,
-        soundTitle: selectedSound
-          ? `${selectedSound.title} - ${selectedSound.artistName}`
-          : null,
-      });
-      if (published === false) {
-        setPublishingPct(null);
-        setPublishingLabel('');
-        return;
-      }
+      onPublishedProductionPost?.(
+        uploadRes.post,
+        uploadRes.playbackUrl,
+        selectedSound?.id ?? null,
+      );
       stopCamera();
       stopPreviewAudio();
       setPublishingPct(null);
@@ -353,13 +354,65 @@ export function CreateStudioSheet({
       return;
     }
 
-    // Photo or text-only post
+    // When connected to Supabase, never pretend a local-only photo or unsaved text post reached the live Home feed.
+    if (isSupabaseConfigured) {
+      if (selectedFile && mediaType === 'PHOTO') {
+        const msg =
+          'Cloud photo uploads are not enabled yet in this build. Please upload an MP4, MOV, or WebM video (up to 100 MB / 180s), or remove the photo to publish a text post.';
+        setPublishError(msg);
+        onToast(msg);
+        return;
+      }
+
+      setPublishingPct(35);
+      setPublishingLabel('Publishing post to Talent Unbound...');
+      const textRes = await createTextPostInSupabase({
+        caption: fullCaption,
+        hashtags: finalTags,
+        category,
+        visibility,
+        allowComments,
+        allowDownloads,
+        monetizedAd: monetized,
+        soundTitle: selectedSound
+          ? `${selectedSound.title} - ${selectedSound.artistName}`
+          : null,
+        authorId: currentUserId,
+        authorName,
+        authorHandle,
+        authorAvatar,
+        accessToken: supabaseAccessToken ?? '',
+      });
+
+      if (!textRes.ok) {
+        setPublishingPct(null);
+        setPublishingLabel('');
+        setPublishError(textRes.error);
+        onToast(textRes.error);
+        return;
+      }
+
+      onPublishedProductionPost?.(
+        textRes.post,
+        '',
+        selectedSound?.id ?? null,
+      );
+      stopCamera();
+      stopPreviewAudio();
+      setPublishingPct(null);
+      setPublishingLabel('');
+      onClose();
+      return;
+    }
+
+    // Offline / non-Supabase local mode fallback
+    handedOffBlobRef.current = Boolean(mediaUrl && mediaUrl.startsWith('blob:'));
     setPublishingPct(100);
     setPublishingLabel('Publishing...');
-    const published = await onPublish({
+    onPublish({
       caption: fullCaption,
       category,
-      mediaType,
+      mediaType: selectedFile ? mediaType : 'TEXT',
       mediaUrl,
       thumbnailUrl: null,
       monetizedAd: monetized,
@@ -372,11 +425,6 @@ export function CreateStudioSheet({
         ? `${selectedSound.title} - ${selectedSound.artistName}`
         : null,
     });
-    if (published === false) {
-      setPublishingPct(null);
-      setPublishingLabel('');
-      return;
-    }
     stopCamera();
     stopPreviewAudio();
     setPublishingPct(null);
@@ -386,13 +434,14 @@ export function CreateStudioSheet({
 
   const handleFileSelected = async (file: File) => {
     setPublishError(null);
-    const isVideo = file.type.startsWith('video/');
+    handedOffBlobRef.current = false;
+    const inferredVideoMime = inferVideoMimeType(file);
+    const isVideo = Boolean(inferredVideoMime || file.type.startsWith('video/'));
 
     if (isVideo) {
-      if (!videoPolicy || loadingVideoPolicy) { const msg = 'Your secure upload plan is loading. Please wait and select the video again.'; setPublishError(msg); onToast(msg); return; }
-      const sizeCheck = validateVideoForR2Upload(file, undefined, videoPolicy);
+      const sizeCheck = validateVideoForR2Upload(file);
       if (!sizeCheck.ok) {
-        const msg = sizeCheck.error ?? 'Video exceeds your account upload limit or uses an unsupported format.';
+        const msg = sizeCheck.error ?? 'Video exceeds the 100 MB limit or unsupported format.';
         setPublishError(msg);
         onToast(msg);
         clearSelectedMedia();
@@ -415,11 +464,11 @@ export function CreateStudioSheet({
         return;
       }
 
-      const fullCheck = validateVideoForR2Upload(file, durationSec, videoPolicy);
+      const fullCheck = validateVideoForR2Upload(file, durationSec);
       if (!fullCheck.ok) {
         const msg =
           fullCheck.error ??
-          (videoPolicy.premium ? 'Premium videos must be 2 minutes or shorter.' : 'Standard videos must be 1 minute or shorter.');
+          `Video exceeds the ${MAX_VIDEO_DURATION_SECONDS}-second maximum duration.`;
         setValidatingMedia(false);
         setPublishError(msg);
         onToast(msg);
@@ -466,7 +515,7 @@ export function CreateStudioSheet({
       <input
         ref={mediaFileRef}
         type="file"
-        accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp,image/gif"
+        accept="video/mp4,video/webm,video/quicktime,.mp4,.mov,.webm,.m4v,image/jpeg,image/png,image/webp,image/gif"
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -475,23 +524,23 @@ export function CreateStudioSheet({
         }}
       />
 
-      {/* Header: Back + Upload Video (Matches Showcase Panel 5) */}
-      <header className="flex shrink-0 items-center justify-between px-4 pt-4 pb-3 border-b border-white/5">
+      {/* Header: Back + Upload Video (safe-area below selfie camera/notch) */}
+      <header className="tu-safe-header flex shrink-0 items-center justify-between pb-3 border-b border-white/5">
         <button
           type="button"
           onClick={() => {
             stopCamera();
             onClose();
           }}
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+          className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 cursor-pointer"
           aria-label="Back"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
-        <h1 className="font-display text-lg font-extrabold tracking-tight text-white">
+        <h1 className="font-display font-extrabold tracking-tight text-white" style={{ fontSize: 'var(--tu-text-title)' }}>
           Upload Video
         </h1>
-        <div className="w-10" />
+        <div className="min-w-[48px]" />
       </header>
 
       {/* Scrollable Body */}
@@ -571,7 +620,7 @@ export function CreateStudioSheet({
               {validatingMedia ? 'Checking video...' : 'Tap to Upload'}
             </p>
             <p className="text-xs text-[#a89bb8]">
-              {loadingVideoPolicy ? 'Loading your upload plan…' : videoPolicy?.premium ? 'Premium • Max 2 minutes • No app-set MB quota • Unlimited videos' : `Standard • Max 1 minute • Max 300 MB • 3 videos/day (${videoPolicy?.uploads_remaining_today ?? 0} remaining)`}
+              MP4, MOV, or WebM • Max 180s • Max 100 MB
             </p>
           </button>
         )}
@@ -997,7 +1046,7 @@ export function CreateStudioSheet({
       <footer className="shrink-0 border-t border-white/5 bg-black/95 px-4 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
         <button
           type="button"
-          disabled={publishingPct !== null || validatingMedia || loadingVideoPolicy || !videoPolicy}
+          disabled={publishingPct !== null || validatingMedia}
           onClick={() => void handlePublish()}
           className="h-13 w-full rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] font-display text-base font-extrabold text-white tu-glow-pink transition hover:brightness-110 active:scale-[0.98] disabled:opacity-60 cursor-pointer"
         >

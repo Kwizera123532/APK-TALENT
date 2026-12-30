@@ -200,24 +200,25 @@ export function SupportCenterView({
 
   return (
     <div className="flex h-full w-full flex-col bg-black text-white">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 pt-5 pb-3 border-b border-white/10">
+      {/* Header (safe-area below selfie camera/notch) */}
+      <div className="tu-safe-header flex items-center justify-between pb-3 border-b border-white/10">
         <button
           type="button"
           onClick={onBack}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+          className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+          aria-label="Back"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
-        <div className="text-center">
-          <h1 className="font-display text-base font-extrabold text-white">
+        <div className="text-center min-w-0">
+          <h1 className="font-display font-extrabold text-white truncate" style={{ fontSize: 'var(--tu-text-username)' }}>
             {mode === 'ai' ? 'CHAT WITH TU' : 'CHAT TO HUMAN'}
           </h1>
           <p className="text-[10px] text-[#a89bb8]">
             {mode === 'ai' ? 'AI Support Assistant' : 'Authorized Support Team'}
           </p>
         </div>
-        <div className="w-9" />
+        <div className="min-w-[48px]" />
       </div>
 
       {/* Mode Switcher */}
@@ -249,7 +250,7 @@ export function SupportCenterView({
       </div>
 
       {mode === 'ai' ? (
-        <div className="flex flex-1 flex-col overflow-hidden px-4 pb-24">
+        <div className="flex flex-1 flex-col overflow-hidden px-4 pb-[max(24px,env(safe-area-inset-bottom,0px))]">
           <div className="flex-1 space-y-2.5 overflow-y-auto no-scrollbar pb-3">
             {visibleAiMessages.length === 0 && (
               <div className="rounded-2xl tu-card-purple p-4 space-y-3">

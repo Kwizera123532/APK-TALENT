@@ -171,8 +171,10 @@ export function OnboardingScreen({
   };
 
   return (
-    <div className="min-h-screen bg-tu-bg px-5 py-6 text-tu-primary">
-      <div className="mx-auto max-w-[520px] space-y-4">
+    <div
+      className="tu-safe-header min-h-[100dvh] overflow-x-hidden bg-tu-bg pb-[max(24px,env(safe-area-inset-bottom,0px))] text-tu-primary"
+    >
+      <div className="mx-auto max-w-[600px] space-y-4">
         <div className="flex items-center justify-between">
           {step > 0 ? (
             <button

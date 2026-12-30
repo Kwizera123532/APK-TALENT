@@ -138,10 +138,36 @@ function makeId(prefix: string): string {
   return `${prefix}_${rand}`;
 }
 
+export function detectDefaultAppLanguage(
+  localeInput?: string | ReadonlyArray<string>,
+): AppLanguage {
+  const candidates: string[] = [];
+  if (typeof localeInput === 'string') {
+    candidates.push(localeInput);
+  } else if (Array.isArray(localeInput)) {
+    candidates.push(...localeInput);
+  } else if (typeof navigator !== 'undefined') {
+    if (Array.isArray(navigator.languages)) {
+      candidates.push(...navigator.languages);
+    }
+    if (navigator.language) {
+      candidates.push(navigator.language);
+    }
+  }
+  for (const raw of candidates) {
+    const primary = String(raw ?? '').trim().toLowerCase().split(/[-_]/)[0];
+    if (primary === 'fr') return 'fr';
+    if (primary === 'es') return 'es';
+    if (primary === 'sw') return 'sw';
+    if (primary === 'en') return 'en';
+  }
+  return 'en';
+}
+
 export function createInitialSeed(): TalentStoreData {
   return {
     session: null,
-    language: 'sw',
+    language: detectDefaultAppLanguage(),
     darkTheme: true,
     onboardingDoneByUid: {},
     locationByUid: {},

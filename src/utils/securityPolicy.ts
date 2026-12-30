@@ -175,8 +175,8 @@ export function isSafeAvatarSrc(raw: string | null | undefined): boolean {
 }
 
 export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
-export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // Hard platform maximum: 100 MiB for every account
-export const MAX_VIDEO_DURATION_SECONDS = 180; // Hard platform maximum: 3 minutes for every account
+export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB (private Cloudflare R2 limit)
+export const MAX_VIDEO_DURATION_SECONDS = 180; // 180 seconds (3 minutes) maximum
 export const MAX_THUMBNAIL_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
@@ -215,20 +215,11 @@ export function validateVideoDuration(
   return { ok: true };
 }
 
-export function isAllowedR2PublicVideoUrl(raw: string | null | undefined): boolean {
-  if (!raw || typeof raw !== 'string') return false;
-  const cleaned = raw.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
-  if (!cleaned) return false;
-  try {
-    const parsed = new URL(cleaned);
-    if (parsed.protocol !== 'https:') return false;
-    // Never allow videos to be stored in or served from Supabase Storage
-    const lower = parsed.href.toLowerCase();
-    if (lower.includes('.supabase.co/storage/')) return false;
-    return Boolean(parsed.hostname);
-  } catch {
-    return false;
-  }
+export function isSafePrivateR2Key(key: string | null | undefined): boolean {
+  if (!key || typeof key !== 'string') return false;
+  if (key.startsWith('/') || key.includes('..') || key.includes('\\')) return false;
+  if (/[\u0000-\u001F\u007F]/.test(key)) return false;
+  return /^(videos|thumbnails)\/[a-zA-Z0-9-]+\/[a-zA-Z0-9._-]+$/.test(key);
 }
 
 export function validateUploadFile(file: {
@@ -274,7 +265,7 @@ export function validateUploadFile(file: {
   if (isVideo && file.size > MAX_VIDEO_UPLOAD_BYTES) {
     return {
       ok: false,
-      error: `Video is ${formatBytesCompact(file.size)}, which exceeds the 100 MB maximum upload size.`,
+      error: `Video is ${formatBytesCompact(file.size)}, which exceeds the 100 MB maximum upload limit. Please compress or trim it to 100 MB or smaller.`,
     };
   }
   return { ok: true };

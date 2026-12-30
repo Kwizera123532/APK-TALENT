@@ -239,6 +239,12 @@ export interface SocialPost {
   mediaType: MediaType;
   mediaUrl: string | null;
   thumbnailUrl?: string | null;
+  mediaKey?: string | null;
+  thumbnailKey?: string | null;
+  mediaStorageProvider?: string | null;
+  mediaVerified?: boolean;
+  mediaSizeBytes?: number | null;
+  mediaDurationSeconds?: number | null;
   localDrawableKey: string | null;
   category: string;
   visibility: 'public' | 'followers' | 'private';

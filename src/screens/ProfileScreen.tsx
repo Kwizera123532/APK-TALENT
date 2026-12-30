@@ -17,6 +17,7 @@ import {
   Lock,
   LogOut,
   Menu,
+  Moon,
   MoreVertical,
   Play,
   QrCode,
@@ -25,6 +26,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Sun,
   Trash2,
   Upload,
   User,
@@ -100,6 +102,7 @@ interface ProfileScreenProps {
   isOwnProfile: boolean;
   isFollowingViewed: boolean;
   privateAccount: PrivateAccount | null;
+  supabaseAccessToken?: string | null;
   allPosts: SocialPost[];
   likedPostIds: string[];
   watchHistoryIds?: string[];
@@ -158,6 +161,7 @@ export function ProfileScreen({
   isOwnProfile,
   isFollowingViewed,
   privateAccount,
+  supabaseAccessToken = null,
   allPosts,
   likedPostIds,
   watchHistoryIds = [],
@@ -457,8 +461,8 @@ export function ProfileScreen({
           : [];
 
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
-        <div className="flex items-center justify-between px-4 pt-5 pb-3">
+      <div className="tu-scroll-page h-full w-full bg-black text-white no-scrollbar">
+        <div className="tu-safe-header flex items-center justify-between pb-3">
           <button
             type="button"
             onClick={() => setSubView('profile')}
@@ -567,8 +571,14 @@ export function ProfileScreen({
                 >
                   <PostMediaGraphic
                     mediaUrl={post.mediaUrl}
+                    mediaKey={post.mediaKey ?? null}
+                    thumbnailKey={post.thumbnailKey ?? null}
+                    accessToken={supabaseAccessToken}
+                    mediaType={post.mediaType}
                     localDrawableKey={post.localDrawableKey}
                     alt={post.caption}
+                    isActive={false}
+                    preload="metadata"
                     className="h-full w-full object-cover"
                   />
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-1.5 pb-1.5 pt-5 text-left">
@@ -636,8 +646,8 @@ export function ProfileScreen({
     };
 
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
-        <div className="flex items-center justify-between px-4 pt-5 pb-3">
+      <div className="tu-scroll-page h-full w-full bg-black text-white no-scrollbar">
+        <div className="tu-safe-header flex items-center justify-between pb-3">
           <button
             type="button"
             onClick={() => setSubView('settings')}
@@ -748,8 +758,8 @@ export function ProfileScreen({
   // --- SUB-VIEW: MANAGE POSTS (Complete Post Deletion) ---
   if (subView === 'manage_posts') {
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
-        <div className="flex items-center justify-between px-4 pt-5 pb-3">
+      <div className="tu-scroll-page h-full w-full bg-black text-white no-scrollbar">
+        <div className="tu-safe-header flex items-center justify-between pb-3">
           <button
             type="button"
             onClick={() => setSubView('settings')}
@@ -775,8 +785,14 @@ export function ProfileScreen({
                 <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-[#1c102d]">
                   <PostMediaGraphic
                     mediaUrl={post.mediaUrl}
+                    mediaKey={post.mediaKey ?? null}
+                    thumbnailKey={post.thumbnailKey ?? null}
+                    accessToken={supabaseAccessToken}
+                    mediaType={post.mediaType}
                     localDrawableKey={post.localDrawableKey}
                     alt={post.caption}
+                    isActive={false}
+                    preload="metadata"
                     className="h-full w-full object-cover"
                   />
                 </div>
@@ -821,8 +837,8 @@ export function ProfileScreen({
     ];
 
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
-        <div className="flex items-center justify-between px-4 pt-5 pb-3">
+      <div className="tu-scroll-page h-full w-full bg-black text-white no-scrollbar">
+        <div className="tu-safe-header flex items-center justify-between pb-3">
           <button
             type="button"
             onClick={() => setSubView('settings')}
@@ -908,8 +924,8 @@ export function ProfileScreen({
   // --- SUB-VIEW: SETTINGS & PRIVACY (Matches WA0007, WA0014, WA0015, WA0017 in Neon Theme) ---
   if (subView === 'settings') {
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
-        <div className="flex items-center justify-between px-4 pt-5 pb-3">
+      <div className="tu-scroll-page h-full w-full bg-black text-white no-scrollbar">
+        <div className="tu-safe-header flex items-center justify-between pb-3">
           <button
             type="button"
             onClick={() => setSubView('profile')}
@@ -1170,18 +1186,32 @@ export function ProfileScreen({
               </button>
               <div className="flex items-center justify-between px-4 py-3">
                 <div className="flex items-center gap-3">
-                  <Clock className="h-4 w-4 text-[#d8b4fe]" />
-                  <span className="text-sm font-medium">Dark Appearance</span>
+                  {darkTheme ? (
+                    <Moon className="h-4 w-4 text-[#d8b4fe]" />
+                  ) : (
+                    <Sun className="h-4 w-4 text-[#ec008c]" />
+                  )}
+                  <div>
+                    <span className="block text-sm font-medium">
+                      {darkTheme ? 'Dark Mode' : 'Light Mode'}
+                    </span>
+                    <span className="block text-[10px] text-[#a89bb8]">
+                      Tap switch for {darkTheme ? 'Light' : 'Dark'} view
+                    </span>
+                  </div>
                 </div>
                 <button
                   type="button"
+                  role="switch"
+                  aria-checked={darkTheme}
+                  aria-label="Toggle Light and Dark Mode"
                   onClick={() => onToggleDarkTheme(!darkTheme)}
                   className={`relative h-6 w-11 rounded-full transition cursor-pointer ${
-                    darkTheme ? 'bg-[#ec008c]' : 'bg-white/20'
+                    darkTheme ? 'bg-[#ec008c]' : 'bg-[#9333ea]/30'
                   }`}
                 >
                   <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition ${
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
                       darkTheme ? 'left-5' : 'left-0.5'
                     }`}
                   />
@@ -1410,8 +1440,8 @@ export function ProfileScreen({
   if (subView === 'security') {
     const blocked = privateAccount?.blockedUids ?? [];
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
-        <div className="flex items-center justify-between px-4 pt-5 pb-3">
+      <div className="tu-scroll-page h-full w-full bg-black text-white no-scrollbar">
+        <div className="tu-safe-header flex items-center justify-between pb-3">
           <button
             type="button"
             onClick={() => setSubView('settings')}
@@ -1636,8 +1666,8 @@ export function ProfileScreen({
   if (subView === 'notifications') {
     const pushOn = privateAccount?.pushNotificationsEnabled ?? true;
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
-        <div className="flex items-center justify-between px-4 pt-5 pb-3">
+      <div className="tu-scroll-page h-full w-full bg-black text-white no-scrollbar">
+        <div className="tu-safe-header flex items-center justify-between pb-3">
           <button
             type="button"
             onClick={() => setSubView('settings')}
@@ -1731,8 +1761,8 @@ export function ProfileScreen({
           : [];
 
   return (
-    <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
-      <div className="tu-header-glow relative px-4 pt-4 pb-5">
+    <div className="tu-scroll-page h-full w-full bg-black text-white no-scrollbar">
+      <div className="tu-header-glow tu-safe-header relative pb-5">
         <div className="flex items-center justify-between">
           <button
             type="button"
@@ -2032,8 +2062,14 @@ export function ProfileScreen({
                 >
                   <PostMediaGraphic
                     mediaUrl={post.mediaUrl}
+                    mediaKey={post.mediaKey ?? null}
+                    thumbnailKey={post.thumbnailKey ?? null}
+                    accessToken={supabaseAccessToken}
+                    mediaType={post.mediaType}
                     localDrawableKey={post.localDrawableKey}
                     alt={post.caption}
+                    isActive={false}
+                    preload="metadata"
                     className="h-full w-full object-cover"
                   />
                 </button>
@@ -2061,7 +2097,7 @@ export function ProfileScreen({
 
       {showEdit && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 backdrop-blur-xs sm:items-center sm:p-4">
-          <div className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl no-scrollbar">
+          <div className="tu-modal-sheet w-full max-w-md space-y-3 overflow-y-auto border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl no-scrollbar">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-bold">
                 {strings.editProfile}

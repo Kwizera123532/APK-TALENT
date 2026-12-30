@@ -37,6 +37,7 @@ import { AdminMfaSetup } from '../components/AdminMfaSetup';
 import { CoinBankWalletPanel } from '../components/CoinBankWalletPanel';
 import { CreatorAvatar } from '../components/MediaHelpers';
 import { PartnerProgramPanel } from '../components/PartnerProgramPanel';
+import { ShareAnalyticsCard } from '../components/ShareAnalyticsCard';
 import { WorkWithArtistsView } from '../components/WorkWithArtistsView';
 import type { PostDraft } from '../data/store';
 import type { AppStrings } from '../i18n/appStrings';
@@ -117,6 +118,7 @@ interface StudioScreenProps {
   artistSounds?: ArtistSound[];
   soundSubmissions?: SoundSubmission[];
   initialTab?: StudioTab;
+  supabaseAccessToken?: string | null;
   onDepositCard: (
     cardNumber: string,
     expiry: string,
@@ -286,18 +288,26 @@ export function StudioScreen({
   strings,
   isAdminUser,
   myProfile,
+  privateAccount,
   myPosts,
   drafts = [],
   allProfiles,
   allPosts,
   allStories = [],
   liveStreams = [],
+  campaigns,
+  transactions,
   reports,
   auditLogs = [],
   storyCleanupLogs = [],
   artistSounds = [],
   soundSubmissions = [],
   initialTab = 'dashboard',
+  supabaseAccessToken = null,
+  onDepositCard,
+  onCreateAdCampaign,
+  onToggleCampaign,
+  onRequestPayout,
   onActivateMonetization,
   onDeletePost,
   onDeleteDraft,
@@ -342,13 +352,9 @@ export function StudioScreen({
   onToast,
 }: StudioScreenProps) {
   const [liveStatus, setLiveStatus] = useState<BackendIntegrationStatus | null>(null);
-  const usdWalletReady = false;
-  const cardDepositsEnabled = false;
-  const creatorPayoutsEnabled = false;
-  const adCampaignsEnabled = false;
-  const trustedTransactions: WalletTransaction[] = [];
-  const trustedCampaigns: AdCampaign[] = [];
-  const ledgerSummary = computeWalletLedgerSummary(trustedTransactions);
+  const paymentsLive = liveStatus?.livePaymentsEnabled === true;
+  const payoutsLive = liveStatus?.livePayoutsEnabled === true;
+  const ledgerSummary = computeWalletLedgerSummary(transactions);
   const [view, setView] = useState<StudioTab>(initialTab);
 
   useEffect(() => {
@@ -389,8 +395,8 @@ export function StudioScreen({
   const metrics = computeRealStudioMetrics({
     myPosts,
     myProfile,
-    privateAccount: null,
-    transactions: trustedTransactions,
+    privateAccount,
+    transactions,
     window: range,
   });
 
@@ -454,7 +460,7 @@ export function StudioScreen({
       <>
         {showDeposit && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4">
-            <div className="w-full max-w-md space-y-3 rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+            <div className="tu-modal-sheet w-full max-w-md space-y-3 overflow-y-auto border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-lg font-bold">
                   {strings.depositCardBtn}
@@ -531,7 +537,7 @@ export function StudioScreen({
 
         {showCreateAd && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4">
-            <div className="w-full max-w-md space-y-3 rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+            <div className="tu-modal-sheet w-full max-w-md space-y-3 overflow-y-auto border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-lg font-bold">
                   Create Ad Campaign
@@ -618,7 +624,7 @@ export function StudioScreen({
 
         {showWithdraw && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4">
-            <div className="w-full max-w-md space-y-3 rounded-t-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+            <div className="tu-modal-sheet w-full max-w-md space-y-3 overflow-y-auto border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-lg font-bold">
                   Withdraw Earnings
@@ -694,7 +700,7 @@ export function StudioScreen({
 
         {selectedReceipt && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-            <div className="w-full max-w-sm space-y-3 rounded-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
+            <div className="tu-modal-sheet w-full max-w-sm space-y-3 overflow-y-auto rounded-3xl border border-[#a855f7]/35 bg-[#12091e] p-5 text-white">
               <div className="flex items-center justify-between border-b border-white/10 pb-3">
                 <div className="flex items-center gap-2">
                   <ReceiptText className="h-5 w-5 text-[#ff79c6]" />
@@ -781,7 +787,7 @@ export function StudioScreen({
 
         {selectedLesson && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 sm:items-center sm:p-4">
-            <div className="w-full max-w-md space-y-3 rounded-t-3xl border border-[#a855f7]/40 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+            <div className="tu-modal-sheet w-full max-w-md space-y-3 overflow-y-auto border border-[#a855f7]/40 bg-[#12091e] p-5 text-white sm:rounded-3xl">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="text-[10px] font-bold uppercase text-[#ff79c6]">
@@ -825,22 +831,22 @@ export function StudioScreen({
   }
 
   return (
-    <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 pt-5 pb-3">
+    <div className="tu-scroll-page h-full w-full bg-black text-white no-scrollbar">
+      {/* Header (safe-area below selfie camera/notch) */}
+      <div className="tu-safe-header flex items-center justify-between pb-3">
         {view !== 'dashboard' ? (
           <button
             type="button"
             onClick={() => setView('dashboard')}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+            className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
             aria-label="Back to Dashboard"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
         ) : (
-          <div className="w-9" />
+          <div className="min-w-[48px]" />
         )}
-        <h1 className="font-display text-lg font-bold">
+        <h1 className="font-display font-bold truncate" style={{ fontSize: 'var(--tu-text-title)' }}>
           {view === 'wallet'
             ? 'My Wallet'
             : view === 'artists'
@@ -850,7 +856,7 @@ export function StudioScreen({
         <button
           type="button"
           onClick={onOpenSettings}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+          className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
           aria-label="Settings"
         >
           <Settings className="h-5 w-5" />
@@ -916,33 +922,32 @@ export function StudioScreen({
                     Available Balance
                   </p>
                   <p className="font-display text-3xl font-extrabold tracking-tight text-white tabular-nums">
-                    {usdWalletReady ? `${metrics.walletBalanceUsd.toFixed(2)}` : 'Not connected'}
+                    ${metrics.walletBalanceUsd.toFixed(2)}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                disabled={!creatorPayoutsEnabled}
-                onClick={() => { if (creatorPayoutsEnabled) setShowWithdraw(true); }}
-                className="shrink-0 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] px-5 py-2.5 font-display text-xs font-extrabold text-white tu-glow-pink hover:brightness-110 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                onClick={() => setShowWithdraw(true)}
+                className="shrink-0 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] px-5 py-2.5 font-display text-xs font-extrabold text-white tu-glow-pink hover:brightness-110 cursor-pointer"
               >
                 Withdraw
               </button>
             </div>
             <p className="mt-3 text-[10px] text-[#b8a9cc]">
-              USD creator earnings, gifts, and payout settlement are not connected yet. No local balance is treated as withdrawable.
+              15% platform service fee applies to gifts and payouts. Payment-provider fees are separate.
             </p>
           </div>
 
-          {/* 2x2 Stat Grid: Gifts | Diamonds | Rewards | Total Earned (Real Computed Values) */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Fluid Stat Grid: Gifts | Diamonds | Rewards | Total Earned (Real Computed Values) */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] gap-3">
             <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
               <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-[#ec008c]/20 text-[#ff79c6]">
                 <Gift className="h-4.5 w-4.5" />
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Gifts</p>
               <p className="font-display text-lg font-extrabold text-white tabular-nums">
-                {usdWalletReady ? `${metrics.giftsEarnedUsd.toFixed(2)}` : '—'}
+                ${metrics.giftsEarnedUsd.toFixed(2)}
               </p>
             </div>
             <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
@@ -951,7 +956,7 @@ export function StudioScreen({
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Diamonds</p>
               <p className="font-display text-lg font-extrabold text-white tabular-nums">
-                {usdWalletReady ? Math.round(metrics.giftsEarnedUsd * 10) : '—'}
+                {Math.round(metrics.giftsEarnedUsd * 10)}
               </p>
             </div>
             <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
@@ -960,7 +965,7 @@ export function StudioScreen({
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Rewards</p>
               <p className="font-display text-lg font-extrabold text-white tabular-nums">
-                {usdWalletReady ? `${metrics.adCreditUsd.toFixed(2)}` : '—'}
+                ${metrics.adCreditUsd.toFixed(2)}
               </p>
             </div>
             <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
@@ -969,7 +974,7 @@ export function StudioScreen({
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Total Earned</p>
               <p className="font-display text-lg font-extrabold text-white tabular-nums">
-                {usdWalletReady ? `${metrics.totalEarningsUsd.toFixed(2)}` : '—'}
+                ${metrics.totalEarningsUsd.toFixed(2)}
               </p>
             </div>
           </div>
@@ -978,29 +983,33 @@ export function StudioScreen({
             <div className="rounded-2xl border border-[#a855f7]/20 bg-[#12091e] px-3.5 py-2.5 flex items-center justify-between">
               <span className="text-[#a89bb8]">Pending Payouts</span>
               <span className="font-bold text-[#ffb800] tabular-nums">
-                {usdWalletReady ? `${ledgerSummary.pendingWithdrawalsUsd.toFixed(2)}` : '—'}
+                ${ledgerSummary.pendingWithdrawalsUsd.toFixed(2)}
               </span>
             </div>
             <div className="rounded-2xl border border-[#a855f7]/20 bg-[#12091e] px-3.5 py-2.5 flex items-center justify-between">
               <span className="text-[#a89bb8]">Platform Fees (15%)</span>
               <span className="font-bold text-[#fda4af] tabular-nums">
-                {usdWalletReady ? `${ledgerSummary.platformFeesUsd.toFixed(2)}` : '—'}
+                ${ledgerSummary.platformFeesUsd.toFixed(2)}
               </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3.5 py-2.5 text-[11px] text-[#fde68a]">
-            The USD creator wallet and card deposits are not connected to a real payment processor. TU Coins are separate and shown below when PayPal is enabled.
-          </div>
+          {!paymentsLive && (
+            <div className="rounded-2xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3.5 py-2.5 text-[11px] text-[#fde68a]">
+              Live money movement is paused until payment provider credentials and webhooks are activated on the server.
+            </div>
+          )}
 
           <button
             type="button"
-            disabled={!cardDepositsEnabled}
-            onClick={() => { if (cardDepositsEnabled) { setToAds(false); setShowDeposit(true); } }}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#a855f7]/35 bg-[#160d24] text-xs font-bold text-white hover:bg-[#221338] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            onClick={() => {
+              setToAds(false);
+              setShowDeposit(true);
+            }}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#a855f7]/35 bg-[#160d24] text-xs font-bold text-white hover:bg-[#221338] cursor-pointer"
           >
             <CreditCard className="h-4 w-4 text-[#ff79c6]" />
-            <span>Card deposits not available yet</span>
+            <span>{strings.depositCardBtn}</span>
           </button>
 
           {/* Transactions | Withdrawals Underline Tabs */}
@@ -1034,8 +1043,8 @@ export function StudioScreen({
           {(() => {
             const visibleTx =
               walletTab === 'withdrawals'
-                ? trustedTransactions.filter((t) => t.type === 'PAYOUT')
-                : trustedTransactions;
+                ? transactions.filter((t) => t.type === 'PAYOUT')
+                : transactions;
             if (visibleTx.length === 0) {
               return (
                 <div className="rounded-2xl border border-white/10 bg-[#12091e] px-4 py-8 text-center text-xs text-[#a89bb8]">
@@ -1134,8 +1143,7 @@ export function StudioScreen({
             </p>
             <button
               type="button"
-              disabled={!adCampaignsEnabled}
-              onClick={() => { if (adCampaignsEnabled) setShowCreateAd(true); }}
+              onClick={() => setShowCreateAd(true)}
               className="mt-4 h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] cursor-pointer"
             >
               Create Ad Campaign
@@ -1182,16 +1190,16 @@ export function StudioScreen({
             ))}
           </div>
 
-          {trustedCampaigns.length === 0 ? (
+          {campaigns.length === 0 ? (
             <div className="rounded-2xl border border-white/10 bg-[#12091e] p-5 text-center text-xs text-[#a89bb8]">
               No active campaigns yet. Launch your first campaign above.
             </div>
           ) : (
             <div className="space-y-2 pt-2">
               <h3 className="font-display text-sm font-bold text-white">
-                Campaigns ({trustedCampaigns.length})
+                Campaigns ({campaigns.length})
               </h3>
-              {trustedCampaigns.map((c) => (
+              {campaigns.map((c) => (
                 <div key={c.id} className="flex items-center justify-between gap-3 rounded-2xl tu-card-purple p-3.5">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold text-white">{c.title}</p>
@@ -1610,6 +1618,12 @@ export function StudioScreen({
             </div>
           </div>
 
+          <ShareAnalyticsCard
+            accessToken={supabaseAccessToken}
+            localTotalShares={metrics.totalShares}
+            isAdmin={isAdminUser}
+          />
+
           {/* Creator Fan Gift Progress (Computed from real followersCount) */}
           <div className="rounded-2xl tu-card-purple p-4">
             <div className="flex items-center gap-3">
@@ -1746,14 +1760,14 @@ export function StudioScreen({
           {/* Transaction Ledger */}
           <div className="space-y-2 pt-1">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#a89bb8]">
-              Transaction History (not connected)
+              Transaction History ({transactions.length})
             </h3>
-            {trustedTransactions.length === 0 ? (
+            {transactions.length === 0 ? (
               <p className="rounded-xl border border-white/10 bg-[#0e0717] px-3.5 py-4 text-center text-xs text-[#a89bb8]">
-                The USD creator ledger is not connected. No local/test transactions are shown.
+                No transactions recorded yet.
               </p>
             ) : (
-              trustedTransactions.slice(0, 8).map((tx) => (
+              transactions.slice(0, 8).map((tx) => (
                 <button
                   key={tx.id}
                   type="button"

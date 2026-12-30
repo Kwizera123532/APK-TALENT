@@ -8,12 +8,15 @@ import {
   User,
   WifiOff,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthPromptModal } from './components/AuthPromptModal';
 import { AuthScreen, type AuthScreenMode } from './components/AuthScreen';
 import { CreateStudioSheet } from './components/CreateStudioSheet';
+import { OnboardingScreen } from './components/OnboardingScreen';
+import { SharedVideoLanding } from './components/SharedVideoLanding';
 import { StartupSplash } from './components/StartupSplash';
 import { SupportCenterView } from './components/SupportCenterView';
+import { VideoShareSheet } from './components/VideoShareSheet';
 import {
   addCommentData,
   addStoryData,
@@ -25,6 +28,7 @@ import {
   endLiveStreamData,
   followCreatorData,
   getOrCreateConversationData,
+  isHandleAvailable,
   likePostData,
   loadStore,
   markAllNotificationsReadData,
@@ -114,23 +118,31 @@ import {
   claimSuperAdminWithBootstrapToken,
   fetchServerVerifiedRole,
   hydrateFromSupabaseSession,
-  requestPasswordResetCode,
-  verifyPasswordResetCode,
+  resendVerificationEmail,
+  sendEmailOtpWithSupabase,
+  sendPasswordResetEmail,
   signInWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
+  verifyEmailOtpWithSupabase,
 } from './lib/supabaseAuth';
 import {
   getSupabaseAuthConfigError,
   getSupabaseClient,
   isSupabaseAuthConfigured,
 } from './lib/supabaseClient';
-import { callTalentUnboundEdgeFunction } from './lib/supabaseConfig';
+import {
+  clearSignedPlaybackCache,
+  deleteProductionPostFromSupabase,
+  fetchProductionPostsFromSupabase,
+  mergePostsById,
+} from './utils/r2Upload';
 import {
   claimPendingActionOnce,
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
+import { parseVideoIdFromLocation } from './utils/videoSharing';
 import {
   detectCardBrand,
   hashPin,
@@ -168,8 +180,20 @@ export function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [supabaseAccessToken, setSupabaseAccessToken] = useState<string | null>(null);
   const [authAssuranceLevel, setAuthAssuranceLevel] = useState<'aal1' | 'aal2' | 'unknown'>('unknown');
+  const [productionPosts, setProductionPosts] = useState<SocialPost[]>([]);
+  const [feedLoading, setFeedLoading] = useState(false);
+  const [feedLoadError, setFeedLoadError] = useState<string | null>(null);
+  const [feedResetSignal, setFeedResetSignal] = useState(0);
+  const [pinnedTopPostId, setPinnedTopPostId] = useState<string | null>(null);
+  const [shareSheetPost, setShareSheetPost] = useState<SocialPost | null>(null);
+  const [sharedLandingVideoId, setSharedLandingVideoId] = useState<string | null>(() =>
+    typeof window !== 'undefined'
+      ? parseVideoIdFromLocation(window.location.pathname, window.location.search)
+      : null,
+  );
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
   const authConfigError = getSupabaseAuthConfigError();
+  const isSupabaseConfigured = isSupabaseAuthConfigured();
 
   useEffect(() => {
     saveStore(store);
@@ -188,9 +212,16 @@ export function App() {
     const onDown = () => setIsOnline(false);
     window.addEventListener('online', onUp);
     window.addEventListener('offline', onDown);
+    const onPopState = () => {
+      setSharedLandingVideoId(
+        parseVideoIdFromLocation(window.location.pathname, window.location.search),
+      );
+    };
+    window.addEventListener('popstate', onPopState);
     return () => {
       window.removeEventListener('online', onUp);
       window.removeEventListener('offline', onDown);
+      window.removeEventListener('popstate', onPopState);
     };
   }, []);
 
@@ -260,150 +291,67 @@ export function App() {
     };
   }, []);
 
-  // Hydrate private R2-backed posts from the production database and refresh short-lived playback URLs.
-  useEffect(() => {
-    const userId = store.session?.uid;
-    const accessToken = supabaseAccessToken;
-    const client = getSupabaseClient();
-    if (!userId || !accessToken || !client) return;
-
-    let active = true;
-    void (async () => {
-      const { data: rows, error } = await client
-        .from('tu_posts')
-        .select('id, author_id, caption, media_path, media_type, visibility, created_at, category, hashtags, monetized_ad, allow_comments, allow_downloads')
-        .order('created_at', { ascending: false })
-        .limit(60);
-      if (!active || error || !rows) return;
-
-      const authorIds = [...new Set(rows.map((row) => String(row.author_id)).filter(Boolean))];
-      const { data: profileRows } = authorIds.length
-        ? await client.from('tu_profiles').select('user_id, display_name, handle, avatar_path').in('user_id', authorIds)
-        : { data: [] as Array<{ user_id: string; display_name: string; handle: string | null; avatar_path: string | null }> };
-      if (!active) return;
-      const profileById = new Map((profileRows ?? []).map((profile) => [profile.user_id, profile]));
-
-      // Read social interaction state from Supabase so the feed is consistent across devices.
-      const postIds = rows.map((row) => String(row.id));
-      const [likesResult, commentsResult, followsResult, blocksResult] = await Promise.all([
-        postIds.length
-          ? client.from('tu_likes').select('post_id, user_id').in('post_id', postIds)
-          : Promise.resolve({ data: [], error: null }),
-        postIds.length
-          ? client.from('tu_comments').select('id, post_id, author_id, body, created_at').in('post_id', postIds).order('created_at', { ascending: true })
-          : Promise.resolve({ data: [], error: null }),
-        client.from('tu_follows').select('followed_id').eq('follower_id', userId),
-        client.from('tu_user_blocks').select('blocked_id').eq('blocker_id', userId),
-      ]);
-      if (!active) return;
-      const likeRows = likesResult.error ? [] : (likesResult.data ?? []);
-      const commentRows = commentsResult.error ? [] : (commentsResult.data ?? []);
-      const followRows = followsResult.error ? [] : (followsResult.data ?? []);
-      const blockRows = blocksResult.error ? [] : (blocksResult.data ?? []);
-      const likesByPost = new Map<string, number>();
-      const commentsByPost = new Map<string, number>();
-      const likedByCurrentUser: string[] = [];
-      for (const like of likeRows) {
-        const id = String(like.post_id);
-        likesByPost.set(id, (likesByPost.get(id) ?? 0) + 1);
-        if (String(like.user_id) === userId) likedByCurrentUser.push(id);
-      }
-      for (const comment of commentRows) {
-        const id = String(comment.post_id);
-        commentsByPost.set(id, (commentsByPost.get(id) ?? 0) + 1);
-      }
-      const followedByCurrentUser = followRows.map((row) => String(row.followed_id));
-      const blockedByCurrentUser = blockRows.map((row) => String(row.blocked_id));
-      const commentAuthorIds = [...new Set(commentRows.map((row) => String(row.author_id)))];
-      const commentProfileResult = commentAuthorIds.length
-        ? await client.from('tu_profiles').select('user_id, display_name').in('user_id', commentAuthorIds)
-        : { data: [] as Array<{ user_id: string; display_name: string | null }> };
-      const commentProfileById = new Map((commentProfileResult.data ?? []).map((profile) => [profile.user_id, profile.display_name]));
-      const commentsByPostRows: Record<string, Array<{ id: string; postId: string; postVisibility: 'public'; authorId: string; authorName: string; text: string; createdAt: number }>> = {};
-      for (const comment of commentRows) {
-        const postId = String(comment.post_id);
-        const authorId = String(comment.author_id);
-        (commentsByPostRows[postId] ??= []).push({
-          id: String(comment.id),
-          postId,
-          postVisibility: 'public',
-          authorId,
-          authorName: commentProfileById.get(authorId) || 'Creator',
-          text: String(comment.body ?? ''),
-          createdAt: Date.parse(String(comment.created_at ?? '')) || Date.now(),
-        });
-      }
-
-      const hydratedPosts = await Promise.all(rows.map(async (row) => {
-        const postId = String(row.id);
-        const authorId = String(row.author_id);
-        const mediaPath = typeof row.media_path === 'string' ? row.media_path : '';
-        let mediaUrl: string | null = null;
-        if (mediaPath.startsWith('r2:')) {
-          const signed = await callTalentUnboundEdgeFunction<{ signed_url?: string }>('tu-r2-media', {
-            accessToken,
-            body: { action: 'presign-read', post_id: postId },
-            timeoutMs: 20_000,
-          });
-          mediaUrl = signed.ok && typeof signed.data?.signed_url === 'string'
-            ? signed.data.signed_url
-            : null;
-        }
-        const profile = profileById.get(authorId);
-        const createdAt = Date.parse(String(row.created_at ?? '')) || Date.now();
-        return {
-          id: postId,
-          authorId,
-          authorName: profile?.display_name || 'Creator',
-          authorHandle: profile?.handle || '@creator',
-          authorAvatar: null,
-          caption: String(row.caption ?? ''),
-          hashtags: Array.isArray(row.hashtags) ? row.hashtags.map(String) : [],
-          soundTitle: 'Original Sound - Talent Unbound',
-          mediaType: String(row.media_type).toUpperCase() === 'VIDEO' ? 'VIDEO' as const : String(row.media_type).toUpperCase() === 'PHOTO' ? 'PHOTO' as const : 'TEXT' as const,
-          mediaUrl,
-          localDrawableKey: null,
-          category: String(row.category ?? 'Talent'),
-          visibility: row.visibility === 'followers' || row.visibility === 'private' ? row.visibility : 'public' as const,
-          allowComments: Boolean(row.allow_comments),
-          allowDownloads: Boolean(row.allow_downloads),
-          likesCount: likesByPost.get(postId) ?? 0,
-          commentsCount: commentsByPost.get(postId) ?? 0,
-          viewsCount: 0,
-          sharesCount: 0,
-          boosted: false,
-          sponsored: false,
-          monetizedAd: Boolean(row.monetized_ad),
-          createdAt,
-          updatedAt: createdAt,
-        } satisfies SocialPost;
-      }));
-
-      if (!active) return;
-      setStore((prev) => {
-        const remoteIds = new Set(hydratedPosts.map((post) => post.id));
-        const keepLocal = prev.posts.filter((post) => !remoteIds.has(post.id) && !post.mediaUrl?.startsWith('r2:'));
-        return {
-          ...prev,
-          posts: [...hydratedPosts, ...keepLocal],
-          comments: { ...prev.comments, ...commentsByPostRows },
-          likedPostIds: { ...prev.likedPostIds, [userId]: likedByCurrentUser },
-          followedUids: { ...prev.followedUids, [userId]: followedByCurrentUser },
-          privateAccounts: prev.privateAccounts[userId]
-            ? {
-                ...prev.privateAccounts,
-                [userId]: {
-                  ...prev.privateAccounts[userId],
-                  blockedUids: blockedByCurrentUser,
-                },
-              }
-            : prev.privateAccounts,
-        };
+  // Load production posts strictly from public.tu_posts whenever Supabase is configured
+  const refreshProductionPosts = useCallback(
+    async (options?: { preservePost?: SocialPost | null }) => {
+      if (!isSupabaseConfigured) return;
+      setFeedLoading(true);
+      setFeedLoadError(null);
+      const res = await fetchProductionPostsFromSupabase({
+        accessToken: supabaseAccessToken,
+        includeOwnNonPublic: Boolean(supabaseAccessToken),
       });
-    })();
+      setFeedLoading(false);
+      if (res.ok) {
+        const merged = options?.preservePost
+          ? mergePostsById(res.posts, [options.preservePost])
+          : res.posts;
+        setProductionPosts(merged);
+        setFeedLoadError(null);
+      } else {
+        setFeedLoadError(res.error);
+        if (options?.preservePost) {
+          setProductionPosts((prev) => mergePostsById([options.preservePost!], prev));
+        }
+      }
+    },
+    [isSupabaseConfigured, supabaseAccessToken],
+  );
 
-    return () => { active = false; };
-  }, [supabaseAccessToken, store.session?.uid]);
+  const pinnedTopPostIdRef = useRef<string | null>(null);
+  pinnedTopPostIdRef.current = pinnedTopPostId;
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    setFeedLoading(true);
+    setFeedLoadError(null);
+    void fetchProductionPostsFromSupabase({
+      accessToken: supabaseAccessToken,
+      includeOwnNonPublic: Boolean(supabaseAccessToken),
+    }).then((res) => {
+      if (!active) return;
+      setFeedLoading(false);
+      if (res.ok) {
+        const pinnedId = pinnedTopPostIdRef.current;
+        setProductionPosts((prev) =>
+          // Preserve a just-published post if this effect fires right around upload completion
+          pinnedId
+            ? mergePostsById(
+                res.posts,
+                prev.filter((p) => p.id === pinnedId),
+              )
+            : res.posts,
+        );
+        setFeedLoadError(null);
+      } else {
+        setFeedLoadError(res.error);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isSupabaseConfigured, supabaseAccessToken]);
 
   // Periodically revoke expired local sessions when Supabase Auth is not configured
   useEffect(() => {
@@ -620,12 +568,22 @@ export function App() {
   };
 
   const handleRegisterAccount = async (input: {
+    displayName: string;
+    handle: string;
     email: string;
     password: string;
-  }): Promise<{ error?: string }> => {
+  }): Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }> => {
     const res = await signUpWithSupabase(input);
-    if (!res.ok || !res.session) {
-      return { error: res.error ?? 'Account could not be created. Please try again.' };
+    if (!res.ok) {
+      return { error: res.error ?? 'Could not create account.' };
+    }
+    if (res.needsEmailConfirmation || !res.session) {
+      return {
+        needsEmailConfirmation: true,
+        message:
+          res.message ??
+          'Account created! Please check your email to verify your address before signing in.',
+      };
     }
 
     const newSession = res.session;
@@ -636,20 +594,17 @@ export function App() {
     setAuthPromptOpen(false);
     setTwoFactorUnlocked(true);
     setStore((prev) => {
-      const next = bootstrapSession(prev, newSession, true, res.preferredHandle, {
+      const next = bootstrapSession(prev, newSession, true, res.preferredHandle ?? input.handle, {
         verifiedBootstrapRole: res.roleState?.role ?? 'CREATOR',
         verifiedCreator: res.roleState?.verifiedCreator ?? false,
         suspended: res.roleState?.suspended ?? false,
         syncServerRole: true,
       });
-      const ready = {
-        ...next,
-        onboardingDoneByUid: { ...next.onboardingDoneByUid, [newUid]: true },
-      };
-      if (actionToResume) {
-        return executePendingAction(actionToResume, ready, newUid);
+      const isDoneOnboarding = next.onboardingDoneByUid[newUid] ?? false;
+      if (isDoneOnboarding && actionToResume) {
+        return executePendingAction(actionToResume, next, newUid);
       }
-      return ready;
+      return next;
     });
     return {};
   };
@@ -675,33 +630,68 @@ export function App() {
         suspended: res.roleState?.suspended ?? false,
         syncServerRole: true,
       });
-      const ready = {
-        ...next,
-        onboardingDoneByUid: { ...next.onboardingDoneByUid, [authedUid]: true },
-      };
-      const acct = ready.privateAccounts[authedUid];
+      const acct = next.privateAccounts[authedUid];
       const needs2FA = Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
       if (needs2FA) {
         setTwoFactorUnlocked(false);
-        return ready;
+        return next;
       }
       setTwoFactorUnlocked(true);
       if (actionToResume) {
-        return executePendingAction(actionToResume, ready, authedUid);
+        return executePendingAction(actionToResume, next, authedUid);
       }
-      return ready;
+      return next;
     });
     return {};
   };
 
-  const handleRequestPasswordResetCode = async (email: string) =>
-    requestPasswordResetCode(email);
+  const handleSendEmailOtp = async (email: string) =>
+    sendEmailOtpWithSupabase(email, { shouldCreateUser: false });
 
-  const handleVerifyPasswordResetCode = async (
-    email: string,
-    code: string,
-    newPassword: string,
-  ) => verifyPasswordResetCode(email, code, newPassword);
+  const handleVerifyEmailOtp = async (input: {
+    email: string;
+    token: string;
+  }): Promise<{ error?: string }> => {
+    const res = await verifyEmailOtpWithSupabase(input);
+    if (!res.ok || !res.session) {
+      return { error: res.error ?? 'Could not verify 6-digit code.' };
+    }
+    const authedSession = res.session;
+    const authedUid = authedSession.uid;
+    const actionToResume = pendingAction;
+    setSupabaseAccessToken(res.accessToken ?? null);
+    setAuthAssuranceLevel(res.assuranceLevel ?? 'unknown');
+    setAuthPromptOpen(false);
+    setStore((prev) => {
+      const next = bootstrapSession(prev, authedSession, false, res.preferredHandle, {
+        verifiedBootstrapRole: res.roleState?.role ?? 'CREATOR',
+        verifiedCreator: res.roleState?.verifiedCreator ?? false,
+        suspended: res.roleState?.suspended ?? false,
+        syncServerRole: true,
+      });
+      const acct = next.privateAccounts[authedUid];
+      const needs2FA = Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
+      if (needs2FA) {
+        setTwoFactorUnlocked(false);
+        return next;
+      }
+      setTwoFactorUnlocked(true);
+      if (actionToResume) {
+        return executePendingAction(actionToResume, next, authedUid);
+      }
+      return next;
+    });
+    if (res.roleState?.roleLookupError) {
+      setToast(`Signed in, but role verification warned: ${res.roleState.roleLookupError}`);
+    }
+    return {};
+  };
+
+  const handleResendVerification = async (email: string) =>
+    resendVerificationEmail(email);
+
+  const handleResetPassword = async (email: string) =>
+    sendPasswordResetEmail(email);
 
   const handleClaimOwnerBootstrap = async (
     bootstrapToken: string,
@@ -740,6 +730,7 @@ export function App() {
         setToast(res.error);
       }
     });
+    clearSignedPlaybackCache();
     setSupabaseAccessToken(null);
     setAuthAssuranceLevel('unknown');
     setStore((prev) => ({ ...prev, session: null }));
@@ -778,11 +769,42 @@ export function App() {
         .reduce((acc, c) => acc + (c.unreadCount ?? 0), 0)
     : 0;
   const transactions = uid ? store.transactions[uid] ?? [] : [];
-  const visiblePublicPosts = store.posts.filter((p) => !p.removedByModeration);
+  const allMergedPosts = isSupabaseConfigured
+    ? mergePostsById(productionPosts, store.posts)
+    : store.posts;
+  const visiblePublicPosts = isSupabaseConfigured
+    ? productionPosts.filter((p) => !p.removedByModeration && p.visibility === 'public')
+    : store.posts.filter((p) => !p.removedByModeration && p.visibility === 'public');
   const visibleStories = store.stories.filter(
     (s) => !s.removedByModeration && s.expiresAt > Date.now(),
   );
-  const myPosts = uid ? store.posts.filter((p) => p.authorId === uid) : [];
+  const myPosts = uid ? allMergedPosts.filter((p) => p.authorId === uid) : [];
+  const handleDeletePost = (postId: string) => {
+    if (isGuest) return;
+    const prodPost = productionPosts.find((p) => p.id === postId);
+    if (prodPost && isSupabaseConfigured && supabaseAccessToken) {
+      void deleteProductionPostFromSupabase({
+        postId: prodPost.id,
+        mediaKey: prodPost.mediaKey ?? null,
+        thumbnailKey: prodPost.thumbnailKey ?? null,
+        accessToken: supabaseAccessToken,
+      }).then((delRes) => {
+        if (delRes.ok) {
+          setProductionPosts((prev) => prev.filter((p) => p.id !== postId));
+          if (pinnedTopPostId === postId) setPinnedTopPostId(null);
+          setToast('Post permanently deleted');
+        } else {
+          setToast(delRes.error);
+        }
+      });
+      return;
+    }
+    setStore((prev) => {
+      const res = deletePostData(prev, uid, postId);
+      setToast(res.ok ? 'Post permanently deleted' : res.error ?? 'Denied');
+      return res.next;
+    });
+  };
   const savedOfflinePosts = isGuest
     ? []
     : store.offlinePosts.filter((p) => p.savedOffline);
@@ -805,7 +827,7 @@ export function App() {
 
   if (session && !twoFactorUnlocked && privateAccount?.twoFactorEnabled) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-black p-6 text-white">
+      <div className="tu-safe-header flex min-h-[100dvh] items-center justify-center bg-black p-6 text-white">
         <div className="w-full max-w-sm space-y-4 rounded-3xl tu-card-purple p-6 text-center">
           <Lock className="mx-auto h-14 w-14 text-[#ec008c]" />
           <h2 className="font-display text-2xl font-bold">
@@ -853,23 +875,108 @@ export function App() {
     );
   }
 
-  const handleSharePost = async (post: SocialPost) => {
-    setStore((prev) => sharePostData(prev, post.id));
-    const shareUrl = `${window.location.origin}/?post=${encodeURIComponent(post.id)}`;
-    const shareText = `${post.authorName} (${post.authorHandle}) on Talent Unbound:\n${post.caption}\n${shareUrl}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: 'Talent Unbound',
-          text: shareText,
-          url: shareUrl,
-        });
-      } else if (navigator.clipboard) {
-        await navigator.clipboard.writeText(shareText);
-        setToast('Post link copied!');
-      }
-    } catch {
-      // User dismissed share sheet
+  const onboardingDone = session ? (store.onboardingDoneByUid[uid] ?? false) : true;
+  if (session && !onboardingDone) {
+    return (
+      <OnboardingScreen
+        language={store.language}
+        initialName={myProfile?.displayName ?? session.displayName}
+        initialEmail={session.email}
+        initialPhotoUrl={myProfile?.avatarUrl ?? session.photoUrl}
+        onCheckHandle={(handle) => isHandleAvailable(store, uid, handle)}
+        onComplete={(data) => {
+          const actionToResume = pendingAction;
+          setStore((prev) => {
+            const { next, error } = updateProfileData(prev, uid, {
+              displayName: data.displayName,
+              handle: data.handle,
+              bio: data.bio,
+              category: data.category,
+              avatarUrl: data.avatarUrl,
+              location: data.location,
+            });
+            if (error) {
+              setToast(error);
+              return prev;
+            }
+            const acct = next.privateAccounts[uid];
+            const completed: TalentStoreData = {
+              ...next,
+              privateAccounts:
+                data.phone && acct
+                  ? {
+                      ...next.privateAccounts,
+                      [uid]: { ...acct, phone: data.phone },
+                    }
+                  : next.privateAccounts,
+              interestsByUid: {
+                ...next.interestsByUid,
+                [uid]: data.interests,
+              },
+              birthDateByUid: data.birthDate
+                ? { ...next.birthDateByUid, [uid]: data.birthDate }
+                : next.birthDateByUid,
+              onboardingDoneByUid: {
+                ...next.onboardingDoneByUid,
+                [uid]: true,
+              },
+            };
+            if (actionToResume) {
+              return executePendingAction(actionToResume, completed, uid);
+            }
+            return completed;
+          });
+          setToast('Akaunti yako imekamilika! Karibu Talent Unbound.');
+        }}
+        onSkip={() => {
+          const actionToResume = pendingAction;
+          setStore((prev) => {
+            const completed: TalentStoreData = {
+              ...prev,
+              onboardingDoneByUid: { ...prev.onboardingDoneByUid, [uid]: true },
+            };
+            if (actionToResume) {
+              return executePendingAction(actionToResume, completed, uid);
+            }
+            return completed;
+          });
+        }}
+      />
+    );
+  }
+
+  const handleSharePost = (post: SocialPost) => {
+    setShareSheetPost(post);
+  };
+
+  const handleShareCountUpdated = (postId: string, sharesCount: number | 'increment') => {
+    setProductionPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? { ...p, sharesCount: sharesCount === 'increment' ? p.sharesCount + 1 : sharesCount }
+          : p,
+      ),
+    );
+    if (sharesCount === 'increment') {
+      setStore((prev) => sharePostData(prev, postId));
+    } else {
+      setStore((prev) => ({
+        ...prev,
+        posts: prev.posts.map((p) => (p.id === postId ? { ...p, sharesCount } : p)),
+      }));
+    }
+    setShareSheetPost((prev) =>
+      prev && prev.id === postId
+        ? { ...prev, sharesCount: sharesCount === 'increment' ? prev.sharesCount + 1 : sharesCount }
+        : prev,
+    );
+  };
+
+  const closeSharedVideoLanding = () => {
+    setSharedLandingVideoId(null);
+    if (typeof window !== 'undefined') {
+      const nextUrl = `${window.location.origin}/`;
+      window.history.replaceState({}, '', nextUrl);
     }
   };
 
@@ -885,35 +992,51 @@ export function App() {
     setActiveTab('profile');
   };
 
+  const isVideoStageTab = activeTab === 'home';
+
   return (
-    <div className="flex h-[100dvh] w-full items-center justify-center bg-[#06020b] text-white overflow-hidden overscroll-none">
+    <div className="flex h-[100dvh] min-h-[100svh] w-full items-center justify-center bg-[#06020b] text-white overflow-hidden overflow-x-hidden overscroll-none [.dark_&]:bg-[#06020b] [html:not(.dark)_&]:bg-[#efe9f8] [html:not(.dark)_&]:text-[#160c24]">
       {/* Ambient desktop backdrop glow */}
-      <div className="pointer-events-none fixed inset-0 hidden sm:block">
+      <div className="pointer-events-none fixed inset-0 hidden min-[601px]:block">
         <div className="absolute -left-24 top-1/4 h-[420px] w-[420px] rounded-full bg-[#6d28d9]/22 blur-[120px]" />
         <div className="absolute -right-24 bottom-1/4 h-[420px] w-[420px] rounded-full bg-[#ec008c]/18 blur-[120px]" />
       </div>
 
-      {/* Authentic Mobile / TikTok-Stage Viewport Container */}
-      <div className="relative flex h-full w-full max-w-[460px] flex-col overflow-hidden overscroll-none bg-black sm:h-[94dvh] sm:max-h-[900px] sm:rounded-[36px] sm:border sm:border-[#a855f7]/25 sm:shadow-[0_24px_80px_rgba(0,0,0,0.9)]">
+      {/* Responsive App Shell: edge-to-edge on phones; 9:16 480px feed or 720px studio/profile/wallet on tablets/desktops */}
+      <div
+        className={`tu-app-shell relative flex h-full w-full flex-col overflow-hidden overflow-x-hidden overscroll-none bg-black ${
+          isVideoStageTab ? 'tu-app-shell--feed' : 'tu-app-shell--content'
+        }`}
+      >
         {/* Offline Banner */}
         {!isOnline && (
-          <div className="relative z-40 flex shrink-0 items-center gap-2 bg-[#ec008c]/25 px-4 py-1.5 text-[11px] font-semibold text-white">
+          <div className="relative z-40 flex shrink-0 items-center gap-2 bg-[#ec008c]/25 px-4 py-1.5 text-[11px] font-semibold text-white" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 6px)' }}>
             <WifiOff className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{strings.offlineBanner}</span>
           </div>
         )}
 
         {/* Active Screen Viewport */}
-        <div className="relative flex-1 min-h-0 overflow-hidden overscroll-none">
+        <div
+          className={`relative flex-1 min-h-0 overflow-hidden overflow-x-hidden overscroll-none ${
+            activeTab === 'home' || activeTab === 'discover' ? '' : 'tu-theme-surface'
+          }`}
+        >
           {activeTab === 'home' && (
             <FeedScreen
               strings={strings}
               currentUserId={uid}
+              supabaseAccessToken={supabaseAccessToken}
               isGuest={isGuest}
               isOnline={isOnline}
               preferredLanguage={store.language}
               userInterests={uid ? (store.interestsByUid[uid] ?? []) : []}
               posts={visiblePublicPosts}
+              feedLoading={feedLoading && visiblePublicPosts.length === 0}
+              feedError={feedLoadError}
+              onRetryFeed={() => void refreshProductionPosts()}
+              resetSignal={feedResetSignal}
+              pinnedTopPostId={pinnedTopPostId}
               cachedOfflinePosts={savedOfflinePosts}
               liveStreams={store.liveStreams}
               profiles={store.profiles}
@@ -926,76 +1049,24 @@ export function App() {
               unreadMessagesCount={unreadMessagesCount}
               unreadNotifsCount={unreadNotifsCount}
               commentsByPost={store.comments}
-              onLikePost={async (postId) => {
+              onLikePost={(postId) => {
                 if (!requireAuthOrPrompt({ type: 'LIKE_POST', postId })) return;
-                const client = getSupabaseClient();
-                if (!client || !supabaseAccessToken) {
-                  setToast('Connect to Talent Unbound securely before liking.');
-                  return;
-                }
-                const wasLiked = (likedPostIds ?? []).includes(postId);
-                const result = wasLiked
-                  ? await client.from('tu_likes').delete().eq('post_id', postId).eq('user_id', uid)
-                  : await client.from('tu_likes').insert({ post_id: postId, user_id: uid });
-                if (result.error) {
-                  setToast('Like was not saved. Please try again.');
-                  return;
-                }
                 setStore((prev) =>
                   recordWatchHistoryData(likePostData(prev, uid, postId), uid, postId),
                 );
               }}
               onSharePost={handleSharePost}
-              onAddComment={async (postId, text) => {
+              onAddComment={(postId, text) => {
                 if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
-                const client = getSupabaseClient();
-                const body = text.trim().slice(0, 500);
-                if (!client || !supabaseAccessToken || !body) {
-                  setToast('Comment could not be saved. Check your connection and try again.');
-                  return;
-                }
-                const inserted = await client
-                  .from('tu_comments')
-                  .insert({ post_id: postId, author_id: uid, body })
-                  .select('id, created_at')
-                  .single();
-                if (inserted.error || !inserted.data) {
-                  setToast('Comment was not saved. Please try again.');
-                  return;
-                }
-                setStore((prev) => {
-                  const nextState = addCommentData(prev, uid, postId, body);
-                  const current = nextState.comments[postId] ?? [];
-                  const last = current[current.length - 1];
-                  if (!last || last.authorId !== uid || last.text !== body) return prev;
-                  return {
-                    ...nextState,
-                    comments: {
-                      ...nextState.comments,
-                      [postId]: current.map((comment) => comment.id === last.id
-                        ? { ...comment, id: String(inserted.data.id), createdAt: new Date(inserted.data.created_at).getTime() }
-                        : comment),
-                    },
-                  };
-                });
-                setToast('Comment posted.');
+                setStore((prev) =>
+                  recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId),
+                );
               }}
-              onDeleteComment={async (postId, commentId) => {
+              onDeleteComment={(postId, commentId) => {
                 if (isGuest) return;
-                const client = getSupabaseClient();
-                if (!client || !supabaseAccessToken) {
-                  setToast('Unable to connect securely. Comment was not deleted.');
-                  return;
-                }
-                const deleted = await client.from('tu_comments').delete()
-                  .eq('id', commentId).eq('post_id', postId).eq('author_id', uid);
-                if (deleted.error) {
-                  setToast('Comment was not deleted. Please try again.');
-                  return;
-                }
                 setStore((prev) => {
                   const res = deleteCommentData(prev, uid, postId, commentId);
-                  setToast(res.ok ? 'Comment deleted' : res.error ?? 'Comment deleted.');
+                  setToast(res.ok ? 'Comment deleted' : res.error ?? 'Denied');
                   return res.next;
                 });
               }}
@@ -1013,14 +1084,7 @@ export function App() {
                 setStore((prev) => markNotInterestedData(prev, uid, postId));
                 setToast('Got it — we will show less like this');
               }}
-              onDeletePost={(postId) => {
-                if (isGuest) return;
-                setStore((prev) => {
-                  const res = deletePostData(prev, uid, postId);
-                  setToast(res.ok ? 'Post permanently deleted' : res.error ?? 'Denied');
-                  return res.next;
-                });
-              }}
+              onDeletePost={handleDeletePost}
               onSaveOffline={(post) => {
                 if (!requireAuthOrPrompt({ type: 'SAVE_POST', postId: post.id })) return;
                 setStore((prev) =>
@@ -1036,55 +1100,26 @@ export function App() {
                 );
                 setToast('Saved offline & added to Favorites');
               }}
-              onFollowCreator={async (targetUid) => {
+              onFollowCreator={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
-                const client = getSupabaseClient();
-                if (!client || !supabaseAccessToken || targetUid === uid) return;
-                const isFollowing = (followedUids ?? []).includes(targetUid);
-                const result = isFollowing
-                  ? await client.from('tu_follows').delete().eq('follower_id', uid).eq('followed_id', targetUid)
-                  : await client.from('tu_follows').insert({ follower_id: uid, followed_id: targetUid });
-                if (result.error) {
-                  setToast('Follow update was not saved. Please try again.');
-                  return;
-                }
                 setStore((prev) => followCreatorData(prev, uid, targetUid));
-                setToast(isFollowing ? 'Creator unfollowed.' : 'Creator followed.');
+                setToast('Follow updated!');
               }}
-              onBlockUser={async (targetUid) => {
+              onBlockUser={(targetUid) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId: targetUid, reason: 'Block user' })) return;
-                const client = getSupabaseClient();
-                if (!client || !supabaseAccessToken || targetUid === uid) return;
-                const isBlocked = blockedUids.includes(targetUid);
-                const result = isBlocked
-                  ? await client.from('tu_user_blocks').delete().eq('blocker_id', uid).eq('blocked_id', targetUid)
-                  : await client.from('tu_user_blocks').insert({ blocker_id: uid, blocked_id: targetUid });
-                if (result.error) {
-                  setToast('Block setting was not saved. Please try again.');
-                  return;
-                }
                 setStore((prev) => toggleBlockUserData(prev, uid, targetUid));
-                setToast(isBlocked ? 'User unblocked.' : 'User blocked.');
+                setToast(
+                  blockedUids.includes(targetUid)
+                    ? 'User unblocked'
+                    : 'User blocked',
+                );
               }}
-              onReportPost={async (postId, reason) => {
+              onReportPost={(postId, reason) => {
                 if (!requireAuthOrPrompt({ type: 'REPORT_POST', postId, reason })) return;
-                const client = getSupabaseClient();
-                if (!client || !supabaseAccessToken) {
-                  setToast('Unable to submit report securely. Please try again.');
-                  return;
-                }
-                const result = await client.from('tu_reports').insert({
-                  reporter_id: uid,
-                  target_type: 'POST',
-                  target_id: postId,
-                  reason: reason.trim().slice(0, 500),
-                });
-                if (result.error) {
-                  setToast('Report was not submitted. Please try again.');
-                  return;
-                }
-                setStore((prev) => submitReportData(prev, uid, 'POST', postId, reason));
-                setToast('Report submitted to moderation.');
+                setStore((prev) =>
+                  submitReportData(prev, uid, 'POST', postId, reason),
+                );
+                setToast('Report submitted to moderation');
               }}
               onOpenLiveRoom={(streamId) => {
                 setActiveLiveId(streamId);
@@ -1196,7 +1231,7 @@ export function App() {
           )}
 
           {activeTab === 'inbox' && isGuest && (
-            <div className="h-full overflow-y-auto overscroll-y-contain bg-black pb-24 no-scrollbar">
+            <div className="tu-scroll-page h-full bg-black no-scrollbar">
               <AuthScreen
                 currentLanguage={store.language}
                 recentDeletions={store.deletionRequests}
@@ -1204,8 +1239,10 @@ export function App() {
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
-                onRequestPasswordResetCode={handleRequestPasswordResetCode}
-                onVerifyPasswordResetCode={handleVerifyPasswordResetCode}
+                onSendEmailOtp={handleSendEmailOtp}
+                onVerifyEmailOtp={handleVerifyEmailOtp}
+                onResendVerification={handleResendVerification}
+                onResetPassword={handleResetPassword}
                 authConfigError={authConfigError}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
@@ -1287,7 +1324,7 @@ export function App() {
           )}
 
           {activeTab === 'studio' && isGuest && (
-            <div className="flex h-full flex-col items-center justify-center bg-black px-6 pb-28 text-center">
+            <div className="tu-scroll-page tu-safe-header flex h-full flex-col items-center justify-center bg-black text-center">
               <div className="w-full max-w-sm space-y-4 rounded-3xl tu-card-purple p-6">
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#ec008c]/45 bg-[#ec008c]/15">
                   <Film className="h-7 w-7 text-[#ff79c6]" />
@@ -1330,12 +1367,13 @@ export function App() {
               key={studioInitialTab}
               strings={strings}
               isAdminUser={isAdminUser}
+              supabaseAccessToken={supabaseAccessToken}
               myProfile={myProfile}
               privateAccount={privateAccount}
               myPosts={myPosts}
               drafts={store.drafts[uid] ?? []}
               allProfiles={store.profiles}
-              allPosts={store.posts}
+              allPosts={allMergedPosts}
               allStories={store.stories}
               liveStreams={store.liveStreams}
               campaigns={myCampaigns}
@@ -1435,13 +1473,7 @@ export function App() {
                   return res.next;
                 });
               }}
-              onDeletePost={(postId) => {
-                setStore((prev) => {
-                  const res = deletePostData(prev, uid, postId);
-                  setToast(res.ok ? 'Post deleted' : res.error ?? 'Denied');
-                  return res.next;
-                });
-              }}
+              onDeletePost={handleDeletePost}
               onDeleteDraft={(draftId) => {
                 setStore((prev) => deleteDraftData(prev, uid, draftId));
                 setToast('Draft deleted');
@@ -1583,7 +1615,7 @@ export function App() {
           )}
 
           {activeTab === 'profile' && isGuest && !viewedProfileUid && (
-            <div className="h-full overflow-y-auto overscroll-y-contain bg-black pb-24 no-scrollbar">
+            <div className="tu-scroll-page h-full bg-black no-scrollbar">
               <AuthScreen
                 currentLanguage={store.language}
                 recentDeletions={store.deletionRequests}
@@ -1591,8 +1623,10 @@ export function App() {
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
-                onRequestPasswordResetCode={handleRequestPasswordResetCode}
-                onVerifyPasswordResetCode={handleVerifyPasswordResetCode}
+                onSendEmailOtp={handleSendEmailOtp}
+                onVerifyEmailOtp={handleVerifyEmailOtp}
+                onResendVerification={handleResendVerification}
+                onResetPassword={handleResetPassword}
                 authConfigError={authConfigError}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
@@ -1613,7 +1647,8 @@ export function App() {
                 viewedProfile ? followedUids.includes(viewedProfile.userId) : false
               }
               privateAccount={privateAccount}
-              allPosts={store.posts}
+              supabaseAccessToken={supabaseAccessToken}
+              allPosts={allMergedPosts}
               likedPostIds={likedPostIds}
               watchHistoryIds={uid ? (store.watchHistoryByUid[uid] ?? []) : []}
               favoritePostIds={uid ? (store.favoritesByUid[uid] ?? []) : []}
@@ -1626,40 +1661,12 @@ export function App() {
               onToggleDarkTheme={(dark) =>
                 setStore((prev) => ({ ...prev, darkTheme: dark }))
               }
-              onUpdateProfile={async (data) => {
-                const client = getSupabaseClient();
-                if (!client || !uid) {
-                  setToast('Profile service is unavailable. Please try again.');
-                  return;
-                }
-                const { next, error: localError } = updateProfileData(store, uid, data);
-                if (localError) {
-                  setToast(localError);
-                  return;
-                }
-                const displayName = data.displayName.trim().slice(0, 80);
-                const handle = data.handle.trim().toLowerCase();
-                const { error: profileError } = await client
-                  .from('tu_profiles')
-                  .upsert({
-                    user_id: uid,
-                    display_name: displayName,
-                    handle,
-                    bio: data.bio.trim().slice(0, 2200),
-                  }, { onConflict: 'user_id' });
-                if (profileError) {
-                  setToast(profileError.code === '23505'
-                    ? 'That username is already taken. Choose another one.'
-                    : 'Profile could not be saved. Please try again.');
-                  return;
-                }
-                const { error: metadataError } = await client.auth.updateUser({
-                  data: { display_name: displayName, handle },
+              onUpdateProfile={(data) => {
+                setStore((prev) => {
+                  const { next, error } = updateProfileData(prev, uid, data);
+                  setToast(error ?? 'Profile updated');
+                  return next;
                 });
-                setStore(next);
-                setToast(metadataError
-                  ? 'Profile saved. Some profile details may take a moment to refresh.'
-                  : 'Profile updated and saved to your account.');
               }}
               onEnable2FA={async (pin, phone) => {
                 const hash = await hashPin(pin);
@@ -1730,13 +1737,7 @@ export function App() {
                   return next;
                 });
               }}
-              onDeletePost={(postId) => {
-                setStore((prev) => {
-                  const res = deletePostData(prev, uid, postId);
-                  setToast(res.ok ? 'Post permanently deleted' : res.error ?? 'Denied');
-                  return res.next;
-                });
-              }}
+              onDeletePost={handleDeletePost}
               onVerifyPassword={(password) =>
                 verifyAccountPasswordData(store, uid, password)
               }
@@ -1835,16 +1836,16 @@ export function App() {
           )}
         </div>
 
-        {/* DOCKED LABELED BOTTOM NAVIGATION BAR (Exact match to TALENT_UNBOUND__ba8fb3e8.png) */}
+        {/* DOCKED LABELED BOTTOM NAVIGATION BAR (5 equal items, clamp height + safe-area, pointer-events pass-through) */}
         <nav
           aria-label="Primary navigation"
-          className="tu-bottom-bar absolute inset-x-0 bottom-0 z-30 flex items-center justify-around px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          className="tu-bottom-bar tu-safe-bottom-nav pointer-events-none fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-center min-[601px]:absolute"
         >
           {/* Home */}
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className={`flex min-w-[54px] flex-col items-center gap-0.5 py-0.5 transition cursor-pointer ${
+            className={`pointer-events-auto flex min-h-[48px] w-full flex-col items-center justify-center gap-0.5 py-1 transition duration-200 cursor-pointer ${
               activeTab === 'home'
                 ? 'text-[#ec008c]'
                 : 'text-white/65 hover:text-white'
@@ -1852,7 +1853,7 @@ export function App() {
             aria-label="Home"
           >
             <Home className="h-5 w-5" />
-            <span className="text-[10px] font-bold">Home</span>
+            <span className="text-[11px] font-bold leading-none">Home</span>
           </button>
 
           {/* Discover */}
@@ -1862,7 +1863,7 @@ export function App() {
               setActiveLiveId(null);
               setActiveTab('discover');
             }}
-            className={`flex min-w-[54px] flex-col items-center gap-0.5 py-0.5 transition cursor-pointer ${
+            className={`pointer-events-auto flex min-h-[48px] w-full flex-col items-center justify-center gap-0.5 py-1 transition duration-200 cursor-pointer ${
               activeTab === 'discover'
                 ? 'text-[#ec008c]'
                 : 'text-white/65 hover:text-white'
@@ -1870,23 +1871,25 @@ export function App() {
             aria-label="Discover"
           >
             <Search className="h-5 w-5" />
-            <span className="text-[10px] font-bold">Discover</span>
+            <span className="text-[11px] font-bold leading-none">Discover</span>
           </button>
 
           {/* Center White Rounded + Create Button (pink/purple neon edges) */}
-          <button
-            type="button"
-            onClick={() => {
-              if (!requireAuthOrPrompt({ type: 'OPEN_CREATE_SHEET' })) return;
-              setShowCreateSheet(true);
-            }}
-            className="tu-create-btn flex h-9 w-12 items-center justify-center rounded-xl transition hover:scale-105 active:scale-95 cursor-pointer"
-            aria-label="Create post or go live"
-          >
-            <Plus className="h-5 w-5 stroke-[2.8]" />
-          </button>
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                if (!requireAuthOrPrompt({ type: 'OPEN_CREATE_SHEET' })) return;
+                setShowCreateSheet(true);
+              }}
+              className="tu-create-btn pointer-events-auto flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl px-2 transition duration-200 hover:scale-105 active:scale-95 cursor-pointer"
+              aria-label="Create post or go live"
+            >
+              <Plus className="h-5 w-5 stroke-[2.8]" />
+            </button>
+          </div>
 
-          {/* Inbox (with unread badge — matching Talent Unbound Showcase) */}
+          {/* Inbox (with unread badge) */}
           <button
             type="button"
             onClick={() => {
@@ -1894,7 +1897,7 @@ export function App() {
               setActiveConvId(null);
               setActiveTab('inbox');
             }}
-            className={`relative flex min-w-[54px] flex-col items-center gap-0.5 py-0.5 transition cursor-pointer ${
+            className={`pointer-events-auto relative flex min-h-[48px] w-full flex-col items-center justify-center gap-0.5 py-1 transition duration-200 cursor-pointer ${
               activeTab === 'inbox'
                 ? 'text-[#ec008c]'
                 : 'text-white/65 hover:text-white'
@@ -1909,14 +1912,14 @@ export function App() {
                 </span>
               )}
             </span>
-            <span className="text-[10px] font-bold">Inbox</span>
+            <span className="text-[11px] font-bold leading-none">Inbox</span>
           </button>
 
           {/* Profile */}
           <button
             type="button"
             onClick={openOwnProfile}
-            className={`flex min-w-[54px] flex-col items-center gap-0.5 py-0.5 transition cursor-pointer ${
+            className={`pointer-events-auto flex min-h-[48px] w-full flex-col items-center justify-center gap-0.5 py-1 transition duration-200 cursor-pointer ${
               activeTab === 'profile'
                 ? 'text-[#ec008c]'
                 : 'text-white/65 hover:text-white'
@@ -1924,7 +1927,7 @@ export function App() {
             aria-label="Profile"
           >
             <User className="h-5 w-5" />
-            <span className="text-[10px] font-bold">Profile</span>
+            <span className="text-[11px] font-bold leading-none">Profile</span>
           </button>
         </nav>
 
@@ -1937,7 +1940,11 @@ export function App() {
             availableSounds={store.artistSounds}
             preselectedSoundId={preselectedSoundId}
             currentUserId={uid}
+            authorName={myProfile?.displayName}
+            authorHandle={myProfile?.handle}
+            authorAvatar={myProfile?.avatarUrl ?? null}
             supabaseAccessToken={supabaseAccessToken}
+            isSupabaseConfigured={isSupabaseConfigured}
             onClose={() => {
               setShowCreateSheet(false);
               setPreselectedSoundId(null);
@@ -1949,51 +1956,57 @@ export function App() {
             onDeleteDraft={(draftId) =>
               setStore((prev) => deleteDraftData(prev, uid, draftId))
             }
-            onPublish={async (post) => {
-              let postToPublish = post;
-              if (post.mediaUrl?.startsWith('r2:')) {
-                const client = getSupabaseClient();
-                if (!client || !supabaseAccessToken) {
-                  setToast('Your secure session is missing. Sign in again before publishing.');
-                  return false;
-                }
-                const { data: saved, error } = await client
-                  .from('tu_posts')
-                  .insert({
-                    author_id: uid,
-                    caption: post.caption,
-                    media_path: post.mediaUrl,
-                    media_type: 'VIDEO',
-                    visibility: post.visibility,
-                    category: post.category,
-                    hashtags: post.hashtags,
-                    monetized_ad: post.monetizedAd,
-                    allow_comments: post.allowComments,
-                    allow_downloads: post.allowDownloads,
-                  })
-                  .select('id')
-                  .single();
-                if (error || !saved?.id) {
-                  setToast(error?.message ?? 'The video uploaded, but its post could not be saved.');
-                  return false;
-                }
-                const signed = await callTalentUnboundEdgeFunction<{ signed_url?: string }>('tu-r2-media', {
-                  accessToken: supabaseAccessToken,
-                  body: { action: 'presign-read', post_id: saved.id },
-                  timeoutMs: 20_000,
+            onPublishedProductionPost={(verifiedPost, _playbackUrl, soundId) => {
+              setProductionPosts((prev) => mergePostsById([verifiedPost], prev));
+              setFeedLoadError(null);
+              if (soundId) {
+                setStore((prev) => {
+                  const reward = claimSoundUseRewardData(
+                    prev,
+                    uid,
+                    soundId,
+                    verifiedPost.id,
+                  );
+                  return reward.next;
                 });
-                postToPublish = {
-                  ...post,
-                  mediaUrl: signed.ok && typeof signed.data?.signed_url === 'string'
-                    ? signed.data.signed_url
-                    : null,
-                };
               }
-
+              setPreselectedSoundId(null);
+              if (verifiedPost.visibility === 'public') {
+                setPinnedTopPostId(verifiedPost.id);
+                setFeedResetSignal((n) => n + 1);
+                setActiveTab('home');
+                setTimeout(() => {
+                  setToast(
+                    verifiedPost.mediaType === 'VIDEO'
+                      ? 'Video uploaded, verified & published to Home feed!'
+                      : 'Post published to Home feed!',
+                  );
+                }, 0);
+              } else {
+                setViewedProfileUid(null);
+                setProfileSubView('profile');
+                setActiveTab('profile');
+                setTimeout(() => {
+                  setToast(
+                    verifiedPost.visibility === 'private'
+                      ? 'Saved as Private — visible in your Profile (not public Home feed).'
+                      : 'Saved for Followers — visible in your Profile (not public Home feed).',
+                  );
+                }, 0);
+              }
+              if (isSupabaseConfigured) {
+                void refreshProductionPosts({ preservePost: verifiedPost });
+              }
+            }}
+            onPublish={(post) => {
               let earnedNet = 0;
+              let createdPostId: string | null = null;
               setStore((prev) => {
-                const withPost = createPostData(prev, uid, postToPublish);
+                const withPost = createPostData(prev, uid, post);
                 const newPostId = withPost.posts[0]?.id;
+                if (newPostId && withPost.posts.length > prev.posts.length) {
+                  createdPostId = newPostId;
+                }
                 if (post.soundId && newPostId && withPost.posts.length > prev.posts.length) {
                   const reward = claimSoundUseRewardData(
                     withPost,
@@ -2001,25 +2014,48 @@ export function App() {
                     post.soundId,
                     newPostId,
                   );
-                  if (reward.rewarded) earnedNet = reward.netUsd;
+                  if (reward.rewarded) {
+                    earnedNet = reward.netUsd;
+                  }
                   return reward.next;
                 }
                 return withPost;
               });
               setPreselectedSoundId(null);
-              setActiveTab('home');
-              setToast(earnedNet > 0
-                ? `Published! You earned +${earnedNet.toFixed(2)} net from sound!`
-                : 'Published to Talent Unbound!');
-              return true;
+              if (post.visibility === 'public') {
+                if (createdPostId) setPinnedTopPostId(createdPostId);
+                setFeedResetSignal((n) => n + 1);
+                setActiveTab('home');
+                setTimeout(() => {
+                  setToast(
+                    earnedNet > 0
+                      ? `Published! You earned +$${earnedNet.toFixed(2)} net from sound!`
+                      : 'Published to Home feed!',
+                  );
+                }, 0);
+              } else {
+                setViewedProfileUid(null);
+                setProfileSubView('profile');
+                setActiveTab('profile');
+                setTimeout(() => {
+                  setToast(
+                    post.visibility === 'private'
+                      ? 'Saved as Private in your Profile (not public Home feed).'
+                      : 'Saved for Followers in your Profile (not public Home feed).',
+                  );
+                }, 0);
+              }
             }}
             onToast={setToast}
           />
         )}
 
-        {/* Snackbar Toast */}
+        {/* Snackbar Toast (safe-area aware below notch/punch-hole) */}
         {toast && (
-          <div className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#ec008c]/40 bg-[#1a0d29]/95 px-4 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-md">
+          <div
+            className="pointer-events-none fixed left-1/2 z-50 max-w-[calc(100vw-24px)] -translate-x-1/2 truncate rounded-full border border-[#ec008c]/40 bg-[#1a0d29]/95 px-4 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-md"
+            style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+          >
             {toast}
           </div>
         )}
@@ -2100,7 +2136,7 @@ export function App() {
       {/* CHAT WITH TU (AI Support) & CHAT TO HUMAN (Live Team) */}
       {showSupportMode && !isGuest && (
         <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/95">
-          <div className="h-full w-full max-w-[460px] bg-black sm:h-[94dvh] sm:max-h-[900px] sm:rounded-[36px] sm:border sm:border-[#a855f7]/30 overflow-hidden">
+          <div className="h-[100dvh] w-full max-w-[720px] bg-black overflow-hidden">
             <SupportCenterView
               initialMode={showSupportMode}
               myUserId={uid}
@@ -2133,6 +2169,57 @@ export function App() {
             />
           </div>
         </div>
+      )}
+      {/* Direct Shared Video Landing Page (/video/:id & /talent-unbound/video/:id) */}
+      {sharedLandingVideoId && !showSplash && (
+        <SharedVideoLanding
+          videoId={sharedLandingVideoId}
+          localPosts={visiblePublicPosts}
+          comments={store.comments[sharedLandingVideoId] ?? []}
+          liked={likedPostIds.includes(sharedLandingVideoId)}
+          following={Boolean(
+            visiblePublicPosts.find((p) => p.id === sharedLandingVideoId) &&
+              followedUids.includes(
+                visiblePublicPosts.find((p) => p.id === sharedLandingVideoId)!.authorId,
+              ),
+          )}
+          accessToken={supabaseAccessToken}
+          isGuest={isGuest}
+          onBackToApp={closeSharedVideoLanding}
+          onOpenCreator={(creatorUid) => {
+            closeSharedVideoLanding();
+            openCreatorProfile(creatorUid);
+          }}
+          onLike={(postId) => {
+            if (!requireAuthOrPrompt({ type: 'LIKE_POST', postId })) return;
+            setStore((prev) =>
+              recordWatchHistoryData(likePostData(prev, uid, postId), uid, postId),
+            );
+          }}
+          onFollow={(targetUid) => {
+            if (!requireAuthOrPrompt({ type: 'FOLLOW_CREATOR', targetUid })) return;
+            setStore((prev) => followCreatorData(prev, uid, targetUid));
+            setToast('Follow updated!');
+          }}
+          onAddComment={(postId, text) => {
+            if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
+            setStore((prev) =>
+              recordWatchHistoryData(addCommentData(prev, uid, postId, text), uid, postId),
+            );
+          }}
+          onShare={(post) => setShareSheetPost(post)}
+        />
+      )}
+
+      {/* Global Video Share Sheet */}
+      {shareSheetPost && (
+        <VideoShareSheet
+          post={shareSheetPost}
+          accessToken={supabaseAccessToken}
+          onClose={() => setShareSheetPost(null)}
+          onShareCountUpdated={handleShareCountUpdated}
+          onToast={setToast}
+        />
       )}
     </div>
   );

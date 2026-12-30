@@ -172,18 +172,18 @@ export function SettingsDetailView({
   const deactivated = Boolean(privateAccount?.deactivated);
 
   return (
-    <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
-      <div className="flex items-center justify-between px-4 pt-5 pb-3">
+    <div className="tu-scroll-page h-full w-full bg-black text-white no-scrollbar">
+      <div className="tu-safe-header flex items-center justify-between pb-3">
         <button
           type="button"
           onClick={onBack}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+          className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
           aria-label="Back"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
-        <h1 className="font-display text-lg font-bold">{titles[detailKey]}</h1>
-        <div className="w-9" />
+        <h1 className="font-display font-bold truncate" style={{ fontSize: 'var(--tu-text-username)' }}>{titles[detailKey]}</h1>
+        <div className="min-w-[48px]" />
       </div>
 
       <div className="space-y-4 px-4">

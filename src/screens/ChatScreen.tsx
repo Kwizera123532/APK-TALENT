@@ -132,14 +132,15 @@ export function ChatScreen({
     return (
       <div className="flex h-full w-full flex-col bg-black text-white">
         {/* Thread Header */}
-        <div className="tu-header-glow relative flex items-center gap-3 px-4 pt-4 pb-3 border-b border-white/10">
+        <div className="tu-header-glow tu-safe-header relative flex items-center gap-3 pb-3 border-b border-white/10">
           <button
             type="button"
             onClick={() => {
               setShowThreadMenu(false);
               onSelectConversation(null);
             }}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 hover:bg-white/15 cursor-pointer"
+            className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-black/40 hover:bg-white/15 cursor-pointer"
+            aria-label="Back"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
@@ -228,7 +229,14 @@ export function ChatScreen({
         </div>
 
         {/* Composer */}
-        <div className="flex items-center gap-2 border-t border-white/10 bg-[#0b0514] px-3 pt-3 pb-24">
+        <div
+          className="flex items-center gap-2 border-t border-white/10 bg-[#0b0514] px-3 pt-3"
+          style={{
+            paddingBottom: 'calc(var(--tu-nav-total) + 8px)',
+            paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
+            paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
+          }}
+        >
           <button
             type="button"
             onClick={() => {
@@ -304,9 +312,12 @@ export function ChatScreen({
   );
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-black pb-24 text-white">
+    <div
+      className="flex h-full w-full flex-col overflow-hidden bg-black text-white"
+      style={{ paddingBottom: 'var(--tu-nav-total)' }}
+    >
       {/* Top Purple Glow Tabs Header */}
-      <div className="tu-header-glow px-4 pt-4 pb-3">
+      <div className="tu-header-glow tu-safe-header pb-3">
         <div className="flex items-center justify-between gap-2 pb-1">
           <div className="flex items-center gap-2">
             {onBack && (

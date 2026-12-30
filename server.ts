@@ -67,11 +67,11 @@ async function startServer() {
     );
     const supabaseServiceConfigured = Boolean((process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim());
     const r2Configured = Boolean(
-      (process.env.R2_ACCOUNT_ID ?? '').trim() &&
+      (process.env.CLOUDFLARE_ACCOUNT_ID ?? '').trim() &&
         (process.env.R2_ACCESS_KEY_ID ?? '').trim() &&
         (process.env.R2_SECRET_ACCESS_KEY ?? '').trim() &&
         (process.env.R2_BUCKET_NAME ?? '').trim() &&
-        (process.env.R2_PUBLIC_BASE_URL ?? '').trim(),
+        (process.env.R2_ENDPOINT ?? '').trim(),
     );
     const paymentWebhookConfigured = Boolean(
       (process.env.TU_PAYMENT_WEBHOOK_SECRET ?? '').trim() ||
@@ -83,6 +83,7 @@ async function startServer() {
         (process.env.LIVEKIT_API_SECRET ?? '').trim(),
     );
     const aiSupportConfigured = Boolean((process.env.GEMINI_API_KEY ?? '').trim());
+    const emailConfigured = Boolean((process.env.RESEND_API_KEY ?? '').trim());
     const livePaymentsFlag = isLiveFlag('TU_LIVE_PAYMENTS_ENABLED');
     const livePayoutsFlag = isLiveFlag('TU_LIVE_PAYOUTS_ENABLED');
     const livePaymentsEnabled = Boolean(paypal.configured && paymentWebhookConfigured && livePaymentsFlag);
@@ -103,6 +104,7 @@ async function startServer() {
       livePayoutsEnabled,
       liveStreamingEnabled: liveKitConfigured,
       aiSupportConfigured,
+      emailConfigured,
       missingForPayments: [
         ...(!paypal.configured ? ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET'] : []),
         ...(!paymentWebhookConfigured ? ['TU_PAYMENT_WEBHOOK_SECRET (or TU_PAYPAL_WEBHOOK_ID)'] : []),
@@ -203,14 +205,176 @@ async function startServer() {
     });
   });
 
+  const OFFICIAL_SHARE_BASE_URL = 'https://www.grseirefugeesports.org/talent-unbound';
+  const SUPABASE_SHARE_FN_URL =
+    'https://zrrswraouvjceoacrkhw.supabase.co/functions/v1/tu-video-share';
+  const SAFE_SHARE_VIDEO_ID_RE = /^[a-zA-Z0-9_-]{3,80}$/;
+
+  function escapeHtmlMeta(raw: string): string {
+    return String(raw ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function injectOpenGraphTags(
+    html: string,
+    meta: {
+      title: string;
+      description: string;
+      image: string;
+      url: string;
+      type: 'video.other' | 'website';
+      noindex?: boolean;
+    },
+  ): string {
+    const t = escapeHtmlMeta(meta.title);
+    const d = escapeHtmlMeta(meta.description);
+    const img = escapeHtmlMeta(meta.image);
+    const u = escapeHtmlMeta(meta.url);
+    const ogType = escapeHtmlMeta(meta.type);
+    const robotsTag = meta.noindex ? '\n    <meta name="robots" content="noindex, nofollow" />' : '';
+    const block = [
+      `<title>${t}</title>`,
+      `<meta name="description" content="${d}" />`,
+      `<meta property="og:title" content="${t}" />`,
+      `<meta property="og:description" content="${d}" />`,
+      `<meta property="og:image" content="${img}" />`,
+      `<meta property="og:url" content="${u}" />`,
+      `<meta property="og:type" content="${ogType}" />`,
+      `<meta name="twitter:card" content="summary_large_image" />`,
+      `<meta name="twitter:title" content="${t}" />`,
+      `<meta name="twitter:description" content="${d}" />`,
+      `<meta name="twitter:image" content="${img}" />`,
+      `<link rel="canonical" href="${u}" />`,
+    ].join('\n    ') + robotsTag;
+
+    const stripped = html
+      .replace(/<title>[\s\S]*?<\/title>/i, '')
+      .replace(/<meta[^>]+(?:name|property)=["'](?:description|og:title|og:description|og:image|og:url|og:type|twitter:card|twitter:title|twitter:description|twitter:image)["'][^>]*>/gi, '');
+
+    return stripped.replace('</head>', `    ${block}\n  </head>`);
+  }
+
+  async function resolveVideoOgMetadata(videoId: string): Promise<{
+    httpStatus: number;
+    meta: {
+      title: string;
+      description: string;
+      image: string;
+      url: string;
+      type: 'video.other' | 'website';
+      noindex?: boolean;
+    };
+  }> {
+    const shareUrl = `${OFFICIAL_SHARE_BASE_URL}/video/${encodeURIComponent(videoId)}`;
+    const fallbackImage = `${OFFICIAL_SHARE_BASE_URL}/pwa-512x512.png`;
+    if (!SAFE_SHARE_VIDEO_ID_RE.test(videoId) || videoId.includes('..')) {
+      return {
+        httpStatus: 404,
+        meta: {
+          title: 'Video Not Found | Talent Unbound',
+          description: 'This video link is invalid or unavailable on Talent Unbound.',
+          image: fallbackImage,
+          url: OFFICIAL_SHARE_BASE_URL,
+          type: 'website',
+          noindex: true,
+        },
+      };
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const upstream = await fetch(
+        `${SUPABASE_SHARE_FN_URL}?videoId=${encodeURIComponent(videoId)}&format=json`,
+        { signal: controller.signal, headers: { Accept: 'application/json' } },
+      );
+      clearTimeout(timer);
+
+      if (upstream.status === 403 || upstream.status === 404) {
+        return {
+          httpStatus: upstream.status,
+          meta: {
+            title: 'Video Unavailable | Talent Unbound',
+            description: 'This video is private, deleted, or unavailable on Talent Unbound.',
+            image: fallbackImage,
+            url: shareUrl,
+            type: 'website',
+            noindex: true,
+          },
+        };
+      }
+      if (upstream.ok) {
+        const data = (await upstream.json()) as {
+          ok?: boolean;
+          og?: { title?: string; description?: string; imageUrl?: string; url?: string };
+        };
+        if (data?.ok && data.og) {
+          const safeImg =
+            typeof data.og.imageUrl === 'string' && /^https:\/\//i.test(data.og.imageUrl)
+              ? data.og.imageUrl
+              : fallbackImage;
+          return {
+            httpStatus: 200,
+            meta: {
+              title: String(data.og.title || 'Talent Unbound').slice(0, 120),
+              description: String(data.og.description || 'Watch on Talent Unbound.').slice(0, 180),
+              image: safeImg,
+              url: shareUrl,
+              type: 'video.other',
+            },
+          };
+        }
+      }
+    } catch {
+      // Upstream timeout or Edge Function not deployed yet: serve clean default OG tags
+    }
+
+    return {
+      httpStatus: 200,
+      meta: {
+        title: 'Watch on Talent Unbound',
+        description: 'Discover short-form videos, creators, and LIVE shows on Talent Unbound.',
+        image: fallbackImage,
+        url: shareUrl,
+        type: 'video.other',
+      },
+    };
+  }
+
+  const fs = await import('node:fs/promises');
+
   if (!isProduction) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
+
+    app.get(['/video/:videoId', '/talent-unbound/video/:videoId'], async (req: Request, res: Response) => {
+      const videoId = String(req.params.videoId ?? '').trim();
+      const { httpStatus, meta } = await resolveVideoOgMetadata(videoId);
+      const rawHtml = await fs.readFile(path.resolve(__dirname, 'index.html'), 'utf-8');
+      const transformed = await vite.transformIndexHtml(req.originalUrl, injectOpenGraphTags(rawHtml, meta));
+      res.status(httpStatus).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(transformed);
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
+    const distHtml = await fs.readFile(path.join(distPath, 'index.html'), 'utf-8');
+
+    app.get(['/video/:videoId', '/talent-unbound/video/:videoId'], async (req: Request, res: Response) => {
+      const videoId = String(req.params.videoId ?? '').trim();
+      const { httpStatus, meta } = await resolveVideoOgMetadata(videoId);
+      res
+        .status(httpStatus)
+        .set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=120' })
+        .send(injectOpenGraphTags(distHtml, meta));
+    });
+
     app.use(express.static(distPath));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));

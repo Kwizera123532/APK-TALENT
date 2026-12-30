@@ -1,177 +1,644 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from "npm:@aws-sdk/client-s3@3.750.0";
-import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3.750.0";
+import {
+  ROLE_RANK,
+  getAdminClient,
+  getCorsHeaders,
+  getUserRoleState,
+  jsonResponse,
+  verifyAuthenticatedUser,
+} from '../_shared/security.ts';
+import {
+  ALLOWED_R2_THUMBNAIL_CONTENT_TYPES,
+  ALLOWED_R2_VIDEO_CONTENT_TYPES,
+  R2_MAX_THUMBNAIL_BYTES,
+  R2_MAX_VIDEO_BYTES,
+  R2_MAX_VIDEO_DURATION_SECONDS,
+  R2_PRESIGN_PLAYBACK_EXPIRES_SECONDS,
+  R2_PRESIGN_UPLOAD_EXPIRES_SECONDS,
+  createR2PresignedGetUrl,
+  createR2PresignedPutUrl,
+  deleteR2Object,
+  headR2Object,
+  isSafeR2ObjectKey,
+  resolveR2EndpointHost,
+} from '../_shared/r2Signer.ts';
 
-const FREE_MAX_BYTES = 100 * 1024 * 1024;
-const PREMIUM_MAX_BYTES = 100 * 1024 * 1024; // Hard platform maximum for every account
-const FREE_MAX_SECONDS = 180;
-const PREMIUM_MAX_SECONDS = 180;
-const ALLOWED_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime", "video/x-m4v", "video/3gpp"]);
-const EXTENSIONS: Record<string, string> = {
-  "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
-  "video/x-m4v": "m4v", "video/3gpp": "3gp",
-};
+/**
+ * TALENT UNBOUND — Private Cloudflare R2 Media Gateway (`tu-r2-media`)
+ *
+ * The ONLY backend gateway for the private Cloudflare R2 bucket (`talent-unbound-videos`).
+ * Uses the exact existing Supabase Edge Function Secrets:
+ *   - CLOUDFLARE_ACCOUNT_ID
+ *   - R2_ACCESS_KEY_ID
+ *   - R2_SECRET_ACCESS_KEY
+ *   - R2_BUCKET_NAME
+ *   - R2_ENDPOINT
+ *
+ * No public bucket access and NO R2_PUBLIC_BASE_URL / VITE_R2_PUBLIC_BASE_URL required.
+ * Enforces max 100 MB video size and max 180-second duration.
+ *
+ * Supported POST actions:
+ *   - `presign_upload`   (auth required)  -> signed PUT URL for video + optional thumbnail
+ *   - `verify_upload`    (auth required)  -> server HEAD check confirming object exists & valid
+ *   - `create_post`      (auth required)  -> server HEAD verify + insert into public.tu_posts
+ *   - `presign_playback` (public for public tu_posts; auth for owner/moderator private posts)
+ *   - `delete_media`     (auth owner or admin+) -> delete private R2 object
+ */
 
-function responseHeaders(origin: string | null) {
-  const allowed = new Set([
-    "https://www.grseirefugeesports.org",
-    "https://grseirefugeesports.org",
-    "http://localhost:5173",
-    "https://localhost",
-    "capacitor://localhost",
-    "ionic://localhost",
-  ]);
-  const h: Record<string, string> = {
-    "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Vary": "Origin",
-  };
-  if (origin && allowed.has(origin)) h["Access-Control-Allow-Origin"] = origin;
-  return h;
+interface R2Config {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucketName: string;
+  endpoint: string;
 }
 
-function getS3() {
-  const account = Deno.env.get("CLOUDFLARE_ACCOUNT_ID");
-  const accessKeyId = Deno.env.get("R2_ACCESS_KEY_ID");
-  const secretAccessKey = Deno.env.get("R2_SECRET_ACCESS_KEY");
-  const endpoint = Deno.env.get("R2_ENDPOINT");
-  const bucket = Deno.env.get("R2_BUCKET_NAME");
-  if (!account || !accessKeyId || !secretAccessKey || !endpoint || !bucket) {
-    throw new Error("R2 is not configured");
+function readR2Config(): { config: R2Config | null; missing: string[] } {
+  const accountId = (Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? '').trim();
+  const accessKeyId = (Deno.env.get('R2_ACCESS_KEY_ID') ?? '').trim();
+  const secretAccessKey = (Deno.env.get('R2_SECRET_ACCESS_KEY') ?? '').trim();
+  const bucketName = (Deno.env.get('R2_BUCKET_NAME') ?? '').trim();
+  const endpoint = (Deno.env.get('R2_ENDPOINT') ?? '').trim();
+
+  const missing: string[] = [];
+  if (!accountId) missing.push('CLOUDFLARE_ACCOUNT_ID');
+  if (!accessKeyId) missing.push('R2_ACCESS_KEY_ID');
+  if (!secretAccessKey) missing.push('R2_SECRET_ACCESS_KEY');
+  if (!bucketName) missing.push('R2_BUCKET_NAME');
+  if (!endpoint) missing.push('R2_ENDPOINT');
+
+  if (missing.length > 0) {
+    return { config: null, missing };
   }
-  const expectedEndpoint = `https://${account}.r2.cloudflarestorage.com`;
-  if (endpoint.replace(/\/$/, "") !== expectedEndpoint) {
-    throw new Error("R2 endpoint does not match the configured Cloudflare account");
-  }
+
   return {
-    bucket,
-    client: new S3Client({
-      region: "auto",
-      endpoint,
-      forcePathStyle: true,
-      credentials: { accessKeyId, secretAccessKey },
-    }),
+    config: { accountId, accessKeyId, secretAccessKey, bucketName, endpoint },
+    missing: [],
   };
+}
+
+function isOwnedByUser(objectKey: string, userId: string): boolean {
+  return (
+    objectKey.startsWith(`videos/${userId}/`) ||
+    objectKey.startsWith(`thumbnails/${userId}/`)
+  );
+}
+
+function sanitizeHashtags(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return ['#TalentUnbound'];
+  const cleaned = raw
+    .map((t) => String(t ?? '').trim())
+    .filter((t) => t.length > 0 && t.length <= 48)
+    .map((t) => (t.startsWith('#') ? t : `#${t}`))
+    .slice(0, 20);
+  return cleaned.length > 0 ? cleaned : ['#TalentUnbound'];
 }
 
 Deno.serve(async (req: Request) => {
-  const origin = req.headers.get("origin");
-  const headers = responseHeaders(origin);
-  const allowedOrigins = new Set([
-    "https://www.grseirefugeesports.org", "https://grseirefugeesports.org",
-    "http://localhost:5173", "https://localhost", "capacitor://localhost", "ionic://localhost",
-  ]);
-  if (req.method === "OPTIONS") return new Response("ok", { headers });
-  if (req.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405, headers });
-  if (origin && !allowedOrigins.has(origin)) return Response.json({ error: "Origin not allowed" }, { status: 403, headers });
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: getCorsHeaders(req) });
+  }
+  if (req.method !== 'POST') {
+    return jsonResponse(req, 405, { ok: false, error: 'Method not allowed. Use POST.' });
+  }
 
-  const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
-  if (!token) return Response.json({ error: "Authentication required" }, { status: 401, headers });
+  let admin;
+  try {
+    admin = getAdminClient();
+  } catch {
+    return jsonResponse(req, 500, { ok: false, error: 'Server Supabase configuration is unavailable.' });
+  }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
-  if (!supabaseUrl || !anonKey) return Response.json({ error: "Authentication service unavailable" }, { status: 503, headers });
-  const userClient = createClient(supabaseUrl, anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
-  });
-  const { data: authData, error: authError } = await userClient.auth.getUser(token);
-  if (authError || !authData.user) return Response.json({ error: "Invalid or expired session" }, { status: 401, headers });
-
-  let body: Record<string, unknown>;
-  try { body = await req.json(); } catch { return Response.json({ error: "Invalid JSON" }, { status: 400, headers }); }
+  const { config: r2, missing } = readR2Config();
+  if (!r2) {
+    return jsonResponse(req, 503, {
+      ok: false,
+      code: 'R2_SECRETS_MISSING',
+      missingSecrets: missing,
+      error: `Private Cloudflare R2 is missing required Supabase Edge Function secret(s): ${missing.join(', ')}. Add them once in Supabase Edge Function Secrets for project zrrswraouvjceoacrkhw.`,
+    });
+  }
 
   try {
-    const { client, bucket } = getS3();
-    const userId = authData.user.id;
-    const action = body.action;
-
-    if (action === "get-policy") {
-      const { data: policy, error: policyError } = await userClient.rpc("tu_get_video_upload_policy");
-      if (policyError || !policy) return Response.json({ error: "Could not load your video plan limits" }, { status: 503, headers });
-      return Response.json(policy, { status: 200, headers: { ...headers, "Cache-Control": "no-store" } });
-    }
-
-    if (action === "presign-upload") {
-      const contentType = typeof body.content_type === "string" ? body.content_type.toLowerCase() : "";
-      const size = Number(body.size_bytes);
-      const duration = Number(body.duration_seconds);
-      if (!ALLOWED_TYPES.has(contentType)) return Response.json({ error: "Unsupported video format" }, { status: 415, headers });
-      const { data: policy, error: policyError } = await userClient.rpc("tu_get_video_upload_policy");
-      if (policyError || !policy) return Response.json({ error: "Could not verify your video plan limits" }, { status: 503, headers });
-      const maxBytes = Number(policy.max_bytes);
-      const maxSeconds = Number(policy.max_duration_seconds);
-      if (!Number.isSafeInteger(size) || size < 1 || size > maxBytes) return Response.json({ error: policy.premium ? "Video exceeds the 100 MB maximum upload size" : "Videos must be 100 MB or smaller" }, { status: 413, headers });
-      if (!Number.isFinite(duration) || duration <= 0 || duration > maxSeconds) return Response.json({ error: policy.premium ? "Videos must be 3 minutes or shorter" : "Videos must be 3 minutes or shorter" }, { status: 400, headers });
-      if (!policy.premium && Number(policy.uploads_remaining_today ?? 0) <= 0) return Response.json({ error: "You have reached the daily limit of 3 videos. Upgrade to Premium for unlimited uploads." }, { status: 429, headers });
-      const key = `${userId}/videos/${crypto.randomUUID()}.${EXTENSIONS[contentType]}`;
-      const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, ContentLength: size });
-      const uploadUrl = await getSignedUrl(client, command, { expiresIn: 300 });
-      return Response.json({
-        upload_url: uploadUrl,
-        object_key: key,
-        media_path: `r2:${key}`,
-        method: "PUT",
-        required_headers: { "Content-Type": contentType },
-        expires_in: 300,
-        max_bytes: maxBytes,
-        max_duration_seconds: maxSeconds,
-        premium: Boolean(policy.premium),
-        uploads_remaining_today: policy.uploads_remaining_today ?? null,
-      }, { status: 200, headers: { ...headers, "Cache-Control": "no-store" } });
-    }
-
-    if (action === "verify-upload") {
-      const key = typeof body.object_key === "string" ? body.object_key : "";
-      if (!key.startsWith(`${userId}/videos/`) || key.includes("..") || key.length > 512) {
-        return Response.json({ error: "Invalid upload object key" }, { status: 400, headers });
-      }
-      const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-      const size = Number(head.ContentLength ?? 0);
-      const type = String(head.ContentType ?? "").toLowerCase();
-      if (size < 1 || size > PREMIUM_MAX_BYTES || !ALLOWED_TYPES.has(type)) {
-        await client.send(new (await import("npm:@aws-sdk/client-s3@3.750.0")).DeleteObjectCommand({ Bucket: bucket, Key: key }));
-        return Response.json({ error: "Uploaded video exceeds 100 MB or has an unsupported format" }, { status: 422, headers });
-      }
-      const duration = Number(body.duration_seconds);
-      const { data: quota, error: quotaError } = await userClient.rpc("tu_consume_video_upload_quota", {
-        p_object_key: key,
-        p_size_bytes: size,
-        p_duration_seconds: duration,
-      });
-      if (quotaError || !quota?.ok) {
-        await client.send(new (await import("npm:@aws-sdk/client-s3@3.750.0")).DeleteObjectCommand({ Bucket: bucket, Key: key }));
-        const message = quotaError?.message?.includes("Daily video upload limit")
-          ? "Daily video upload limit reached (3 videos). Upgrade to Premium for unlimited uploads."
-          : quotaError?.message?.includes("duration")
-            ? "Video duration exceeds the 180-second maximum."
-            : quotaError?.message?.includes("size")
-              ? "Video size exceeds the 100 MB maximum."
-              : "Could not confirm video upload quota.";
-        return Response.json({ error: message }, { status: quotaError?.message?.includes("Daily video upload limit") ? 429 : 422, headers });
-      }
-      return Response.json({ ok: true, media_path: `r2:${key}`, size_bytes: size, content_type: type, quota }, { status: 200, headers: { ...headers, "Cache-Control": "no-store" } });
-    }
-
-    if (action === "presign-read") {
-      const postId = typeof body.post_id === "string" ? body.post_id : "";
-      if (!postId || postId.length > 64) return Response.json({ error: "A valid post_id is required" }, { status: 400, headers });
-      const { data: post, error } = await userClient.from("tu_posts").select("media_path, author_id").eq("id", postId).maybeSingle();
-      if (error || !post) return Response.json({ error: "Post not found or not accessible" }, { status: 404, headers });
-      const mediaPath = typeof post.media_path === "string" ? post.media_path : "";
-      const ownerId = typeof post.author_id === "string" ? post.author_id : "";
-      if (!mediaPath.startsWith("r2:") || !ownerId) return Response.json({ error: "This post does not use R2 media" }, { status: 404, headers });
-      const key = mediaPath.slice(3);
-      if (!key.startsWith(`${ownerId}/videos/`) || key.includes("..")) return Response.json({ error: "Invalid media reference" }, { status: 400, headers });
-      const readUrl = await getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: 900 });
-      return Response.json({ signed_url: readUrl, expires_in: 900 }, { status: 200, headers: { ...headers, "Cache-Control": "no-store" } });
-    }
-
-    return Response.json({ error: "Unknown action" }, { status: 400, headers });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Unexpected storage error";
-    const safeMessage = message.includes("not configured") || message.includes("endpoint does not match")
-      ? message : "R2 operation failed; verify the bucket credentials and permissions";
-    return Response.json({ error: safeMessage }, { status: 503, headers });
+    resolveR2EndpointHost(r2.accountId, r2.endpoint);
+  } catch (err) {
+    return jsonResponse(req, 503, {
+      ok: false,
+      code: 'R2_ENDPOINT_INVALID',
+      error: err instanceof Error ? err.message : 'Invalid R2_ENDPOINT configuration.',
+    });
   }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResponse(req, 400, { ok: false, error: 'Invalid JSON request body.' });
+  }
+
+  const action = String(body.action ?? '').trim().toLowerCase();
+
+  // ---------------------------------------------------------------------------
+  // 1. PRESIGN PLAYBACK (public for public tu_posts; auth for owner/moderator)
+  // ---------------------------------------------------------------------------
+  if (action === 'presign_playback') {
+    const objectKey = String(body.objectKey ?? body.videoKey ?? '').trim();
+    if (!isSafeR2ObjectKey(objectKey)) {
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'INVALID_OBJECT_KEY',
+        error: 'Invalid private R2 media key.',
+      });
+    }
+
+    const caller = await verifyAuthenticatedUser(req, admin);
+    const callerRole = caller ? await getUserRoleState(admin, caller.userId) : null;
+    const isMod = Boolean(
+      callerRole && !callerRole.suspended && ROLE_RANK[callerRole.role] >= ROLE_RANK.MODERATOR,
+    );
+    const isOwner = Boolean(caller && isOwnedByUser(objectKey, caller.userId));
+
+    // Non-owner, non-moderator requests MUST correspond to a public, non-removed tu_posts row
+    if (!isOwner && !isMod) {
+      const col = objectKey.startsWith('thumbnails/') ? 'thumbnail_key' : 'media_key';
+      const { data: postRow, error: postErr } = await admin
+        .from('tu_posts')
+        .select('*')
+        .eq(col, objectKey)
+        .maybeSingle();
+
+      const rowObj = (postRow && typeof postRow === 'object' ? postRow : null) as Record<string, unknown> | null;
+      const vis = String(rowObj?.visibility ?? '').trim().toLowerCase();
+      const modStatus = String(rowObj?.moderation_status ?? '').trim().toUpperCase();
+      const isRemoved =
+        rowObj?.removed_by_moderation === true ||
+        modStatus === 'REMOVED' ||
+        modStatus === 'HIDDEN';
+
+      if (postErr || !rowObj || vis !== 'public' || isRemoved) {
+        return jsonResponse(req, 403, {
+          ok: false,
+          code: 'PLAYBACK_FORBIDDEN',
+          error: 'This private video is not publicly available for playback.',
+        });
+      }
+    }
+
+    try {
+      const signed = await createR2PresignedGetUrl({
+        accountId: r2.accountId,
+        accessKeyId: r2.accessKeyId,
+        secretAccessKey: r2.secretAccessKey,
+        bucketName: r2.bucketName,
+        endpoint: r2.endpoint,
+        objectKey,
+        expiresInSeconds: R2_PRESIGN_PLAYBACK_EXPIRES_SECONDS,
+      });
+
+      return jsonResponse(req, 200, {
+        ok: true,
+        objectKey,
+        playbackUrl: signed.downloadUrl,
+        expiresInSeconds: signed.expiresInSeconds,
+        expiresAt: Date.now() + signed.expiresInSeconds * 1000,
+      });
+    } catch (err) {
+      console.error('tu-r2-media playback sign error:', err instanceof Error ? err.message : 'unknown');
+      return jsonResponse(req, 500, { ok: false, error: 'Failed to sign private playback URL.' });
+    }
+  }
+
+  // All remaining actions require a verified Supabase Auth user in good standing.
+  const user = await verifyAuthenticatedUser(req, admin);
+  if (!user) {
+    return jsonResponse(req, 401, {
+      ok: false,
+      code: 'AUTH_REQUIRED',
+      error: 'Authentication required for private Cloudflare R2 uploads and management.',
+    });
+  }
+
+  const roleState = await getUserRoleState(admin, user.userId);
+  if (roleState.suspended) {
+    return jsonResponse(req, 403, {
+      ok: false,
+      code: 'ACCOUNT_SUSPENDED',
+      error: 'Your account is suspended from uploading or modifying media.',
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. PRESIGN UPLOAD (100 MB & 180s limits enforced strictly server-side)
+  // ---------------------------------------------------------------------------
+  if (action === 'presign_upload') {
+    const contentType = String(body.contentType ?? '').trim().toLowerCase();
+    const videoExt = ALLOWED_R2_VIDEO_CONTENT_TYPES[contentType];
+    if (!videoExt) {
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'INVALID_VIDEO_TYPE',
+        error: 'Unsupported video format. Please upload an MP4, MOV, or WebM video.',
+      });
+    }
+
+    const fileSizeBytes = Number(body.fileSizeBytes);
+    if (!Number.isFinite(fileSizeBytes) || fileSizeBytes <= 0) {
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'INVALID_FILE_SIZE',
+        error: 'Video file size must be greater than 0 bytes.',
+      });
+    }
+    if (fileSizeBytes > R2_MAX_VIDEO_BYTES) {
+      const sizeMb = (fileSizeBytes / (1024 * 1024)).toFixed(1);
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'VIDEO_TOO_LARGE',
+        error: `Video is ${sizeMb} MB, which exceeds the 100 MB maximum upload limit.`,
+      });
+    }
+
+    const durationSeconds = Number(body.durationSeconds);
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'INVALID_DURATION',
+        error: 'Valid video duration is required (maximum 180 seconds).',
+      });
+    }
+    if (durationSeconds > R2_MAX_VIDEO_DURATION_SECONDS) {
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'VIDEO_TOO_LONG',
+        error: `Video is ${Math.ceil(durationSeconds)}s long, which exceeds the 180-second maximum limit.`,
+      });
+    }
+
+    const videoId = crypto.randomUUID();
+    const videoKey = `videos/${user.userId}/${videoId}.${videoExt}`;
+
+    let thumbnailKey: string | null = null;
+    let thumbnailContentType: string | null = null;
+    if (body.thumbnailContentType) {
+      const rawThumb = String(body.thumbnailContentType).trim().toLowerCase();
+      const thumbExt = ALLOWED_R2_THUMBNAIL_CONTENT_TYPES[rawThumb];
+      const thumbSize = Number(body.thumbnailSizeBytes ?? 0);
+      if (!thumbExt) {
+        return jsonResponse(req, 400, {
+          ok: false,
+          code: 'INVALID_THUMBNAIL_TYPE',
+          error: 'Unsupported thumbnail format. Use JPEG, PNG, or WebP.',
+        });
+      }
+      if (!Number.isFinite(thumbSize) || thumbSize <= 0 || thumbSize > R2_MAX_THUMBNAIL_BYTES) {
+        return jsonResponse(req, 400, {
+          ok: false,
+          code: 'THUMBNAIL_TOO_LARGE',
+          error: 'Thumbnail exceeds the 5 MB maximum upload limit.',
+        });
+      }
+      thumbnailKey = `thumbnails/${user.userId}/${videoId}.${thumbExt}`;
+      thumbnailContentType = rawThumb;
+    }
+
+    try {
+      const videoSigned = await createR2PresignedPutUrl({
+        accountId: r2.accountId,
+        accessKeyId: r2.accessKeyId,
+        secretAccessKey: r2.secretAccessKey,
+        bucketName: r2.bucketName,
+        endpoint: r2.endpoint,
+        objectKey: videoKey,
+        contentType,
+        expiresInSeconds: R2_PRESIGN_UPLOAD_EXPIRES_SECONDS,
+      });
+
+      let thumbnailUploadUrl: string | null = null;
+      if (thumbnailKey && thumbnailContentType) {
+        const thumbSigned = await createR2PresignedPutUrl({
+          accountId: r2.accountId,
+          accessKeyId: r2.accessKeyId,
+          secretAccessKey: r2.secretAccessKey,
+          bucketName: r2.bucketName,
+          endpoint: r2.endpoint,
+          objectKey: thumbnailKey,
+          contentType: thumbnailContentType,
+          expiresInSeconds: R2_PRESIGN_UPLOAD_EXPIRES_SECONDS,
+        });
+        thumbnailUploadUrl = thumbSigned.uploadUrl;
+      }
+
+      return jsonResponse(req, 200, {
+        ok: true,
+        videoUploadUrl: videoSigned.uploadUrl,
+        videoKey,
+        videoContentType: contentType,
+        thumbnailUploadUrl,
+        thumbnailKey,
+        thumbnailContentType,
+        maxBytes: R2_MAX_VIDEO_BYTES,
+        maxDurationSeconds: R2_MAX_VIDEO_DURATION_SECONDS,
+        expiresInSeconds: videoSigned.expiresInSeconds,
+      });
+    } catch (err) {
+      console.error('tu-r2-media presign_upload failed:', err instanceof Error ? err.message : 'unknown');
+      return jsonResponse(req, 500, {
+        ok: false,
+        error: 'Could not generate private Cloudflare R2 upload URL.',
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. VERIFY UPLOAD (server HEAD check against private bucket)
+  // ---------------------------------------------------------------------------
+  if (action === 'verify_upload') {
+    const videoKey = String(body.videoKey ?? '').trim();
+    if (!isSafeR2ObjectKey(videoKey) || !videoKey.startsWith(`videos/${user.userId}/`)) {
+      return jsonResponse(req, 403, {
+        ok: false,
+        code: 'INVALID_OR_FORBIDDEN_KEY',
+        error: 'Video key is invalid or does not belong to your account.',
+      });
+    }
+
+    const videoHead = await headR2Object({
+      accountId: r2.accountId,
+      accessKeyId: r2.accessKeyId,
+      secretAccessKey: r2.secretAccessKey,
+      bucketName: r2.bucketName,
+      endpoint: r2.endpoint,
+      objectKey: videoKey,
+    });
+
+    if (!videoHead.exists) {
+      return jsonResponse(req, 404, {
+        ok: false,
+        code: 'UPLOAD_NOT_FOUND',
+        error: videoHead.error ?? 'Uploaded video was not found in private Cloudflare R2 storage.',
+      });
+    }
+    if (!videoHead.contentLength || videoHead.contentLength <= 0) {
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'EMPTY_OBJECT',
+        error: 'Uploaded video file is empty.',
+      });
+    }
+    if (videoHead.contentLength > R2_MAX_VIDEO_BYTES) {
+      await deleteR2Object({
+        accountId: r2.accountId,
+        accessKeyId: r2.accessKeyId,
+        secretAccessKey: r2.secretAccessKey,
+        bucketName: r2.bucketName,
+        endpoint: r2.endpoint,
+        objectKey: videoKey,
+      });
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'VIDEO_TOO_LARGE',
+        error: 'Uploaded video exceeded the 100 MB limit and was rejected.',
+      });
+    }
+    if (videoHead.contentType && !(videoHead.contentType in ALLOWED_R2_VIDEO_CONTENT_TYPES)) {
+      await deleteR2Object({
+        accountId: r2.accountId,
+        accessKeyId: r2.accessKeyId,
+        secretAccessKey: r2.secretAccessKey,
+        bucketName: r2.bucketName,
+        endpoint: r2.endpoint,
+        objectKey: videoKey,
+      });
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'INVALID_VIDEO_TYPE',
+        error: 'Uploaded file MIME type is not a permitted video format (MP4, MOV, WebM).',
+      });
+    }
+
+    let thumbnailVerified = false;
+    const rawThumbKey = body.thumbnailKey ? String(body.thumbnailKey).trim() : '';
+    let verifiedThumbKey: string | null = null;
+    if (rawThumbKey) {
+      if (isSafeR2ObjectKey(rawThumbKey) && rawThumbKey.startsWith(`thumbnails/${user.userId}/`)) {
+        const thumbHead = await headR2Object({
+          accountId: r2.accountId,
+          accessKeyId: r2.accessKeyId,
+          secretAccessKey: r2.secretAccessKey,
+          bucketName: r2.bucketName,
+          endpoint: r2.endpoint,
+          objectKey: rawThumbKey,
+        });
+        if (
+          thumbHead.exists &&
+          thumbHead.contentLength !== null &&
+          thumbHead.contentLength > 0 &&
+          thumbHead.contentLength <= R2_MAX_THUMBNAIL_BYTES
+        ) {
+          thumbnailVerified = true;
+          verifiedThumbKey = rawThumbKey;
+        }
+      }
+    }
+
+    return jsonResponse(req, 200, {
+      ok: true,
+      verified: true,
+      videoKey,
+      sizeBytes: videoHead.contentLength,
+      contentType: videoHead.contentType,
+      etag: videoHead.etag,
+      thumbnailVerified,
+      thumbnailKey: verifiedThumbKey,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. CREATE POST (server-verified R2 HEAD check + insert into public.tu_posts)
+  // ---------------------------------------------------------------------------
+  if (action === 'create_post') {
+    const videoKey = String(body.videoKey ?? '').trim();
+    if (!isSafeR2ObjectKey(videoKey) || !videoKey.startsWith(`videos/${user.userId}/`)) {
+      return jsonResponse(req, 403, {
+        ok: false,
+        code: 'INVALID_OR_FORBIDDEN_KEY',
+        error: 'Video key is invalid or does not belong to your account.',
+      });
+    }
+
+    const durationSeconds = Number(body.durationSeconds);
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > R2_MAX_VIDEO_DURATION_SECONDS) {
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'INVALID_DURATION',
+        error: `Video duration must be between 1 and ${R2_MAX_VIDEO_DURATION_SECONDS} seconds.`,
+      });
+    }
+
+    // Always re-verify the uploaded object directly in private R2 before inserting a DB post.
+    const videoHead = await headR2Object({
+      accountId: r2.accountId,
+      accessKeyId: r2.accessKeyId,
+      secretAccessKey: r2.secretAccessKey,
+      bucketName: r2.bucketName,
+      endpoint: r2.endpoint,
+      objectKey: videoKey,
+    });
+
+    if (!videoHead.exists || !videoHead.contentLength || videoHead.contentLength <= 0) {
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'UPLOAD_NOT_VERIFIED',
+        error: 'Video could not be verified in private Cloudflare R2 storage.',
+      });
+    }
+    if (videoHead.contentLength > R2_MAX_VIDEO_BYTES) {
+      await deleteR2Object({
+        accountId: r2.accountId,
+        accessKeyId: r2.accessKeyId,
+        secretAccessKey: r2.secretAccessKey,
+        bucketName: r2.bucketName,
+        endpoint: r2.endpoint,
+        objectKey: videoKey,
+      });
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: 'VIDEO_TOO_LARGE',
+        error: 'Uploaded video exceeds the 100 MB limit.',
+      });
+    }
+
+    let verifiedThumbKey: string | null = null;
+    const rawThumbKey = body.thumbnailKey ? String(body.thumbnailKey).trim() : '';
+    if (rawThumbKey && isSafeR2ObjectKey(rawThumbKey) && rawThumbKey.startsWith(`thumbnails/${user.userId}/`)) {
+      const thumbHead = await headR2Object({
+        accountId: r2.accountId,
+        accessKeyId: r2.accessKeyId,
+        secretAccessKey: r2.secretAccessKey,
+        bucketName: r2.bucketName,
+        endpoint: r2.endpoint,
+        objectKey: rawThumbKey,
+      });
+      if (thumbHead.exists && thumbHead.contentLength && thumbHead.contentLength <= R2_MAX_THUMBNAIL_BYTES) {
+        verifiedThumbKey = rawThumbKey;
+      }
+    }
+
+    const caption = String(body.caption ?? '').trim().slice(0, 1000) || 'New video on Talent Unbound';
+    const hashtags = sanitizeHashtags(body.hashtags);
+    const category = String(body.category ?? 'Creator').trim().slice(0, 48) || 'Creator';
+    const rawVis = String(body.visibility ?? 'public').trim().toLowerCase();
+    const visibility =
+      rawVis === 'followers' || rawVis === 'private' ? rawVis : 'public';
+    const allowComments = body.allowComments !== false;
+    const allowDownloads = body.allowDownloads !== false;
+    const monetizedAd = Boolean(body.monetizedAd);
+    const soundTitle = body.soundTitle ? String(body.soundTitle).trim().slice(0, 120) : null;
+    const authorName = String(body.authorName ?? user.email.split('@')[0] ?? 'Creator').trim().slice(0, 80);
+    const authorHandle = String(body.authorHandle ?? '@creator').trim().slice(0, 32);
+    const authorAvatar =
+      typeof body.authorAvatar === 'string' && /^https:\/\//i.test(body.authorAvatar.trim())
+        ? body.authorAvatar.trim().slice(0, 1024)
+        : null;
+
+    const { data: inserted, error: insertErr } = await admin
+      .from('tu_posts')
+      .insert({
+        author_id: user.userId,
+        author_name: authorName,
+        author_handle: authorHandle,
+        author_avatar: authorAvatar,
+        caption,
+        hashtags,
+        sound_title: soundTitle,
+        media_type: 'VIDEO',
+        media_storage_provider: 'cloudflare-r2-private',
+        media_key: videoKey,
+        thumbnail_key: verifiedThumbKey,
+        media_verified: true,
+        media_size_bytes: videoHead.contentLength,
+        media_duration_seconds: Math.round(durationSeconds * 100) / 100,
+        media_content_type: videoHead.contentType,
+        category,
+        visibility,
+        allow_comments: allowComments,
+        allow_downloads: allowDownloads,
+        monetized_ad: monetizedAd,
+      })
+      .select('*')
+      .single();
+
+    if (insertErr || !inserted) {
+      console.error('tu-r2-media tu_posts insert failed:', insertErr?.message ?? 'unknown');
+      return jsonResponse(req, 500, {
+        ok: false,
+        code: 'TU_POSTS_INSERT_FAILED',
+        error: insertErr?.message ?? 'Failed to save post to public.tu_posts.',
+      });
+    }
+
+    const playbackSigned = await createR2PresignedGetUrl({
+      accountId: r2.accountId,
+      accessKeyId: r2.accessKeyId,
+      secretAccessKey: r2.secretAccessKey,
+      bucketName: r2.bucketName,
+      endpoint: r2.endpoint,
+      objectKey: videoKey,
+      expiresInSeconds: R2_PRESIGN_PLAYBACK_EXPIRES_SECONDS,
+    });
+
+    let thumbnailPlaybackUrl: string | null = null;
+    if (verifiedThumbKey) {
+      const thumbSigned = await createR2PresignedGetUrl({
+        accountId: r2.accountId,
+        accessKeyId: r2.accessKeyId,
+        secretAccessKey: r2.secretAccessKey,
+        bucketName: r2.bucketName,
+        endpoint: r2.endpoint,
+        objectKey: verifiedThumbKey,
+        expiresInSeconds: R2_PRESIGN_PLAYBACK_EXPIRES_SECONDS,
+      });
+      thumbnailPlaybackUrl = thumbSigned.downloadUrl;
+    }
+
+    return jsonResponse(req, 200, {
+      ok: true,
+      post: inserted,
+      playbackUrl: playbackSigned.downloadUrl,
+      thumbnailPlaybackUrl,
+      expiresInSeconds: playbackSigned.expiresInSeconds,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. DELETE MEDIA (owner or admin+ only)
+  // ---------------------------------------------------------------------------
+  if (action === 'delete_media') {
+    const objectKey = String(body.objectKey ?? body.videoKey ?? '').trim();
+    if (!isSafeR2ObjectKey(objectKey)) {
+      return jsonResponse(req, 400, { ok: false, error: 'Invalid R2 object key.' });
+    }
+    const isOwner = isOwnedByUser(objectKey, user.userId);
+    const isAdmin = ROLE_RANK[roleState.role] >= ROLE_RANK.ADMIN;
+    if (!isOwner && !isAdmin) {
+      return jsonResponse(req, 403, { ok: false, error: 'Not authorized to delete this media object.' });
+    }
+    const delRes = await deleteR2Object({
+      accountId: r2.accountId,
+      accessKeyId: r2.accessKeyId,
+      secretAccessKey: r2.secretAccessKey,
+      bucketName: r2.bucketName,
+      endpoint: r2.endpoint,
+      objectKey,
+    });
+    if (!delRes.ok) {
+      return jsonResponse(req, 502, { ok: false, error: delRes.error ?? 'Could not delete R2 object.' });
+    }
+    return jsonResponse(req, 200, { ok: true, deletedKey: objectKey });
+  }
+
+  return jsonResponse(req, 400, {
+    ok: false,
+    code: 'UNKNOWN_ACTION',
+    error: `Unsupported tu-r2-media action "${action}". Use presign_upload, verify_upload, create_post, presign_playback, or delete_media.`,
+  });
 });

@@ -99,6 +99,9 @@ export function getCorsHeaders(req: Request): Record<string, string> {
     configuredOrigin,
     'https://www.grseirefugeesports.org',
     'https://grseirefugeesports.org',
+    'https://localhost',
+    'capacitor://localhost',
+    'http://localhost:3000',
   ].filter(Boolean);
 
   const allowOrigin =
@@ -177,15 +180,28 @@ export async function getUserRoleState(
   admin: SupabaseClient,
   userId: string,
 ): Promise<{ role: UserRole; suspended: boolean }> {
-  const { data } = await admin
+  let { data, error } = await admin
     .from('tu_user_roles')
     .select('role, suspended')
     .eq('user_id', userId)
     .maybeSingle();
 
-  if (!data) return { role: 'USER', suspended: false };
+  if (error) {
+    const errText = `${error.code ?? ''} ${error.message ?? ''}`.toLowerCase();
+    if (errText.includes('42703') || errText.includes('pgrst204') || errText.includes('does not exist')) {
+      const fallback = await admin
+        .from('tu_user_roles')
+        .select('role')
+        .eq('user_id', userId)
+        .maybeSingle();
+      data = fallback.data ? { role: fallback.data.role, suspended: false } : null;
+      error = fallback.error;
+    }
+  }
+
+  if (error || !data) return { role: 'USER', suspended: false };
   const role = (data.role as UserRole) in ROLE_RANK ? (data.role as UserRole) : 'USER';
-  return { role, suspended: Boolean(data.suspended) };
+  return { role, suspended: Boolean((data as { suspended?: unknown }).suspended) };
 }
 
 export function timingSafeEqual(a: string, b: string): boolean {

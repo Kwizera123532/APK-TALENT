@@ -48,6 +48,7 @@ Deno.serve(async (req) => {
       ok: true,
       backendReady: Boolean(url && serviceKey),
       emailProviderReady: Boolean(resendKey),
+      sender: "TALENT UNBOUND <noreply@grseirefugeesports.org>",
     });
   }
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);

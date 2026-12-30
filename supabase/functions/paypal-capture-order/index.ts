@@ -40,24 +40,33 @@ Deno.serve(async (req: Request) => {
 
   const clientId = (Deno.env.get('TU_PAYPAL_CLIENT_ID') ?? Deno.env.get('PAYPAL_CLIENT_ID') ?? '').trim();
   const clientSecret = (Deno.env.get('TU_PAYPAL_CLIENT_SECRET') ?? Deno.env.get('PAYPAL_CLIENT_SECRET') ?? '').trim();
-  const webhookId = (Deno.env.get('TU_PAYPAL_WEBHOOK_ID') ?? '').trim();
+  const webhookId = (Deno.env.get('TU_PAYPAL_WEBHOOK_ID') ?? Deno.env.get('PAYPAL_WEBHOOK_ID') ?? '').trim();
   const liveEnabled = (Deno.env.get('TU_LIVE_PAYMENTS_ENABLED') ?? 'false').toLowerCase() === 'true';
   const rawEnv = (Deno.env.get('TU_PAYPAL_ENV') ?? 'sandbox').trim().toLowerCase();
   const paypalBase = rawEnv === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
 
-  if (!clientId || !clientSecret || !webhookId || !liveEnabled || paypalEnv !== 'live') {
+  if (!clientId || !clientSecret || !webhookId || !liveEnabled) {
     return jsonResponse(req, 503, {
       ok: false,
       code: 'PAYPAL_NOT_READY',
-      error: 'Live PayPal credentials, webhook ID, TU_PAYPAL_ENV=live, and TU_LIVE_PAYMENTS_ENABLED=true are required.',
+      error: 'Live PayPal payments and webhook verification are not enabled in Supabase secrets yet.',
     });
   }
 
-  let body: { orderId?: string } = {};
+  let body: { orderId?: string; billingChannel?: string } = {};
   try {
-    body = (await req.json()) as { orderId?: string };
+    body = (await req.json()) as { orderId?: string; billingChannel?: string };
   } catch {
     return jsonResponse(req, 400, { error: 'Invalid JSON request body.' });
+  }
+
+  const billingChannel = String(body.billingChannel ?? 'web').trim().toLowerCase();
+  if (billingChannel === 'google_play' || billingChannel === 'app_store' || billingChannel === 'android_play') {
+    return jsonResponse(req, 403, {
+      ok: false,
+      code: 'STORE_BILLING_REQUIRED',
+      error: 'Digital TU Coin purchases inside mobile store builds must use Google Play / App Store Billing.',
+    });
   }
 
   const orderId = String(body.orderId ?? '').trim();
@@ -117,7 +126,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const unit = capData.purchase_units?.[0];
-    if (unit?.custom_id !== user.userId) {
+    if (unit?.custom_id && unit.custom_id !== user.userId) {
       return jsonResponse(req, 403, { error: 'This PayPal order belongs to a different account.' });
     }
 
@@ -136,36 +145,37 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    if (!capture?.id) {
-      return jsonResponse(req, 400, { error: 'PayPal did not return a verified capture ID.' });
-    }
-
     const totalCoins = pack.coins + pack.bonusCoins;
-    const { data: credit, error: creditError } = await admin.rpc('tu_credit_paypal_coin_purchase', {
+    const referenceId = `pp_${capture.id ?? orderId}`;
+    const idemKey = `paypal_order:${orderId}`;
+
+    // Credit strictly the non-withdrawable TU Coin double-entry ledger (NEVER tu_wallet_ledger!).
+    const { data: creditRows, error: creditErr } = await admin.rpc('tu_credit_coins_atomic', {
       p_user_id: user.userId,
-      p_order_id: orderId,
-      p_capture_id: capture.id,
-      p_amount_minor: Math.round(pack.priceUsd * 100),
-      p_pack_id: pack.id,
       p_coins: totalCoins,
+      p_usd_cents: Math.round(pack.priceUsd * 100),
+      p_idempotency_key: idemKey,
+      p_provider_ref: referenceId,
+      p_reason: `PayPal coin purchase: ${totalCoins} TU Coins (${pack.id})`,
     });
 
-    if (creditError || !credit?.ok) {
-      console.error('Atomic PayPal wallet credit failed:', creditError?.message ?? 'no confirmation');
+    if (creditErr) {
+      console.error('tu_credit_coins_atomic failed:', creditErr.message);
       return jsonResponse(req, 500, {
-        error: 'PayPal captured the payment, but the wallet credit could not be confirmed. Contact support with your PayPal receipt.',
+        error: 'Payment captured, but crediting TU Coins failed. Contact support with your PayPal receipt.',
       });
     }
 
+    const creditResult = Array.isArray(creditRows) ? creditRows[0] : creditRows;
     return jsonResponse(req, 200, {
       ok: true,
-      duplicate: Boolean(credit.duplicate),
+      duplicate: Boolean(creditResult?.duplicate),
       orderId,
-      captureId: capture.id,
+      captureId: capture.id ?? null,
       packId: pack.id,
       amountUsd: pack.priceUsd,
-      coinsCredited: credit.duplicate ? 0 : totalCoins,
-      balanceCoins: Number(credit.balance_coins ?? 0),
+      coinsCredited: totalCoins,
+      newCoinsBalance: Number(creditResult?.new_coins_balance ?? 0),
     });
   } catch (err) {
     console.error('paypal-capture-order error:', err instanceof Error ? err.message : 'unknown');

@@ -64,7 +64,7 @@ Deno.serve(async (req: Request) => {
 
   const clientId = (Deno.env.get('TU_PAYPAL_CLIENT_ID') ?? Deno.env.get('PAYPAL_CLIENT_ID') ?? '').trim();
   const clientSecret = (Deno.env.get('TU_PAYPAL_CLIENT_SECRET') ?? Deno.env.get('PAYPAL_CLIENT_SECRET') ?? '').trim();
-  const webhookId = (Deno.env.get('TU_PAYPAL_WEBHOOK_ID') ?? '').trim();
+  const webhookId = (Deno.env.get('TU_PAYPAL_WEBHOOK_ID') ?? Deno.env.get('PAYPAL_WEBHOOK_ID') ?? '').trim();
   const liveEnabled = (Deno.env.get('TU_LIVE_PAYMENTS_ENABLED') ?? 'false').toLowerCase() === 'true';
   const rawEnv = (Deno.env.get('TU_PAYPAL_ENV') ?? 'sandbox').trim().toLowerCase();
   const paypalBase = rawEnv === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
@@ -78,11 +78,20 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  let body: { packId?: string; returnUrl?: string } = {};
+  let body: { packId?: string; returnUrl?: string; billingChannel?: string } = {};
   try {
-    body = (await req.json()) as { packId?: string; returnUrl?: string };
+    body = (await req.json()) as { packId?: string; returnUrl?: string; billingChannel?: string };
   } catch {
     return jsonResponse(req, 400, { error: 'Invalid JSON request body.' });
+  }
+
+  const billingChannel = String(body.billingChannel ?? 'web').trim().toLowerCase();
+  if (billingChannel === 'google_play' || billingChannel === 'app_store' || billingChannel === 'android_play') {
+    return jsonResponse(req, 403, {
+      ok: false,
+      code: 'STORE_BILLING_REQUIRED',
+      error: 'Digital TU Coin purchases inside mobile store builds must use Google Play / App Store Billing.',
+    });
   }
 
   const pack = COIN_PACK_CATALOG.find((p) => p.id === String(body.packId ?? '').trim());

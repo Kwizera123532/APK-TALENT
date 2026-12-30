@@ -7,7 +7,9 @@ enabled = true
 site_url = "https://www.grseirefugeesports.org/talent-unbound"
 additional_redirect_urls = [
   "https://www.grseirefugeesports.org/**",
-  "talentunbound://auth/callback"
+  "talentunbound://auth/callback",
+  "https://localhost/**",
+  "capacitor://localhost/**"
 ]
 jwt_expiry = 3600
 enable_signup = true
@@ -16,6 +18,8 @@ enable_signup = true
 enable_signup = true
 enable_confirmations = true
 double_confirm_changes = true
+otp_length = 6
+otp_expiry = 600
 
 [functions.delete-account]
 verify_jwt = true
@@ -47,6 +51,9 @@ verify_jwt = true
 [functions.r2-upload-url]
 verify_jwt = true
 
+[functions.tu-r2-media]
+verify_jwt = false # Public signed playback for public tu_posts; uploads, verify, create_post, delete enforce auth internally
+
 [functions.paypal-create-order]
 verify_jwt = true
 
@@ -55,3 +62,17 @@ verify_jwt = true
 
 [functions.bootstrap-super-admin]
 verify_jwt = true
+
+# Custom SMTP Sender (configure in Supabase Dashboard -> Authentication -> SMTP Settings):
+#   Sender: TALENT UNBOUND <noreply@grseirefugeesports.org>
+#   Host: smtp.resend.com | Port: 465 (SSL) | User: resend | Password: <RESEND_API_KEY>
+
+[functions.tu-email-login]
+verify_jwt = false # Public pre-auth 6-digit login OTP sender via Resend
+
+[functions.tu-password-reset]
+verify_jwt = false # Public pre-auth 6-digit password recovery sender via Resend
+
+[functions.tu-video-share]
+verify_jwt = false # Public video preview/share/visit tracking; creator/admin analytics enforce JWT internally
+

@@ -468,13 +468,13 @@ export function LiveStudio({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#05020a] text-white overflow-hidden">
-      {/* Top Broadcast Status Bar (Matching WA0008) */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#a855f7]/25 bg-[#0e0717] px-3 sm:px-5 py-2.5">
+      {/* Top Broadcast Status Bar (safe-area below selfie camera/notch) */}
+      <header className="tu-safe-header flex flex-wrap items-center justify-between gap-2 border-b border-[#a855f7]/25 bg-[#0e0717] pb-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onClose}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+            className="flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
             aria-label="Close LIVE Studio"
           >
             <ArrowLeft className="h-5 w-5" />
