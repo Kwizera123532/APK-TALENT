@@ -180,7 +180,7 @@ describe('Global Video Sharing — OG Metadata, Visibility & Security', () => {
   });
 
   it('enforces RLS, rate limiting, and service_role-only writes in sharing migration', async () => {
-    const sql = await readProjectFile('supabase/migrations/20261230003000_tu_video_sharing_and_analytics.sql');
+    const sql = await readProjectFile('supabase/migrations/20261230021154_tu_video_sharing_and_analytics.sql');
     expect(sql).toContain('alter table public.tu_video_share_events enable row level security');
     expect(sql).toContain('revoke insert, update, delete on table public.tu_video_share_events from public, anon, authenticated');
     expect(sql).toContain('revoke all on function public.tu_record_video_share_event');
@@ -208,11 +208,15 @@ describe('Default App/APK Language & Official Email Sender', () => {
     expect(detectDefaultAppLanguage([])).toBe('en');
   });
 
-  it('uses TALENT UNBOUND <noreply@grseirefugeesports.org> in both login and password reset Edge Functions', async () => {
-    const loginFn = await readProjectFile('supabase/functions/tu-email-login/index.ts');
+  it('uses Supabase Auth token-only OTP for sign-in and Resend for password reset', async () => {
+    const authSrc = await readProjectFile('src/lib/supabaseAuth.ts');
+    const magicTemplate = await readProjectFile('supabase/templates/magic_link.html');
+    const legacyLoginFn = await readProjectFile('supabase/functions/tu-email-login/index.ts');
     const resetFn = await readProjectFile('supabase/functions/tu-password-reset/index.ts');
-    expect(loginFn).toContain('TALENT UNBOUND <noreply@grseirefugeesports.org>');
-    expect(loginFn).not.toContain('status: 410');
+    expect(authSrc).toContain('signInWithOtp');
+    expect(authSrc).toContain("type: input.type ?? 'email'");
+    expect(magicTemplate).toContain('{{ .Token }}');
+    expect(legacyLoginFn).toContain('DEPRECATED_AUTH_FLOW');
     expect(resetFn).toContain('TALENT UNBOUND <noreply@grseirefugeesports.org>');
   });
 });
