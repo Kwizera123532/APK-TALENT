@@ -214,7 +214,6 @@ jobs:
           # opening line, before buildTypes can reference signingConfigs.release.
           # Use the brace position returned by the balanced block parser;
           # avoid a fragile second regex for the android opening brace.
-          android_open_end = a_inner_start
           signing_block = """
               signingConfigs {
                   release {
@@ -225,7 +224,7 @@ jobs:
                   }
               }
           """
-          source = source[:a_inner_start] + "\\n" + signing_block + source[a_inner_start:]
+          source = source[:a_inner_start] + "\n" + signing_block + source[a_inner_start:]
 
           android_span = find_block_span(source, "android")
           _, a_inner_start, a_inner_end, _ = android_span
