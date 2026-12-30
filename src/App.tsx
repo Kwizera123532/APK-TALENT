@@ -327,6 +327,7 @@ export function App() {
     const { data: sub } = client.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
       if (event === 'SIGNED_OUT' || !nextSession) {
+        setPremiumAdStatus('free');
         setSupabaseAccessToken(null);
         setAuthAssuranceLevel('unknown');
         setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
@@ -337,6 +338,7 @@ export function App() {
         event === 'TOKEN_REFRESHED' ||
         event === 'USER_UPDATED'
       ) {
+        setPremiumAdStatus('unknown');
         void hydrateFromSupabaseSession(client, nextSession).then(applyHydrated);
       }
     });
