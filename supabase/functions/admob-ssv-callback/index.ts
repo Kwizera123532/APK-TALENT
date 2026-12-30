@@ -146,7 +146,7 @@ Deno.serve(async (req: Request) => {
   if (!configuredAdUnit || isTestAdUnit) {
     return json({ ok: false, error: "Production AdMob rewarded ad unit is not configured." }, 503);
   }
-  if (!signature || !keyId || !transactionId || !UUID_RE.test(userId) || !/^\\d{10,16}$/.test(rewardTimestamp)) {
+  if (!signature || !keyId || !transactionId || !UUID_RE.test(userId) || !/^\d{10,16}$/.test(rewardTimestamp)) {
     return json({ ok: false, error: "Missing or invalid SSV callback parameters." }, 400);
   }
   if (!adUnit || adUnit !== configuredAdUnit) {
