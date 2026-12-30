@@ -1425,6 +1425,7 @@ export function App() {
               key={studioInitialTab}
               strings={strings}
               isAdminUser={isAdminUser}
+              premiumAdStatus={premiumAdStatus}
               supabaseAccessToken={supabaseAccessToken}
               myProfile={myProfile}
               privateAccount={privateAccount}
