@@ -758,7 +758,7 @@ describe('Simple Signup, Email/Username Login & Resend Password Reset', () => {
       bunRuntime.file(new URL(`../../${relPath}`, import.meta.url)).text();
 
     const sql = await readProjectFile(
-      'supabase/migrations/20261230091000_tu_secure_auth_profiles_and_username_login.sql',
+      'supabase/migrations/20261230110906_tu_secure_auth_profiles_and_username_login.sql',
     );
     expect(sql).toContain('alter table public.tu_auth_rate_limits enable row level security');
     expect(sql).toContain('revoke all on table public.tu_auth_rate_limits from public, anon, authenticated');
