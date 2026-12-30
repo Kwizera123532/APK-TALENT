@@ -132,8 +132,8 @@ jobs:
           path = Path("android/app/build.gradle")
           source = path.read_text()
 
-                    # Use anchored Gradle DSL declarations; avoid brace counting across comments/strings.
-          android_match = re.search(r"(?m)^[ \\t]*android[ \\t]*\\{", source)
+                              # Use anchored Gradle DSL declarations; avoid brace counting across comments/strings.
+          android_match = re.search(r"(?m)^[ \t]*android[ \t]*\{", source)
           if not android_match:
               raise SystemExit("Could not locate the top-level android { } block.")
 
@@ -143,33 +143,33 @@ jobs:
                       keyAlias System.getenv('ANDROID_KEY_ALIAS')
                       keyPassword System.getenv('ANDROID_KEY_PASSWORD')
                   }"""
-          build_types_match = re.search(r"(?m)^[ \\t]*buildTypes[ \\t]*\\{", source[android_match.end():])
+          build_types_match = re.search(r"(?m)^[ \t]*buildTypes[ \t]*\{", source[android_match.end():])
           if not build_types_match:
               raise SystemExit("Could not locate android.buildTypes { }.")
 
           build_types_start = android_match.end() + build_types_match.start()
-          existing_signing = re.search(r"(?m)^[ \\t]*signingConfigs[ \\t]*\\{", source[android_match.end():build_types_start])
+          existing_signing = re.search(r"(?m)^[ \t]*signingConfigs[ \t]*\{", source[android_match.end():build_types_start])
           if not existing_signing:
               source = (
                   source[:android_match.end()]
-                  + "\\n    signingConfigs {\\n        " + signing_config + "\\n    }\\n"
+                  + "\n    signingConfigs {\n        " + signing_config + "\n    }\n"
                   + source[android_match.end():]
               )
 
           # Re-find buildTypes after inserting signingConfigs, then add the release signer.
-          android_match = re.search(r"(?m)^[ \\t]*android[ \\t]*\\{", source)
-          build_types_match = re.search(r"(?m)^[ \\t]*buildTypes[ \\t]*\\{", source[android_match.end():])
+          android_match = re.search(r"(?m)^[ \t]*android[ \t]*\{", source)
+          build_types_match = re.search(r"(?m)^[ \t]*buildTypes[ \t]*\{", source[android_match.end():])
           build_types_start = android_match.end() + build_types_match.start()
-          release_match = re.search(r"(?m)^[ \\t]*release[ \\t]*\\{", source[build_types_start:])
+          release_match = re.search(r"(?m)^[ \t]*release[ \t]*\{", source[build_types_start:])
           if not release_match:
               raise SystemExit("Could not locate buildTypes.release { }.")
           release_open_end = build_types_start + release_match.end()
           release_head = source[release_open_end:release_open_end + 500]
-          if not re.search(r"\\bsigningConfig\\s+signingConfigs\\.release\\b", release_head):
-              source = source[:release_open_end] + "\\n                signingConfig signingConfigs.release" + source[release_open_end:]
+          if not re.search(r"\bsigningConfig\s+signingConfigs\.release\b", release_head):
+              source = source[:release_open_end] + "\n                signingConfig signingConfigs.release" + source[release_open_end:]
 
-          source, code_count = re.subn(r"(?m)^([ \\t]*versionCode[ \\t]+)\\d+\\b", r"\\g<1>" + os.environ["VERSION_CODE"], source, count=1)
-          source, name_count = re.subn(r"""(?m)^([ \\t]*versionName[ \\t]+)["'][^"']+["']""", r'\\g<1>"' + os.environ["VERSION_NAME"] + '"', source, count=1)
+          source, code_count = re.subn(r"(?m)^([ \t]*versionCode[ \t]+)\d+\b", r"\g<1>" + os.environ["VERSION_CODE"], source, count=1)
+          source, name_count = re.subn(r"""(?m)^([ \t]*versionName[ \t]+)["'][^"']+["']""", r'\g<1>"' + os.environ["VERSION_NAME"] + '"', source, count=1)
           if code_count != 1 or name_count != 1:
               raise SystemExit(f"Could not safely update Android version fields (versionCode={code_count}, versionName={name_count}).")
           path.write_text(source)
