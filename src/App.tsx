@@ -41,7 +41,6 @@ import {
   saveStore,
   sendDirectMessageData,
   sendLiveMessageData,
-  sendVirtualGiftData,
   sharePostData,
   startLiveStreamData,
   toggleArtistSoundStatusData,
@@ -142,6 +141,7 @@ import {
   createPendingAction,
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
+import { sendCoinGift } from './utils/coinActions';
 import { parseVideoIdFromLocation } from './utils/videoSharing';
 import {
   detectCardBrand,
@@ -480,20 +480,24 @@ export function App() {
         return next;
       }
       case 'SEND_GIFT': {
-        const stream = baseState.liveStreams.find((s) => s.id === claimed.streamId);
         const gift = GIFT_CATALOG.find((g) => g.id === claimed.giftId);
-        if (!stream || !gift) return baseState;
-        const { next, error } = sendVirtualGiftData(
-          baseState,
-          authedUid,
-          stream,
-          gift,
-          `gift_${crypto.randomUUID()}`,
-        );
-        setToast(
-          error ?? `Sent ${gift.emoji} ${gift.name}! (15% platform fee applied)`,
-        );
-        return next;
+        if (!gift) return baseState;
+        void sendCoinGift('LIVE', claimed.streamId, claimed.giftId).then((result) => {
+          setToast(result.ok
+            ? `Sent ${gift.emoji} ${gift.name}. ${Number(result.coins_charged ?? 0)} coins charged; creator received ${Number(result.creator_coins ?? 0)}.`
+            : result.error ?? 'Gift could not be sent.');
+        });
+        return baseState;
+      }
+      case 'SEND_POST_GIFT': {
+        const gift = GIFT_CATALOG.find((g) => g.id === claimed.giftId);
+        if (!gift) return baseState;
+        void sendCoinGift('POST', claimed.postId, claimed.giftId).then((result) => {
+          setToast(result.ok
+            ? `Sent ${gift.emoji} ${gift.name} to the creator. ${Number(result.coins_charged ?? 0)} coins charged.`
+            : result.error ?? 'Gift could not be sent.');
+        });
+        return baseState;
       }
       case 'OPEN_CREATE_SHEET':
         setShowCreateSheet(true);
@@ -1056,6 +1060,14 @@ export function App() {
                 );
               }}
               onSharePost={handleSharePost}
+              onSendVideoGift={(post, gift) => {
+                if (!requireAuthOrPrompt({ type: 'SEND_POST_GIFT', postId: post.id, giftId: gift.id })) return;
+                void sendCoinGift('POST', post.id, gift.id).then((result) => {
+                  setToast(result.ok
+                    ? `Sent ${gift.emoji} ${gift.name} to the creator. ${Number(result.coins_charged ?? 0)} coins charged; creator received ${Number(result.creator_coins ?? 0)}.`
+                    : result.error ?? 'Gift could not be sent.');
+                });
+              }}
               onAddComment={(postId, text) => {
                 if (!requireAuthOrPrompt({ type: 'ADD_COMMENT', postId, text })) return;
                 setStore((prev) =>
@@ -1206,23 +1218,11 @@ export function App() {
                 );
               }}
               onSendGift={(stream, gift) => {
-                if (!requireAuthOrPrompt({ type: 'SEND_GIFT', streamId: stream.id, giftId: gift.id })) {
-                  return;
-                }
-                const idemKey = `gift_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error } = sendVirtualGiftData(
-                    prev,
-                    uid,
-                    stream,
-                    gift,
-                    idemKey,
-                  );
-                  setToast(
-                    error ??
-                      `Sent ${gift.emoji} ${gift.name}! (15% platform fee applied)`,
-                  );
-                  return next;
+                if (!requireAuthOrPrompt({ type: 'SEND_GIFT', streamId: stream.id, giftId: gift.id })) return;
+                void sendCoinGift('LIVE', stream.id, gift.id).then((result) => {
+                  setToast(result.ok
+                    ? `Sent ${gift.emoji} ${gift.name}. ${Number(result.coins_charged ?? 0)} coins charged; creator received ${Number(result.creator_coins ?? 0)}.`
+                    : result.error ?? 'Gift could not be sent.');
                 });
               }}
               onViewCreatorProfile={openCreatorProfile}
