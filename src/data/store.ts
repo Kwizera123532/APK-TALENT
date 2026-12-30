@@ -243,6 +243,8 @@ export function loadStore(): TalentStoreData {
       ...parsed,
       session: null,
       authCredentialsByEmail: {},
+      profiles: [],
+      privateAccounts: {},
       likedPostIds: parsed.likedPostIds ?? {},
       notInterestedPostIds: parsed.notInterestedPostIds ?? {},
       likedCommentIds: parsed.likedCommentIds ?? {},
@@ -302,6 +304,8 @@ export function saveStore(data: TalentStoreData): void {
       // server-authoritative; localStorage is not their database or fallback.
       session: null,
       authCredentialsByEmail: {},
+      profiles: [],
+      privateAccounts: {},
       posts: [],
       offlinePosts: [],
       transactions: {},
