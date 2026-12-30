@@ -19,6 +19,8 @@ export interface BackendIntegrationStatus {
   livePaymentsEnabled: boolean;
   livePayoutsEnabled: boolean;
   liveStreamingEnabled: boolean;
+  liveStreamingProviderConfigured?: boolean;
+  missingForLiveStreaming?: string[];
   aiSupportConfigured: boolean;
   emailConfigured?: boolean;
   missingForPayments: string[];
