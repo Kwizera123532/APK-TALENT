@@ -7,12 +7,12 @@ on:
       version_name:
         description: "Release version (for example 1.0.0)"
         required: true
-        default: "1.0.5"
+        default: "1.0.6"
         type: string
       version_code:
         description: "Google Play version code (must increase for every upload)"
         required: true
-        default: "6"
+        default: "7"
         type: string
       release_branch:
         description: "App source branch to build"
