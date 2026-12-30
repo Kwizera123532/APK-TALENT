@@ -870,8 +870,6 @@ export function App() {
   const savedOfflinePosts = isGuest
     ? []
     : store.offlinePosts.filter((p) => p.savedOffline);
-  // Ad campaigns are server-authoritative; local preview campaigns are not displayed.
-  const myCampaigns = [];
   const myRole = myProfile?.role ?? 'USER';
   const isAdminUser = Boolean(session && canAccessAdminConsole(myRole));
   const visibleReports = isAdminUser
