@@ -102,6 +102,9 @@ export async function createPayPalCoinOrder(packId: string): Promise<
   | { ok: true; orderId: string; approvalUrl: string | null; env: 'live' | 'sandbox'; pack: CoinPack }
   | { ok: false; code?: string; error: string; missing?: string[] }
 > {
+  if (typeof window !== 'undefined' && window.location.protocol !== 'https:') {
+    return { ok: false, error: 'Secure PayPal return links are not yet configured inside the Android app. Use the HTTPS Talent Unbound website for checkout.' };
+  }
   const auth = await getAuthenticatedAccessToken();
   if ('error' in auth) return { ok: false, error: auth.error };
   try {
