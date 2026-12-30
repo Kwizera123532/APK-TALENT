@@ -268,8 +268,10 @@ export function CoinBankWalletPanel({
                   label: 'LIVE Streaming (LiveKit)',
                   ok: liveStatus.liveStreamingEnabled,
                   hint: liveStatus.liveStreamingEnabled
-                    ? 'Configured'
-                    : 'Set LIVEKIT_URL, API_KEY, API_SECRET',
+                    ? 'LiveKit broadcast is active'
+                    : liveStatus.liveStreamingProviderConfigured
+                      ? 'LiveKit keys exist, but the real publisher workflow is not deployed yet'
+                      : 'Needs LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET',
                 },
                 {
                   label: 'Email Password Recovery (Resend)',
