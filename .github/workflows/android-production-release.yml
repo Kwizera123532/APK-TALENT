@@ -225,7 +225,7 @@ jobs:
                   }
               }
           """
-          source = source[:android_open.end()] + "\\n" + signing_block + source[android_open.end():]
+          source = source[:a_inner_start] + "\\n" + signing_block + source[a_inner_start:]
 
           android_span = find_block_span(source, "android")
           _, a_inner_start, a_inner_end, _ = android_span
