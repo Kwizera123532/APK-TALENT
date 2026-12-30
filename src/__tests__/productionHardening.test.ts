@@ -109,7 +109,7 @@ describe('Supabase Isolation & Safe Defaults', () => {
         coinLedger: [{ id: 'local-coin-ledger', amount: 999 }] as any,
         bankWithdrawals: [{ id: 'local-withdrawal', amount: 999 }] as any,
         adCampaigns: [{ id: 'local-campaign' }] as any,
-      } as TalentStoreData;
+      } as unknown as TalentStoreData;
 
       saveStore(contaminated);
       const persisted = JSON.parse([...values.values()][0]) as TalentStoreData;
