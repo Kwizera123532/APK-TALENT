@@ -130,7 +130,7 @@ export async function createPayPalCoinOrder(packId: string): Promise<
         code: result.ok ? result.data?.code : undefined,
         error: result.ok
           ? result.data?.error ?? 'PayPal order could not be created.'
-          : result.error,
+          : result.error ?? 'PayPal order request failed.',
         missing: result.ok ? result.data?.missing : undefined,
       };
     }
@@ -169,7 +169,7 @@ export async function capturePayPalCoinOrder(orderId: string): Promise<
     if (!result.ok || !result.data?.ok) {
       return {
         ok: false,
-        error: result.ok ? result.data?.error ?? 'PayPal capture failed.' : result.error,
+        error: result.ok ? result.data?.error ?? 'PayPal capture failed.' : result.error ?? 'PayPal capture request failed.',
       };
     }
     return {
