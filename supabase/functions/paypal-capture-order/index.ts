@@ -116,7 +116,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const unit = capData.purchase_units?.[0];
-    if (unit?.custom_id && unit.custom_id !== user.userId) {
+    if (unit?.custom_id !== user.userId) {
       return jsonResponse(req, 403, { error: 'This PayPal order belongs to a different account.' });
     }
 
@@ -135,45 +135,36 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const totalCoins = pack.coins + pack.bonusCoins;
-    const referenceId = `pp_${capture.id ?? orderId}`;
-    const idemKey = `paypal_order:${orderId}`;
+    if (!capture?.id) {
+      return jsonResponse(req, 400, { error: 'PayPal did not return a verified capture ID.' });
+    }
 
-    // Idempotent ledger insert (unique constraint prevents double credit on retry)
-    const { error: ledgerErr } = await admin.from('tu_wallet_ledger').insert({
-      user_id: user.userId,
-      reference_id: referenceId,
-      idempotency_key: idemKey,
-      entry_type: 'DEPOSIT',
-      currency: 'USD',
-      amount_cents: Math.round(pack.priceUsd * 100),
-      platform_fee_cents: 0,
-      status: 'COMPLETED',
-      description: `PayPal coin purchase: ${totalCoins} TU Coins`,
-      metadata: {
-        provider: 'paypal',
-        order_id: orderId,
-        capture_id: capture.id ?? null,
-        pack_id: pack.id,
-        coins: totalCoins,
-      },
+    const totalCoins = pack.coins + pack.bonusCoins;
+    const { data: credit, error: creditError } = await admin.rpc('tu_credit_paypal_coin_purchase', {
+      p_user_id: user.userId,
+      p_order_id: orderId,
+      p_capture_id: capture.id,
+      p_amount_minor: Math.round(pack.priceUsd * 100),
+      p_pack_id: pack.id,
+      p_coins: totalCoins,
     });
 
-    if (ledgerErr && !String(ledgerErr.message).toLowerCase().includes('duplicate')) {
-      console.error('Ledger insert failed:', ledgerErr.message);
+    if (creditError || !credit?.ok) {
+      console.error('Atomic PayPal wallet credit failed:', creditError?.message ?? 'no confirmation');
       return jsonResponse(req, 500, {
-        error: 'Payment captured, but recording the ledger entry failed. Contact support with your PayPal receipt.',
+        error: 'PayPal captured the payment, but the wallet credit could not be confirmed. Contact support with your PayPal receipt.',
       });
     }
 
     return jsonResponse(req, 200, {
       ok: true,
-      duplicate: Boolean(ledgerErr),
+      duplicate: Boolean(credit.duplicate),
       orderId,
-      captureId: capture.id ?? null,
+      captureId: capture.id,
       packId: pack.id,
       amountUsd: pack.priceUsd,
-      coinsCredited: totalCoins,
+      coinsCredited: credit.duplicate ? 0 : totalCoins,
+      balanceCoins: Number(credit.balance_coins ?? 0),
     });
   } catch (err) {
     console.error('paypal-capture-order error:', err instanceof Error ? err.message : 'unknown');
