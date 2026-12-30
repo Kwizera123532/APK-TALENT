@@ -55,7 +55,6 @@ export function SupportCenterView({
   aiMessages,
   tickets,
   ticketMessages,
-  aiContext,
   onBack,
   onAppendAiMessage,
   onCreateTicket,
