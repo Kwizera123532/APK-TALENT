@@ -103,6 +103,8 @@ export function CoinBankWalletPanel({
     if (!client) {
       setRemoteCoinBalance(0);
       setRemoteCoinLedger([]);
+      setCreatorAvailableCents(0);
+      setCreatorGiftEarningsCents(0);
       setWalletLoading(false);
       return;
     }
@@ -111,6 +113,8 @@ export function CoinBankWalletPanel({
       if (sessionData.session?.user.id !== myUserId) {
         setRemoteCoinBalance(0);
         setRemoteCoinLedger([]);
+        setCreatorAvailableCents(0);
+        setCreatorGiftEarningsCents(0);
         setWalletLoading(false);
         return;
       }
