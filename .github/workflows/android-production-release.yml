@@ -132,10 +132,12 @@ jobs:
           path = Path("android/app/build.gradle")
           source = path.read_text()
 
-                              # Use anchored Gradle DSL declarations; avoid brace counting across comments/strings.
-          android_match = re.search(r"(?m)^[ \t]*android[ \t]*\{", source)
-          if not android_match:
-              raise SystemExit("Could not locate the top-level android { } block.")
+                                        # Locate Gradle DSL blocks without assuming line indentation or line endings.
+          android_matches = list(re.finditer(r"\bandroid\s*\{", source))
+          if not android_matches:
+              print("GRADLE_SOURCE_HEAD=" + repr(source[:2000]))
+              raise SystemExit("Could not locate android { } block in android/app/build.gradle.")
+          android_match = android_matches[-1]
 
           signing_config = """release {
                       storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
@@ -143,12 +145,12 @@ jobs:
                       keyAlias System.getenv('ANDROID_KEY_ALIAS')
                       keyPassword System.getenv('ANDROID_KEY_PASSWORD')
                   }"""
-          build_types_match = re.search(r"(?m)^[ \t]*buildTypes[ \t]*\{", source[android_match.end():])
+          build_types_match = re.search(r"\bbuildTypes\s*\{", source[android_match.end():])
           if not build_types_match:
               raise SystemExit("Could not locate android.buildTypes { }.")
-
           build_types_start = android_match.end() + build_types_match.start()
-          existing_signing = re.search(r"(?m)^[ \t]*signingConfigs[ \t]*\{", source[android_match.end():build_types_start])
+
+          existing_signing = re.search(r"\bsigningConfigs\s*\{", source[android_match.end():build_types_start])
           if not existing_signing:
               source = (
                   source[:android_match.end()]
@@ -156,11 +158,11 @@ jobs:
                   + source[android_match.end():]
               )
 
-          # Re-find buildTypes after inserting signingConfigs, then add the release signer.
-          android_match = re.search(r"(?m)^[ \t]*android[ \t]*\{", source)
-          build_types_match = re.search(r"(?m)^[ \t]*buildTypes[ \t]*\{", source[android_match.end():])
+          android_matches = list(re.finditer(r"\bandroid\s*\{", source))
+          android_match = android_matches[-1]
+          build_types_match = re.search(r"\bbuildTypes\s*\{", source[android_match.end():])
           build_types_start = android_match.end() + build_types_match.start()
-          release_match = re.search(r"(?m)^[ \t]*release[ \t]*\{", source[build_types_start:])
+          release_match = re.search(r"\brelease\s*\{", source[build_types_start:])
           if not release_match:
               raise SystemExit("Could not locate buildTypes.release { }.")
           release_open_end = build_types_start + release_match.end()
