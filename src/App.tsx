@@ -1557,9 +1557,9 @@ export function App() {
               onCreateAdCampaign={() => {
                 setToast('Ad campaigns are disabled until a real ad network and server-side billing integration are configured.');
               }}
-              onToggleCampaign={(campaignId) =>
-                setStore((prev) => toggleCampaignData(prev, uid, campaignId))
-              }
+              onToggleCampaign={() => {
+                setToast('Campaign controls are unavailable until the server-side ad campaign service is connected.');
+              }}
               onRequestPayout={() => {
                 setToast('Creator payouts are disabled until a verified server-side payout provider and settlement workflow are configured. No payout request was created.');
               }}
