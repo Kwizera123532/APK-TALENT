@@ -583,7 +583,7 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
     }
   });
 
-  it('recovers automatically when live tu_posts lacks removed_by_moderation and uses moderation_status', async () => {
+  it('uses only public-safe columns for guest feed reads and relies on RLS for moderation visibility', async () => {
     const procEnv = (
       globalThis as unknown as { process?: { env: Record<string, string | undefined> } }
     ).process?.env;
@@ -597,12 +597,6 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       seenUrls.push(url);
-      if (url.includes('removed_by_moderation')) {
-        return new Response(
-          JSON.stringify({ message: 'column tu_posts.removed_by_moderation does not exist' }),
-          { status: 400, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
       return new Response(
         JSON.stringify([
           {
@@ -611,17 +605,7 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
             caption: 'Live active post',
             media_type: 'TEXT',
             visibility: 'public',
-            moderation_status: 'ACTIVE',
             created_at: '2026-12-29T17:00:00Z',
-          },
-          {
-            id: 'live-hidden-1',
-            author_id: 'u2',
-            caption: 'Hidden post',
-            media_type: 'TEXT',
-            visibility: 'public',
-            moderation_status: 'HIDDEN',
-            created_at: '2026-12-29T16:00:00Z',
           },
         ]),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -634,9 +618,13 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
       if (res.ok) {
         expect(res.posts.map((p) => p.id).join(',')).toBe('live-active-1');
       }
-      expect(seenUrls.length).toBe(2);
-      expect(seenUrls[0]).toContain('removed_by_moderation');
-      expect(seenUrls[1]).toContain('moderation_status.eq.ACTIVE');
+      expect(seenUrls.length).toBe(1);
+      expect(seenUrls[0]).toContain('select=');
+      expect(seenUrls[0]).not.toContain('select=*');
+      expect(seenUrls[0]).not.toContain('moderation_reason');
+      expect(seenUrls[0]).not.toContain('removed_by_moderation');
+      expect(seenUrls[0]).not.toContain('moderation_status');
+      expect(seenUrls[0]).toContain('visibility=eq.public');
 
       const mappedRemoved = mapTuPostRowToSocialPost({
         id: 'mod-1',
