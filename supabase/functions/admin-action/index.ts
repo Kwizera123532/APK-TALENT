@@ -389,7 +389,81 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(req, 200, { ok: true, logged: true });
   }
 
-  // 8. Platform Control Center Settings (SUPER_ADMIN only + MFA)
+  // 8. Identity verification (SUPER_ADMIN only + MFA)
+  if (action === 'verify_identity') {
+    if (actorState.role !== 'SUPER_ADMIN') {
+      return jsonResponse(req, 403, { error: 'Only SUPER_ADMIN can verify identity documents.' });
+    }
+    const mfaBlock = requireMfaIfSensitive();
+    if (mfaBlock) return mfaBlock;
+    const targetUserId = String(body.userId ?? '');
+    const decision = String(body.decision ?? '');
+    if (!targetUserId || !['VERIFIED', 'REJECTED', 'PENDING'].includes(decision)) {
+      return jsonResponse(req, 400, { error: 'Valid userId and identity decision are required.' });
+    }
+    const { data: identity } = await admin.from('tu_age_identity_verifications')
+      .select('birth_date,is_adult_declared,identity_status,provider_name,provider_reference')
+      .eq('user_id', targetUserId).maybeSingle();
+    if (!identity) return jsonResponse(req, 404, { error: 'Identity verification record not found.' });
+    if (decision === 'VERIFIED') {
+      if (!identity.is_adult_declared || !identity.birth_date || !identity.provider_name || !identity.provider_reference) {
+        return jsonResponse(req, 409, { error: 'Adult declaration, date of birth, and identity-provider reference are required before verification.' });
+      }
+      const birthDate = new Date(`${identity.birth_date}T00:00:00Z`);
+      const adultCutoff = new Date();
+      adultCutoff.setUTCFullYear(adultCutoff.getUTCFullYear() - 18);
+      if (Number.isNaN(birthDate.getTime()) || birthDate > adultCutoff) {
+        return jsonResponse(req, 409, { error: 'The account holder must be at least 18 years old.' });
+      }
+    }
+    const rejectionReason = decision === 'REJECTED' ? reason : null;
+    if (decision === 'REJECTED' && rejectionReason.length < 10) {
+      return jsonResponse(req, 400, { error: 'A clear rejection reason of at least 10 characters is required.' });
+    }
+    const { error } = await admin.from('tu_age_identity_verifications').update({
+      identity_status: decision,
+      reviewed_by: actor.userId,
+      reviewed_at: new Date().toISOString(),
+      rejection_reason: rejectionReason,
+      updated_at: new Date().toISOString(),
+    }).eq('user_id', targetUserId);
+    if (error) return jsonResponse(req, 500, { error: error.message });
+    await writeAudit('IDENTITY_VERIFICATION_' + decision, 'USER', targetUserId, 'ALLOWED', reason || 'Manual identity review');
+    return jsonResponse(req, 200, { ok: true, userId: targetUserId, identityStatus: decision });
+  }
+
+  // 9. Partner application review (SUPER_ADMIN / ADMIN + MFA)
+  if (action === 'review_partner_application') {
+    if (!['SUPER_ADMIN', 'ADMIN'].includes(actorState.role)) {
+      return jsonResponse(req, 403, { error: 'Admin privileges required.' });
+    }
+    const mfaBlock = requireMfaIfSensitive();
+    if (mfaBlock) return mfaBlock;
+    const applicationId = String(body.applicationId ?? '');
+    const decision = String(body.decision ?? '');
+    if (!applicationId || !['APPROVED', 'REJECTED', 'INFO_REQUESTED', 'SUSPENDED'].includes(decision)) {
+      return jsonResponse(req, 400, { error: 'Valid applicationId and decision are required.' });
+    }
+    const { data: application } = await admin.from('tu_partner_applications')
+      .select('identity_verified,payment_account_verified')
+      .eq('id', applicationId).maybeSingle();
+    if (!application) return jsonResponse(req, 404, { error: 'Partner application not found.' });
+    if (decision === 'APPROVED' && (!application.identity_verified || !application.payment_account_verified)) {
+      return jsonResponse(req, 409, { error: 'Identity and payout account must both be verified before approval.' });
+    }
+    const { error } = await admin.from('tu_partner_applications').update({
+      status: decision,
+      decision_reason: reason || null,
+      reviewed_by: actor.userId,
+      reviewed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }).eq('id', applicationId);
+    if (error) return jsonResponse(req, 500, { error: error.message });
+    await writeAudit('PARTNER_APPLICATION_' + decision, 'PARTNER_APPLICATION', applicationId, 'ALLOWED', reason || 'Admin review');
+    return jsonResponse(req, 200, { ok: true, applicationId, status: decision });
+  }
+
+  // 10. Platform Control Center Settings (SUPER_ADMIN only + MFA)
   if (action === 'update_platform_settings') {
     if (actorState.role !== 'SUPER_ADMIN') {
       return jsonResponse(req, 403, { error: 'Only SUPER_ADMIN can update platform settings.' });
