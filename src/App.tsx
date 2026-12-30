@@ -136,7 +136,6 @@ import { canAccessAdminConsole } from './utils/securityPolicy';
 import { parseVideoIdFromLocation } from './utils/videoSharing';
 import { initializeAdMob, type PremiumAdStatus } from './services/admob';
 import {
-  hashPin,
   verifyPin,
 } from './utils/securityUtils';
 
@@ -1728,39 +1727,11 @@ export function App() {
                 }
                 setToast('Profile updated and saved securely.');
               }}
-              onEnable2FA={async (pin, phone) => {
-                const hash = await hashPin(pin);
-                setStore((prev) => {
-                  const acct = prev.privateAccounts[uid];
-                  if (!acct) return prev;
-                  return {
-                    ...prev,
-                    privateAccounts: {
-                      ...prev.privateAccounts,
-                      [uid]: {
-                        ...acct,
-                        twoFactorEnabled: true,
-                        twoFactorPinHash: hash,
-                        phone: phone.trim() || acct.phone,
-                      },
-                    },
-                  };
-                });
-                setToast('2FA activated securely');
+              onEnable2FA={async () => {
+                setToast('App-local PIN verification is disabled. Use Supabase Auth verification; native TOTP MFA setup is not yet connected.');
               }}
               onDisable2FA={() => {
-                setStore((prev) => {
-                  const acct = prev.privateAccounts[uid];
-                  if (!acct) return prev;
-                  return {
-                    ...prev,
-                    privateAccounts: {
-                      ...prev.privateAccounts,
-                      [uid]: { ...acct, twoFactorEnabled: false },
-                    },
-                  };
-                });
-                setToast('2FA disabled');
+                setToast('No local PIN-based 2FA is active. Supabase Auth MFA controls must be used when configured.');
               }}
               onUpdateAlerts={(sms, email, phone) => {
                 setStore((prev) => {
