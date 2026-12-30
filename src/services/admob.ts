@@ -27,6 +27,10 @@ export function isAndroidAdMobPlatform(): boolean {
   return Capacitor.getPlatform() === 'android';
 }
 
+export function isAdMobTestMode(): boolean {
+  return admobConfig.testMode;
+}
+
 export function isAdMobReady(): boolean {
   return isAndroidAdMobPlatform() && initialized && consentAllowsAds;
 }
