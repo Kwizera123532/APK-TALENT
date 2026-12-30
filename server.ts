@@ -55,15 +55,25 @@ async function startServer() {
     return (process.env[name] ?? '').trim().toLowerCase() === 'true';
   }
 
+  // Select the first NON-EMPTY configured value. Nullish coalescing alone is
+  // unsafe here because an empty higher-priority variable blocks valid fallback.
+  function firstNonEmptyEnv(...names: string[]): string {
+    for (const name of names) {
+      const value = (process.env[name] ?? '').trim();
+      if (value) return value;
+    }
+    return '';
+  }
+
   function buildIntegrationStatus() {
     const paypal = getPayPalConfig();
     const supabaseConfigured = Boolean(
-      (
-        process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
-        process.env.VITE_SUPABASE_ANON_KEY ??
-        process.env.SUPABASE_ANON_KEY ??
-        ''
-      ).trim(),
+      firstNonEmptyEnv(
+        'VITE_SUPABASE_PUBLISHABLE_KEY',
+        'VITE_SUPABASE_ANON_KEY',
+        'SUPABASE_PUBLISHABLE_KEY',
+        'SUPABASE_ANON_KEY',
+      ),
     );
     const supabaseServiceConfigured = Boolean((process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim());
     const r2Configured = Boolean(
@@ -191,13 +201,12 @@ async function startServer() {
       isolated = false;
     }
 
-    const candidateKey = (
-      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
-      process.env.VITE_SUPABASE_ANON_KEY ??
-      process.env.SUPABASE_PUBLISHABLE_KEY ??
-      process.env.SUPABASE_ANON_KEY ??
-      ''
-    ).trim();
+    const candidateKey = firstNonEmptyEnv(
+      'VITE_SUPABASE_PUBLISHABLE_KEY',
+      'VITE_SUPABASE_ANON_KEY',
+      'SUPABASE_PUBLISHABLE_KEY',
+      'SUPABASE_ANON_KEY',
+    );
 
     let isPrivileged = false;
     if (/^sb_secret_/i.test(candidateKey)) {
