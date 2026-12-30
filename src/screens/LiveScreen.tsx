@@ -157,10 +157,11 @@ export function LiveScreen({
     setFloatingHearts((prev) => [...prev.slice(-12), { id, color, drift, size }]);
   };
 
+  const featureGates = getFeatureGates();
   const suspendedIds = new Set(
     profiles.filter((p) => p.suspended).map((p) => p.userId),
   );
-  const activeStreams = liveStreams.filter(
+  const activeStreams = (featureGates.liveStreamingEnabled ? liveStreams : []).filter(
     (s) =>
       s.status === 'LIVE' &&
       s.visibility === 'public' &&
@@ -171,7 +172,6 @@ export function LiveScreen({
     ? activeStreams.find((s) => s.id === activeStreamId) ?? null
     : null;
 
-  const featureGates = getFeatureGates();
 
   // --- FULL-SCREEN ACTIVE LIVE ROOM (Matches Showcase Panel 6) ---
   if (activeStream) {
@@ -385,14 +385,16 @@ export function LiveScreen({
 
             <button
               type="button"
+              disabled={!featureGates.livePaymentsEnabled}
               onClick={() => {
+                if (!featureGates.livePaymentsEnabled) return;
                 if (isGuest && onRequestGiftAuth) {
                   onRequestGiftAuth(activeStream);
                   return;
                 }
                 setShowGiftSheet(true);
               }}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#ec008c] to-[#ff2aa3] text-white tu-glow-pink active:scale-95 transition cursor-pointer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#ec008c] to-[#ff2aa3] text-white tu-glow-pink active:scale-95 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               aria-label={strings.sendGift}
             >
               <Gift className="h-5 w-5" />
@@ -410,7 +412,7 @@ export function LiveScreen({
                     {strings.sendGift}
                   </h3>
                   <p className="text-xs text-[#a89bb8]">
-                    Wallet: ${(privateAccount?.walletBalanceUsd ?? 0).toFixed(2)} • 85% goes to creator (15% platform fee)
+                    {featureGates.livePaymentsEnabled ? 'Creator gifts are processed through the verified coin wallet.' : 'Paid gifts are paused until secure wallet transactions are enabled.'}
                   </p>
                 </div>
                 <button
@@ -602,7 +604,9 @@ export function LiveScreen({
         <div className="mt-5 px-5 space-y-3">
           <button
             type="button"
+            disabled={!featureGates.liveStreamingEnabled}
             onClick={() => {
+              if (!featureGates.liveStreamingEnabled) return;
               if (isGuest && onRequestGoLiveAuth) {
                 onRequestGoLiveAuth();
                 return;
@@ -618,12 +622,15 @@ export function LiveScreen({
                 setShowGoLive(false);
               }
             }}
-            className="flex h-13 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] font-display text-base font-extrabold text-white tu-glow-pink transition hover:brightness-110 active:scale-[0.98] cursor-pointer"
+            className="flex h-13 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] font-display text-base font-extrabold text-white tu-glow-pink transition hover:brightness-110 active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <Radio className="h-5 w-5" />
             <span>Start LIVE</span>
           </button>
 
+          {!featureGates.liveStreamingEnabled && (
+            <p className="rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-center text-[11px] text-amber-200">LIVE is paused until the LiveKit broadcast connection is configured and tested. No fake broadcasts or viewer counts are shown.</p>
+          )}
           <p className="flex items-center justify-center gap-1.5 text-center text-xs text-[#a89bb8]">
             <ShieldCheck className="h-4 w-4 shrink-0 text-[#a855f7]" />
             <span>You must have an account to go live</span>
