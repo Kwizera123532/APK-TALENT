@@ -126,57 +126,121 @@ jobs:
           echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/talent-unbound-upload.jks"
           keytool -list -keystore "$RUNNER_TEMP/talent-unbound-upload.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           python - <<'PY'
-          import os, re
+          import os
+          import re
           from pathlib import Path
 
           path = Path("android/app/build.gradle")
-          source = path.read_text()
+          source = path.read_text(encoding="utf-8").replace("\r\n", "\n")
 
-                                        # Locate Gradle DSL blocks without assuming line indentation or line endings.
-          android_matches = list(re.finditer(r"\bandroid\s*\{", source))
-          if not android_matches:
-              print("GRADLE_SOURCE_HEAD=" + repr(source[:2000]))
-              raise SystemExit("Could not locate android { } block in android/app/build.gradle.")
-          android_match = android_matches[-1]
+          def find_block(text, pattern, start_at=0):
+              match = re.search(pattern, text[start_at:])
+              if not match:
+                  raise SystemExit("GRADLE_PATCH_ERROR: missing block: " + pattern)
+              opening = start_at + match.end() - 1
+              depth = 0
+              quote = None
+              escaped = False
+              line_comment = False
+              block_comment = False
+              i = opening
+              while i < len(text):
+                  ch = text[i]
+                  nxt = text[i + 1] if i + 1 < len(text) else ""
+                  if line_comment:
+                      if ch == "\n":
+                          line_comment = False
+                  elif block_comment:
+                      if ch == "*" and nxt == "/":
+                          block_comment = False
+                          i += 1
+                  elif quote:
+                      if escaped:
+                          escaped = False
+                      elif ch == "\\":
+                          escaped = True
+                      elif ch == quote:
+                          quote = None
+                  elif ch == "/" and nxt == "/":
+                      line_comment = True
+                      i += 1
+                  elif ch == "/" and nxt == "*":
+                      block_comment = True
+                      i += 1
+                  elif ch in ("'", '"'):
+                      quote = ch
+                  elif ch == "{":
+                      depth += 1
+                  elif ch == "}":
+                      depth -= 1
+                      if depth == 0:
+                          return opening, i
+                  i += 1
+              raise SystemExit("GRADLE_PATCH_ERROR: unbalanced block: " + pattern)
 
-          signing_config = """release {
+          android_open, android_close = find_block(source, r"\\bandroid\\s*\\{")
+          android_body = source[android_open + 1:android_close]
+          default_match = re.search(r"\\bdefaultConfig\\s*\\{", android_body)
+          if not default_match:
+              raise SystemExit("GRADLE_PATCH_ERROR: android.defaultConfig block not found.")
+          default_open = android_open + 1 + default_match.start()
+          default_open, default_close = find_block(source, r"\\bdefaultConfig\\s*\\{", android_open + 1)
+          body = source[default_open + 1:default_close]
+
+          def set_gradle_value(text, field, value, quoted=False):
+              pattern = re.compile(
+                  r"(?m)^([ \\t]*" + re.escape(field) + r"[ \\t]*(?:=[ \\t]*)?)([^\\r\\n]+?)([ \\t]*(?://.*)?)$"
+              )
+              matches = list(pattern.finditer(text))
+              if len(matches) != 1:
+                  raise SystemExit(
+                      "GRADLE_PATCH_ERROR: expected exactly one " + field +
+                      " in android.defaultConfig; found " + str(len(matches))
+                  )
+              rendered = '"' + value + '"' if quoted else value
+              m = matches[0]
+              return text[:m.start()] + m.group(1) + rendered + m.group(3) + text[m.end():]
+
+          body = set_gradle_value(body, "versionCode", os.environ["VERSION_CODE"])
+          body = set_gradle_value(body, "versionName", os.environ["VERSION_NAME"], quoted=True)
+          source = source[:default_open + 1] + body + source[default_close:]
+
+          android_open, android_close = find_block(source, r"\\bandroid\\s*\\{")
+          android_body = source[android_open + 1:android_close]
+          signing_match = re.search(r"\\bsigningConfigs\\s*\\{", android_body)
+          if not signing_match:
+              insert = """
+              signingConfigs {
+                  release {
                       storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
                       storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
                       keyAlias System.getenv('ANDROID_KEY_ALIAS')
                       keyPassword System.getenv('ANDROID_KEY_PASSWORD')
-                  }"""
-          build_types_match = re.search(r"\bbuildTypes\s*\{", source[android_match.end():])
-          if not build_types_match:
-              raise SystemExit("Could not locate android.buildTypes { }.")
-          build_types_start = android_match.end() + build_types_match.start()
+                  }
+              }
+              """
+              source = source[:android_close] + insert + "\\n" + source[android_close:]
 
-          existing_signing = re.search(r"\bsigningConfigs\s*\{", source[android_match.end():build_types_start])
-          if not existing_signing:
-              source = (
-                  source[:android_match.end()]
-                  + "\n    signingConfigs {\n        " + signing_config + "\n    }\n"
-                  + source[android_match.end():]
-              )
-
-          android_matches = list(re.finditer(r"\bandroid\s*\{", source))
-          android_match = android_matches[-1]
-          build_types_match = re.search(r"\bbuildTypes\s*\{", source[android_match.end():])
-          build_types_start = android_match.end() + build_types_match.start()
-          release_match = re.search(r"\brelease\s*\{", source[build_types_start:])
+          android_open, android_close = find_block(source, r"\\bandroid\\s*\\{")
+          android_body = source[android_open + 1:android_close]
+          build_match = re.search(r"\\bbuildTypes\\s*\\{", android_body)
+          if not build_match:
+              raise SystemExit("GRADLE_PATCH_ERROR: android.buildTypes block not found.")
+          build_start = android_open + 1 + build_match.start()
+          _, build_close = find_block(source, r"\\bbuildTypes\\s*\\{", android_open + 1)
+          release_match = re.search(r"\\brelease\\s*\\{", source[build_start:build_close])
           if not release_match:
-              raise SystemExit("Could not locate buildTypes.release { }.")
-          release_open_end = build_types_start + release_match.end()
-          release_head = source[release_open_end:release_open_end + 500]
-          if not re.search(r"\bsigningConfig\s+signingConfigs\.release\b", release_head):
-              source = source[:release_open_end] + "\n                signingConfig signingConfigs.release" + source[release_open_end:]
+              raise SystemExit("GRADLE_PATCH_ERROR: android.buildTypes.release block not found.")
+          release_start = build_start + release_match.start()
+          release_open, release_close = find_block(source, r"\\brelease\\s*\\{", release_start)
+          release_body = source[release_open + 1:release_close]
+          if not re.search(r"\\bsigningConfig\\s*(?:=\\s*)?signingConfigs\\.release\\b", release_body):
+              source = source[:release_open + 1] + "\\n                signingConfig signingConfigs.release" + source[release_open + 1:]
 
-          source, code_count = re.subn(r"(?m)^([ \t]*versionCode[ \t]+)\d+\b", r"\g<1>" + os.environ["VERSION_CODE"], source, count=1)
-          source, name_count = re.subn(r"""(?m)^([ \t]*versionName[ \t]+)["'][^"']+["']""", r'\g<1>"' + os.environ["VERSION_NAME"] + '"', source, count=1)
-          if code_count != 1 or name_count != 1:
-              raise SystemExit(f"Could not safely update Android version fields (versionCode={code_count}, versionName={name_count}).")
-          path.write_text(source)
+          path.write_text(source, encoding="utf-8", newline="\\n")
           print("ANDROID_SIGNING_CONFIGURED=true")
           print("ANDROID_VERSION_CONFIGURED=true")
+          print("GRADLE_DEFAULT_CONFIG_FIELDS=verified")
           PY
 
       - name: Safely verify upload keystore and private-key recovery
