@@ -4,7 +4,7 @@ type Body = { action?: string; targetType?: 'POST'|'LIVE'; targetId?: string; gi
 function headers(req: Request) {
   const configured = (Deno.env.get('TU_APP_ALLOWED_ORIGIN') ?? '').trim();
   const origin = req.headers.get('Origin') ?? '';
-  const allowed = [configured,'https://www.grseirefugeesports.org','https://grseirefugeesports.org'].filter(Boolean);
+  const allowed = [configured,'https://www.grseirefugeesports.org','https://grseirefugeesports.org','https://localhost','capacitor://localhost','http://localhost','http://localhost:3000'].filter(Boolean);
   return {
     'Access-Control-Allow-Origin': origin && allowed.includes(origin) ? origin : configured || 'https://www.grseirefugeesports.org',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
