@@ -811,6 +811,15 @@ export function App() {
     : myProfile;
   const isOwnProfile = Boolean(uid) && (!viewedProfileUid || viewedProfileUid === uid);
   const privateAccount = uid ? store.privateAccounts[uid] ?? null : null;
+  const studioPrivateAccount = privateAccount ? {
+    ...privateAccount,
+    walletBalanceUsd: 0,
+    adCreditUsd: 0,
+    totalEarningsUsd: 0,
+    cardLast4: null,
+    cardBrand: null,
+    payoutMethod: null,
+  } : null;
   const blockedUids = privateAccount?.blockedUids ?? [];
   const likedPostIds = uid ? store.likedPostIds[uid] ?? [] : [];
   const followedUids = uid ? store.followedUids[uid] ?? [] : [];
@@ -1426,14 +1435,14 @@ export function App() {
               premiumAdStatus={premiumAdStatus}
               supabaseAccessToken={supabaseAccessToken}
               myProfile={myProfile}
-              privateAccount={privateAccount}
+              privateAccount={studioPrivateAccount}
               myPosts={myPosts}
               drafts={store.drafts[uid] ?? []}
               allProfiles={store.profiles}
               allPosts={allMergedPosts}
               allStories={store.stories}
               liveStreams={store.liveStreams}
-              campaigns={myCampaigns}
+              campaigns={[]}
               transactions={transactions}
               reports={visibleReports}
               auditLogs={store.auditLogs}
