@@ -376,7 +376,7 @@ export function CoinBankWalletPanel({
             </div>
             <div className="text-right">
               <p className="font-display text-lg font-extrabold text-[#86efac] tabular-nums">
-                {walletLoading ? 'Loading…' : `${(creatorAvailableCents / 100).toFixed(2)}`}
+                {walletLoading ? 'Loading…' : `$${(creatorAvailableCents / 100).toFixed(2)}`}
               </p>
               <p className="text-[10px] text-[#a89bb8]">Available balance</p>
             </div>
