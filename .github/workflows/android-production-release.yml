@@ -135,7 +135,7 @@ jobs:
           def block_bounds(source, name, start=0, end=None):
               if end is None:
                   end = len(source)
-              match = re.search(r"\\b" + re.escape(name) + r"\\s*\\{", source[start:end])
+              match = re.search(r"\b" + re.escape(name) + r"\s*\{", source[start:end])
               if not match:
                   return None
               opening = start + match.end() - 1
@@ -163,10 +163,10 @@ jobs:
                   }"""
           if signing:
               s_open, s_close = signing
-              if not re.search(r"\\brelease\\s*\\{", source[s_open:s_close + 1]):
-                  source = source[:s_close] + "\\n                  " + signing_config + "\\n              " + source[s_close:]
+              if not re.search(r"\brelease\s*\{", source[s_open:s_close + 1]):
+                  source = source[:s_close] + "\n                  " + signing_config + "\n              " + source[s_close:]
           else:
-              source = source[:android_open + 1] + "\\n          signingConfigs {\\n              " + signing_config + "\\n          }\\n" + source[android_open + 1:]
+              source = source[:android_open + 1] + "\n          signingConfigs {\n              " + signing_config + "\n          }\n" + source[android_open + 1:]
 
           android = block_bounds(source, "android")
           android_open, android_close = android
@@ -179,11 +179,11 @@ jobs:
               raise SystemExit("Could not locate buildTypes.release { } block.")
           r_open, r_close = release
           release_body = source[r_open:r_close + 1]
-          if not re.search(r"\\bsigningConfig\\s+signingConfigs\\.release\\b", release_body):
-              source = source[:r_open + 1] + "\\n                  signingConfig signingConfigs.release" + source[r_open + 1:]
+          if not re.search(r"\bsigningConfig\s+signingConfigs\.release\b", release_body):
+              source = source[:r_open + 1] + "\n                  signingConfig signingConfigs.release" + source[r_open + 1:]
 
-          source, code_count = re.subn(r"\\bversionCode\\s+\\d+", "versionCode " + os.environ["VERSION_CODE"], source, count=1)
-          source, name_count = re.subn(r"""\\bversionName\\s+(['"])[^'"]+\\1""", 'versionName "' + os.environ["VERSION_NAME"] + '"', source, count=1)
+          source, code_count = re.subn(r"\bversionCode\s+\d+", "versionCode " + os.environ["VERSION_CODE"], source, count=1)
+          source, name_count = re.subn(r"""\bversionName\s+(['"])[^'"]+\1""", 'versionName "' + os.environ["VERSION_NAME"] + '"', source, count=1)
           if code_count != 1 or name_count != 1:
               raise SystemExit(f"Could not safely update Android version fields (versionCode={code_count}, versionName={name_count}).")
           path.write_text(source)
