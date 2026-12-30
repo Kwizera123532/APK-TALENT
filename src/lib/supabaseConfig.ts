@@ -115,17 +115,13 @@ export function getFeatureGates(): {
   livePayoutsEnabled: boolean;
   liveStreamingEnabled: boolean;
 } {
-  const flag = (val: unknown) => String(val ?? '').toLowerCase() === 'true';
+  // These features stay disabled in client configuration until their real server
+  // transaction/publishing workflows are deployed and verified. Client env flags
+  // must never turn on simulated payments, gifts, payouts, or local-only LIVE rooms.
   return {
-    livePaymentsEnabled:
-      typeof import.meta !== 'undefined' &&
-      flag(import.meta.env?.VITE_TU_LIVE_PAYMENTS_ENABLED),
-    livePayoutsEnabled:
-      typeof import.meta !== 'undefined' &&
-      flag(import.meta.env?.VITE_TU_LIVE_PAYOUTS_ENABLED),
-    liveStreamingEnabled:
-      typeof import.meta !== 'undefined' &&
-      flag(import.meta.env?.VITE_TU_LIVE_STREAMING_ENABLED),
+    livePaymentsEnabled: false,
+    livePayoutsEnabled: false,
+    liveStreamingEnabled: false,
   };
 }
 
