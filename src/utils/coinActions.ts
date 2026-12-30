@@ -5,7 +5,8 @@ export type CoinActionResult = {
   duplicate?: boolean;
   coins_awarded?: number;
   coins_charged?: number;
-  creator_coins?: number;
+  creator_earnings_cents?: number;
+  platform_fee_cents?: number;
   platform_fee_coins?: number;
   balance_coins?: number;
   error?: string;
