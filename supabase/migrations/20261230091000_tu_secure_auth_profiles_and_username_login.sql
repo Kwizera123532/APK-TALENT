@@ -94,18 +94,13 @@ alter table public.tu_profiles
   add column if not exists handle_normalized text,
   add column if not exists avatar_url text;
 
-do $
-begin
-  if exists (
-    select 1 from information_schema.columns
-    where table_schema = 'public'
-      and table_name = 'tu_profiles'
-      and column_name = 'avatar_path'
-  ) then
-    execute 'update public.tu_profiles set avatar_url = coalesce(avatar_url, avatar_path) where avatar_url is null and avatar_path is not null';
-  end if;
-end;
-$;
+-- Retain the legacy avatar_path column for backward compatibility.
+alter table public.tu_profiles
+  add column if not exists avatar_path text;
+
+update public.tu_profiles
+set avatar_url = coalesce(avatar_url, avatar_path)
+where avatar_url is null and avatar_path is not null;
 
 update public.tu_profiles
 set
