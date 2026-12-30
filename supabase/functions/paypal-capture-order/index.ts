@@ -45,11 +45,11 @@ Deno.serve(async (req: Request) => {
   const rawEnv = (Deno.env.get('TU_PAYPAL_ENV') ?? 'sandbox').trim().toLowerCase();
   const paypalBase = rawEnv === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
 
-  if (!clientId || !clientSecret || !webhookId || !liveEnabled) {
+  if (!clientId || !clientSecret || !webhookId || !liveEnabled || paypalEnv !== 'live') {
     return jsonResponse(req, 503, {
       ok: false,
       code: 'PAYPAL_NOT_READY',
-      error: 'PayPal credentials, verified webhook ID, and live-payment approval are not configured in Supabase secrets yet.',
+      error: 'Live PayPal credentials, webhook ID, TU_PAYPAL_ENV=live, and TU_LIVE_PAYMENTS_ENABLED=true are required.',
     });
   }
 
