@@ -212,35 +212,30 @@ jobs:
           except SystemExit:
               signing_block = """
               signingConfigs {
-                  release {
-                      storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
-                      storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
-                      keyAlias System.getenv('ANDROID_KEY_ALIAS')
-                      keyPassword System.getenv('ANDROID_KEY_PASSWORD')
-                  }
               }
               """
               source = source[:android_close] + signing_block + "\n" + source[android_close:]
-          else:
-              signing_body = source[signing_open + 1:signing_close]
-              has_direct_release = re.search(r"(?m)^[ \\t]*release[ \\t]*\\{", signing_body)
-              if not has_direct_release:
-                  release_signing = """
-                  release {
-                      storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
-                      storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
-                      keyAlias System.getenv('ANDROID_KEY_ALIAS')
-                      keyPassword System.getenv('ANDROID_KEY_PASSWORD')
-                  }
-                  """
-                  source = source[:signing_close] + release_signing + "\n" + source[signing_close:]
+              android_open, android_close = locate_block(source, "android")
+              signing_open, signing_close = locate_block(source, "signingConfigs", android_open + 1)
+
+          # Use the Gradle NamedDomainObjectContainer API explicitly. This avoids
+          # Groovy DSL dynamic-property ambiguity ("unknown property release").
+          signing_body = """
+              maybeCreate("release").apply {
+                  storeFile = file(System.getenv('ANDROID_KEYSTORE_PATH'))
+                  storePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                  keyAlias = System.getenv('ANDROID_KEY_ALIAS')
+                  keyPassword = System.getenv('ANDROID_KEY_PASSWORD')
+              }
+          """
+          source = source[:signing_open + 1] + signing_body + source[signing_close:]
 
           android_open, android_close = locate_block(source, "android")
           build_open, build_close = locate_block(source, "buildTypes", android_open + 1)
           release_open, release_close = locate_block(source, "release", build_open + 1)
           release_body = source[release_open + 1:release_close]
-          if not re.search(r"\bsigningConfig\s*(?:=\s*)?signingConfigs\.release\b", release_body):
-              source = source[:release_open + 1] + "\n                signingConfig signingConfigs.release" + source[release_open + 1:]
+          if not re.search(r"\\bsigningConfig\\s*(?:=\\s*)?signingConfigs\\.(?:release|getByName)", release_body):
+              source = source[:release_open + 1] + "\n                signingConfig signingConfigs.getByName('release')" + source[release_open + 1:]
 
           path.write_text(source, encoding="utf-8", newline="\n")
           print("ANDROID_SIGNING_CONFIGURED=true")
