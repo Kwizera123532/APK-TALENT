@@ -174,7 +174,8 @@ export function CoinBankWalletPanel({
 
   // Financial actions are enabled only by the server's verified integration status.
   // Client-side platform settings are display data, never payment authorization.
-  const paymentsLive = liveStatus?.livePaymentsEnabled === true;
+  const secureWebCheckout = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  const paymentsLive = liveStatus?.livePaymentsEnabled === true && secureWebCheckout;
   const payoutsLive = liveStatus?.livePayoutsEnabled === true;
 
   const countryInfo = getCountryProfile(bankCountry);
@@ -233,10 +234,12 @@ export function CoinBankWalletPanel({
               {[
                 {
                   label: 'PayPal & Card Payments',
-                  ok: liveStatus.livePaymentsEnabled,
-                  hint: liveStatus.livePaymentsEnabled
-                    ? `Active (${liveStatus.paypalEnv})`
-                    : `Needs: ${liveStatus.missingForPayments.join(', ')}`,
+                  ok: paymentsLive,
+                  hint: liveStatus.livePaymentsEnabled && !secureWebCheckout
+                    ? 'Use the HTTPS website; Android PayPal return links are not configured yet.'
+                    : liveStatus.livePaymentsEnabled
+                      ? `Active (${liveStatus.paypalEnv})`
+                      : `Needs: ${liveStatus.missingForPayments.join(', ')}`,
                 },
                 {
                   label: 'Creator Bank Payouts',
