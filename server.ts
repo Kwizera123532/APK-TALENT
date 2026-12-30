@@ -209,32 +209,12 @@ async function startServer() {
     });
   });
 
-  // Real PayPal Payout status / initiation gate
-  app.post('/api/payments/paypal/request-payout', async (req: Request, res: Response) => {
-    const status = buildIntegrationStatus();
-    if (!status.livePayoutsEnabled) {
-      res.status(503).json({
-        ok: false,
-        code: 'PAYOUT_PROVIDER_NOT_CONFIGURED',
-        error: `Live payouts are paused until remaining secrets are set: ${status.missingForPayouts.join(', ')}.`,
-        missing: status.missingForPayouts,
-      });
-      return;
-    }
-
-    const grossAmountUsd = Number(req.body?.grossAmountUsd ?? 0);
-    if (!Number.isFinite(grossAmountUsd) || grossAmountUsd < 1 || grossAmountUsd > 10000) {
-      res.status(400).json({ ok: false, error: 'Withdrawal amount must be between $1.00 and $10,000.00.' });
-      return;
-    }
-    res.status(202).json({
-      ok: true,
-      queued: true,
-      grossAmountUsd,
-      platformFeeUsd: Math.round(grossAmountUsd * 15) / 100,
-      netBeforeProviderFeeUsd: Math.round(grossAmountUsd * 85) / 100,
-      sla: '3–7 business days',
-      message: 'Payout request accepted for server-side admin verification and settlement.',
+  // Payout settlement is intentionally disabled until a verified provider settlement workflow is deployed.
+  app.post('/api/payments/paypal/request-payout', (_req: Request, res: Response) => {
+    res.status(503).json({
+      ok: false,
+      code: 'PAYOUT_BACKEND_NOT_DEPLOYED',
+      error: 'Creator payouts are paused. No withdrawal request or charge has been created.',
     });
   });
 
