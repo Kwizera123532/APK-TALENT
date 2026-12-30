@@ -476,7 +476,7 @@ export function CreateStudioSheet({
       />
 
       {/* Header: Back + Upload Video (Matches Showcase Panel 5) */}
-      <header className="flex shrink-0 items-center justify-between px-4 pt-4 pb-3 border-b border-white/5">
+      <header className="tu-upload-header flex shrink-0 items-center justify-between px-4 pb-3 border-b border-white/5">
         <button
           type="button"
           onClick={() => {
@@ -495,7 +495,7 @@ export function CreateStudioSheet({
       </header>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto overscroll-y-contain px-4 py-3 space-y-3.5 no-scrollbar">
+      <div className="tu-upload-body flex-1 overflow-y-auto overscroll-y-contain px-4 py-3 space-y-3.5 no-scrollbar">
         {/* Large Dashed Upload Drop Zone / Live Preview (Matches Showcase Panel 5) */}
         {cameraOpen ? (
           <div className="relative h-52 w-full overflow-hidden rounded-2xl border border-[#ec008c]/55 bg-[#0e0717]">
