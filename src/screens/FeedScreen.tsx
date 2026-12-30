@@ -493,6 +493,10 @@ export function FeedScreen({
         ) : (
           displayPosts.map((post, idx) => {
             const author = profiles.find((p) => p.userId === post.authorId);
+            const isOrganicVideo = String(post.mediaType ?? '').toLowerCase() === 'video';
+            const organicVideoCount = displayPosts
+              .slice(0, idx + 1)
+              .filter((item) => String(item.mediaType ?? '').toLowerCase() === 'video').length;
             const isLiked = likedPostIds.includes(post.id);
             const isFollowed = followedUids.includes(post.authorId);
             const isSaved = savedSet.has(post.id);
@@ -752,8 +756,8 @@ export function FeedScreen({
                   </div>
                 </div>
               </section>
-              {idx < displayPosts.length - 1 &&
-                shouldShowNativeFeedAdPlaceholder(idx + 1, premiumAdStatus) && (
+              {isOrganicVideo &&
+                shouldShowNativeFeedAdPlaceholder(organicVideoCount, premiumAdStatus) && (
                   <section
                     key={`admob-native-placeholder-${idx + 1}`}
                     aria-label="Sponsored placement"
