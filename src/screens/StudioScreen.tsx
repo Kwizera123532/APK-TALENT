@@ -1192,12 +1192,14 @@ export function StudioScreen({
               <button
                 key={item.title}
                 type="button"
+                disabled={!adNetworkLive}
                 onClick={() => {
+                  if (!adNetworkLive) return;
                   setAdTitle(item.title);
                   setAdFormat(item.format);
                   setShowCreateAd(true);
                 }}
-                className="flex w-full items-center gap-3 rounded-2xl tu-card-purple p-3.5 text-left transition hover:border-[#ec008c]/60 cursor-pointer"
+                className="flex w-full items-center gap-3 rounded-2xl tu-card-purple p-3.5 text-left transition opacity-50 cursor-not-allowed"
               >
                 <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${item.accent}`}>
                   <item.icon className="h-5 w-5" />
@@ -1741,14 +1743,16 @@ export function StudioScreen({
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
+              disabled={!cardDepositsLive}
               onClick={() => {
+                if (!cardDepositsLive) return;
                 setToAds(false);
                 setShowDeposit(true);
               }}
-              className="flex items-center justify-center gap-2 rounded-2xl border border-[#a855f7]/30 bg-[#160d24] py-3 text-xs font-bold text-white hover:bg-[#221338] cursor-pointer"
+              className="flex items-center justify-center gap-2 rounded-2xl border border-[#a855f7]/30 bg-[#160d24] py-3 text-xs font-bold text-white opacity-50 cursor-not-allowed"
             >
               <CreditCard className="h-4 w-4 text-[#ff79c6]" />
-              <span>{strings.depositCardBtn}</span>
+              <span>Card deposits unavailable</span>
             </button>
             <button
               type="button"
