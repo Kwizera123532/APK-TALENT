@@ -1,0 +1,2 @@
+revoke all on function public.tu_admin_set_video_premium(uuid,boolean,timestamptz) from public, anon, authenticated, service_role;
+revoke all on function public.tu_moderate_report(uuid,text,text) from public, anon, authenticated, service_role;
