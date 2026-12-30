@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AdminModerationPanel } from '../components/AdminModerationPanel';
+import { AdminMfaSetup } from '../components/AdminMfaSetup';
 import { CoinBankWalletPanel } from '../components/CoinBankWalletPanel';
 import { CreatorAvatar } from '../components/MediaHelpers';
 import { PartnerProgramPanel } from '../components/PartnerProgramPanel';
@@ -860,6 +861,8 @@ export function StudioScreen({
       </div>
 
       {renderTopTabs()}
+
+      {isAdminUser && <AdminMfaSetup />}
 
       {view === 'partner' ? (
         <PartnerProgramPanel
