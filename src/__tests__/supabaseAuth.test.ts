@@ -279,7 +279,7 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
       }),
     });
     expect(resetRequest.ok).toBe(true);
-    expect(requestBody).toEqual({ action: 'request', email: ADMIN_EMAIL.toLowerCase() });
+    expect(JSON.stringify(requestBody)).toBe(JSON.stringify({ action: 'request', email: ADMIN_EMAIL.toLowerCase() }));
 
     const samplePassword = 'x'.repeat(12);
     const invalidReset = await verifyPasswordResetOtpWithSupabase({
@@ -304,12 +304,12 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
       }),
     });
     expect(verifiedReset.ok).toBe(true);
-    expect(verifiedResetBody).toEqual({
+    expect(JSON.stringify(verifiedResetBody)).toBe(JSON.stringify({
       action: 'reset',
       email: ADMIN_EMAIL.toLowerCase(),
       token: '123456',
       new_password: samplePassword,
-    });
+    }));
   });
 
   it('maps common Supabase auth errors to clear user-facing copy', () => {
