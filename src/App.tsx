@@ -484,7 +484,7 @@ export function App() {
         if (!gift) return baseState;
         void sendCoinGift('LIVE', claimed.streamId, claimed.giftId).then((result) => {
           setToast(result.ok
-            ? `Sent ${gift.emoji} ${gift.name}. ${Number(result.coins_charged ?? 0)} coins charged; creator earned $${(Number(result.creator_earnings_cents ?? 0) / 100).toFixed(2)}.`
+            ? result.duplicate ? 'This gift was already processed. Check your wallet.' : `Sent ${gift.emoji} ${gift.name}. ${Number(result.coins_charged ?? 0)} coins charged; creator earned ${(Number(result.creator_earnings_cents ?? 0) / 100).toFixed(2)}.`
             : result.error ?? 'Gift could not be sent.');
         });
         return baseState;
@@ -1064,7 +1064,7 @@ export function App() {
                 if (!requireAuthOrPrompt({ type: 'SEND_POST_GIFT', postId: post.id, giftId: gift.id })) return;
                 void sendCoinGift('POST', post.id, gift.id).then((result) => {
                   setToast(result.ok
-                    ? `Sent ${gift.emoji} ${gift.name} to the creator. ${Number(result.coins_charged ?? 0)} coins charged; creator earned $${(Number(result.creator_earnings_cents ?? 0) / 100).toFixed(2)}.`
+                    ? result.duplicate ? 'This gift was already processed. Check your wallet.' : `Sent ${gift.emoji} ${gift.name} to the creator. ${Number(result.coins_charged ?? 0)} coins charged; creator earned ${(Number(result.creator_earnings_cents ?? 0) / 100).toFixed(2)}.`
                     : result.error ?? 'Gift could not be sent.');
                 });
               }}
