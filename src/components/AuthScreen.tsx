@@ -34,6 +34,7 @@ interface AuthScreenProps {
   onVerifyEmailOtp?: (data: {
     email: string;
     token: string;
+    type?: 'signup' | 'email';
   }) => Promise<{ error?: string }>;
   onResendVerification?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onResetPassword?: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
@@ -88,6 +89,8 @@ export function AuthScreen({
     setError(null);
     setInfoMessage(null);
     setOtpStep('email');
+    setOtpPurpose('email');
+    setResetMode(false);
     setOtpCode('');
   }, [initialMode]);
 
@@ -149,7 +152,7 @@ export function AuthScreen({
         } else if (res.needsEmailConfirmation) {
           setInfoMessage(
             res.message ??
-              'Account created! Please confirm your email address before signing in.',
+              'A six-digit signup verification code has been sent. Enter it to activate your account.',
           );
           setPassword('');
           setConfirmPassword('');
@@ -687,7 +690,7 @@ export function AuthScreen({
                     {isSw ? 'Umesahau nenosiri?' : 'Forgot password?'}
                   </button>
                 )}
-                {onResendVerification && (
+                {onResendVerification && otpPurpose === 'signup' && (
                   <button
                     type="button"
                     disabled={submitting}
