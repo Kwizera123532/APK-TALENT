@@ -2,12 +2,11 @@ import {
   ArrowLeft,
   Bot,
   Headphones,
-  Paperclip,
   Send,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { getSupabaseClient } from '../lib/supabaseClient';
 import { callTalentUnboundEdgeFunction } from '../lib/supabaseConfig';
 import {
@@ -53,12 +52,8 @@ export function SupportCenterView({
   initialMode = 'ai',
   myUserId,
   aiMessages,
-  tickets,
-  ticketMessages,
   onBack,
   onAppendAiMessage,
-  onCreateTicket,
-  onReplyTicket,
   onToast,
 }: SupportCenterViewProps) {
   const [mode, setMode] = useState<'ai' | 'human'>(initialMode);
@@ -68,12 +63,78 @@ export function SupportCenterView({
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState('ACCOUNT');
   const [ticketBody, setTicketBody] = useState('');
-  const [attachmentName, setAttachmentName] = useState<string | null>(null);
   const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
+  const [remoteTickets, setRemoteTickets] = useState<HumanSupportTicket[]>([]);
+  const [remoteTicketMessages, setRemoteTicketMessages] = useState<Record<string, HumanSupportMessage[]>>({});
+  const [ticketsLoading, setTicketsLoading] = useState(false);
 
-  const myTickets = tickets.filter((t) => t.userId === myUserId);
+  const loadSupportTickets = useCallback(async () => {
+    const client = getSupabaseClient();
+    if (!client || !myUserId) return;
+    setTicketsLoading(true);
+    try {
+      const { data: sessionData } = await client.auth.getSession();
+      const session = sessionData.session;
+      if (!session?.access_token || session.user.id !== myUserId) return;
+      const { data: rows, error: ticketsError } = await client
+        .from('tu_human_support_tickets').select('*').eq('user_id', myUserId)
+        .order('updated_at', { ascending: false });
+      if (ticketsError) throw ticketsError;
+      const displayName = String(session.user.user_metadata?.display_name ?? session.user.email ?? 'Creator');
+      const mappedTickets: HumanSupportTicket[] = (rows ?? []).map((row) => ({
+        id: String(row.id),
+        userId: String(row.user_id),
+        creatorName: displayName,
+        subject: String(row.subject ?? ''),
+        category: String(row.category ?? 'GENERAL'),
+        status: String(row.status ?? 'OPEN') as HumanSupportTicket['status'],
+        assignedAgentName: row.assigned_agent_name ? String(row.assigned_agent_name) as HumanSupportTicket['assignedAgentName'] : null,
+        priority: String(row.priority ?? 'NORMAL') as HumanSupportTicket['priority'],
+        createdAt: Date.parse(String(row.created_at ?? '')) || Date.now(),
+        updatedAt: Date.parse(String(row.updated_at ?? '')) || Date.now(),
+        closedAt: row.closed_at ? Date.parse(String(row.closed_at)) : null,
+      }));
+      setRemoteTickets(mappedTickets);
+      const ids = mappedTickets.map((ticket) => ticket.id);
+      if (ids.length === 0) {
+        setRemoteTicketMessages({});
+        return;
+      }
+      const { data: messageRows, error: messagesError } = await client
+        .from('tu_human_support_messages').select('*').in('ticket_id', ids)
+        .order('created_at', { ascending: true });
+      if (messagesError) throw messagesError;
+      const grouped: Record<string, HumanSupportMessage[]> = {};
+      for (const row of messageRows ?? []) {
+        const ticketId = String(row.ticket_id);
+        (grouped[ticketId] ??= []).push({
+          id: String(row.id),
+          ticketId,
+          senderType: String(row.sender_type ?? 'SYSTEM') as HumanSupportMessage['senderType'],
+          senderId: String(row.sender_id ?? ''),
+          senderName: String(row.sender_name ?? 'Support'),
+          body: String(row.body ?? ''),
+          attachmentName: row.attachment_path ? String(row.attachment_path) : null,
+          deliveryStatus: String(row.delivery_status ?? 'SENT') as HumanSupportMessage['deliveryStatus'],
+          createdAt: Date.parse(String(row.created_at ?? '')) || Date.now(),
+        });
+      }
+      setRemoteTicketMessages(grouped);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not load your support tickets.');
+    } finally {
+      setTicketsLoading(false);
+    }
+  }, [myUserId, onToast]);
+
+  useEffect(() => {
+    void loadSupportTickets();
+  }, [loadSupportTickets]);
+
+  const myTickets = remoteTickets;
   const activeTicket = myTickets.find((t) => t.id === activeTicketId) ?? myTickets[0] ?? null;
+  const activeTicketMessages = activeTicket ? remoteTicketMessages[activeTicket.id] ?? [] : [];
 
   async function sendToAi(promptText: string) {
     const clean = promptText.trim();
@@ -276,36 +337,35 @@ export function SupportCenterView({
               placeholder="Describe how our team can help..."
               className="w-full rounded-xl border border-[#a855f7]/25 bg-[#1c102d] px-3 py-2 text-xs text-white outline-none"
             />
-            <label className="flex items-center gap-2 text-[11px] text-[#c4b5d8] cursor-pointer">
-              <Paperclip className="h-3.5 w-3.5" />
-              <span>{attachmentName ?? 'Attach file reference (PNG/JPG/PDF)'}</span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,application/pdf"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f && f.size <= 5 * 1024 * 1024) setAttachmentName(f.name);
-                  else if (f) onToast('File must be under 5 MB.');
-                }}
-              />
-            </label>
+            <p className="text-[10px] text-[#a89bb8]">File attachments are not enabled yet. Please include the relevant details in your message.</p>
             <button
               type="button"
-              onClick={() => {
-                const res = onCreateTicket({ subject, category, message: ticketBody, attachmentName });
-                if (res.error) onToast(res.error);
-                else {
-                  setSubject('');
-                  setTicketBody('');
-                  setAttachmentName(null);
-                  if (res.ticketId) setActiveTicketId(res.ticketId);
-                  onToast('Support ticket created and queued for our team.');
+              disabled={!subject.trim() || !ticketBody.trim() || ticketsLoading}
+              onClick={() => void (async () => {
+                const client = getSupabaseClient();
+                const { data: sessionData } = client ? await client.auth.getSession() : { data: { session: null } };
+                const session = sessionData.session;
+                if (!session?.access_token || session.user.id !== myUserId) {
+                  onToast('Sign in again before creating a support ticket.');
+                  return;
                 }
-              }}
-              className="h-10 w-full rounded-xl bg-[#ec008c] text-xs font-extrabold text-white cursor-pointer"
+                const result = await callTalentUnboundEdgeFunction<{ ok?: boolean; ticket?: { id?: string } }>(
+                  'support-ticket',
+                  { accessToken: session.access_token, body: { action: 'CREATE', subject, category, message: ticketBody, senderName: String(session.user.user_metadata?.display_name ?? session.user.email ?? 'Creator') } },
+                );
+                if (!result.ok || !result.data?.ticket?.id) {
+                  onToast(result.ok ? 'Support ticket could not be created.' : result.error ?? 'Support ticket could not be created.');
+                  return;
+                }
+                setSubject('');
+                setTicketBody('');
+                setActiveTicketId(String(result.data.ticket.id));
+                await loadSupportTickets();
+                onToast('Support ticket created and saved securely.');
+              })()}
+              className="h-10 w-full rounded-xl bg-[#ec008c] text-xs font-extrabold text-white cursor-pointer disabled:opacity-40"
             >
-              Send to Human Support
+              {ticketsLoading ? 'Loading…' : 'Send to Human Support'}
             </button>
           </div>
 
@@ -348,7 +408,7 @@ export function SupportCenterView({
                     </div>
                   </div>
                   <div className="max-h-52 space-y-2 overflow-y-auto no-scrollbar">
-                    {(ticketMessages[activeTicket.id] ?? []).map((msg) => (
+                    {activeTicketMessages.map((msg) => (
                       <div
                         key={msg.id}
                         className={`rounded-xl px-3 py-2 text-[11px] ${
@@ -378,12 +438,27 @@ export function SupportCenterView({
                       />
                       <button
                         type="button"
-                        onClick={() => {
-                          const res = onReplyTicket(activeTicket.id, replyText);
-                          if (res.error) onToast(res.error);
-                          else setReplyText('');
-                        }}
-                        className="rounded-xl bg-[#ec008c] px-3.5 text-xs font-bold text-white cursor-pointer"
+                        disabled={!replyText.trim() || ticketsLoading}
+                        onClick={() => void (async () => {
+                          const client = getSupabaseClient();
+                          const { data: sessionData } = client ? await client.auth.getSession() : { data: { session: null } };
+                          const session = sessionData.session;
+                          if (!session?.access_token || session.user.id !== myUserId) {
+                            onToast('Sign in again before replying to support.');
+                            return;
+                          }
+                          const result = await callTalentUnboundEdgeFunction<{ ok?: boolean }>(
+                            'support-ticket',
+                            { accessToken: session.access_token, body: { action: 'REPLY', ticketId: activeTicket.id, message: replyText, senderName: String(session.user.user_metadata?.display_name ?? session.user.email ?? 'Creator') } },
+                          );
+                          if (!result.ok) {
+                            onToast(result.error ?? 'Your reply could not be sent.');
+                            return;
+                          }
+                          setReplyText('');
+                          await loadSupportTickets();
+                        })()}
+                        className="rounded-xl bg-[#ec008c] px-3.5 text-xs font-bold text-white cursor-pointer disabled:opacity-40"
                       >
                         Send
                       </button>
