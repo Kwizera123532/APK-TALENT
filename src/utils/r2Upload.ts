@@ -5,10 +5,10 @@
  * - Supabase is used for Auth and Database ONLY.
  * - Videos are NEVER uploaded to Supabase Storage.
  * - Client requests a short-lived presigned PUT URL from the Supabase Edge
- *   Function (`r2-upload-url`), then uploads the video directly to Cloudflare R2
+ *   Function (`tu-r2-media`), then uploads the video directly to Cloudflare R2
  *   via XMLHttpRequest with real byte-level upload progress (0–100%).
- * - After upload succeeds, ONLY `{ video_url, thumbnail_url, caption, hashtags }`
- *   are saved in the Supabase `videos` table.
+ * - The private `r2:<object-key>` reference is attached to the creator post;
+ *   video bytes never enter Supabase Storage.
  */
 
 import {
@@ -330,7 +330,7 @@ export function uploadFileToPresignedUrl(
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', parsed.toString(), true);
     xhr.setRequestHeader('Content-Type', contentType);
-    xhr.timeout = 1_800_000; // Allow slow networks to complete large Premium uploads up to the R2 single-PUT ceiling
+    xhr.timeout = 1_800_000; // Allow slow networks to complete a video up to the 100 MB platform cap
 
     xhr.upload.onprogress = (evt) => {
       if (evt.lengthComputable && evt.total > 0) {
