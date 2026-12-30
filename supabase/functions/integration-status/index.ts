@@ -19,6 +19,7 @@ Deno.serve(async (req: Request) => {
     const paypalConfigured = configured('TU_PAYPAL_CLIENT_ID') && configured('TU_PAYPAL_CLIENT_SECRET');
     const paypalWebhookConfigured = configured('TU_PAYPAL_WEBHOOK_ID');
     const livePaymentsFlag = (Deno.env.get('TU_LIVE_PAYMENTS_ENABLED') ?? '').trim().toLowerCase() === 'true';
+    const paypalEnv = (Deno.env.get('TU_PAYPAL_ENV') ?? 'sandbox').trim().toLowerCase();
     const livePayoutsFlag = (Deno.env.get('TU_LIVE_PAYOUTS_ENABLED') ?? '').trim().toLowerCase() === 'true';
     const r2Configured = configured('CLOUDFLARE_ACCOUNT_ID') && configured('R2_ACCESS_KEY_ID') &&
       configured('R2_SECRET_ACCESS_KEY') && configured('R2_ENDPOINT') && configured('R2_BUCKET_NAME');
@@ -30,6 +31,7 @@ Deno.serve(async (req: Request) => {
     if (!configured('TU_PAYPAL_CLIENT_SECRET')) missingForPayments.push('TU_PAYPAL_CLIENT_SECRET');
     if (!paypalWebhookConfigured) missingForPayments.push('TU_PAYPAL_WEBHOOK_ID');
     if (!livePaymentsFlag) missingForPayments.push('TU_LIVE_PAYMENTS_ENABLED=true');
+    if (paypalEnv !== 'live') missingForPayments.push('TU_PAYPAL_ENV=live');
     const missingForPayouts: string[] = [];
     if (!paypalConfigured) missingForPayouts.push('PayPal provider credentials');
     if (!livePayoutsFlag) missingForPayouts.push('TU_LIVE_PAYOUTS_ENABLED=true');
@@ -41,11 +43,11 @@ Deno.serve(async (req: Request) => {
       supabaseServiceConfigured: configured('SUPABASE_SERVICE_ROLE_KEY'),
       r2Configured,
       paypalConfigured,
-      paypalEnv: paypalConfigured ? ((Deno.env.get('TU_PAYPAL_ENV') ?? 'sandbox').trim().toLowerCase() === 'live' ? 'live' : 'sandbox') : 'unconfigured',
+      paypalEnv: paypalConfigured ? (paypalEnv === 'live' ? 'live' : 'sandbox') : 'unconfigured',
       paymentWebhookConfigured: paypalWebhookConfigured,
       livePaymentsFlag,
       livePayoutsFlag,
-      livePaymentsEnabled: paypalConfigured && paypalWebhookConfigured && livePaymentsFlag,
+      livePaymentsEnabled: paypalConfigured && paypalWebhookConfigured && livePaymentsFlag && paypalEnv === 'live',
       livePayoutsEnabled: false,
       liveStreamingProviderConfigured: liveStreamingConfigured,
       liveStreamingEnabled: false,
