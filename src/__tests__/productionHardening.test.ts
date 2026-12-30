@@ -98,6 +98,7 @@ describe('Supabase Isolation & Safe Defaults', () => {
         authCredentialsByEmail: { 'private@example.com': 'must-not-persist' },
         profiles: [{ userId: 'user-1', displayName: 'Private' }] as any,
         privateAccounts: { 'user-1': { walletBalanceUsd: 999, twoFactorPinHash: 'must-not-persist' } } as any,
+        locationByUid: { 'user-1': 'private-location' },
         posts: [{ id: 'local-post', caption: 'not-authoritative' }] as any,
         offlinePosts: [{ id: 'offline-post' }] as any,
         transactions: { 'user-1': [{ id: 'local-transaction', amount: 999 }] } as any,
@@ -116,6 +117,7 @@ describe('Supabase Isolation & Safe Defaults', () => {
       expect(JSON.stringify(persisted.authCredentialsByEmail)).toBe('{}');
       expect(JSON.stringify(persisted.profiles)).toBe('[]');
       expect(JSON.stringify(persisted.privateAccounts)).toBe('{}');
+      expect(JSON.stringify(persisted.locationByUid)).toBe('{}');
       expect(JSON.stringify(persisted.posts)).toBe('[]');
       expect(JSON.stringify(persisted.offlinePosts)).toBe('[]');
       expect(JSON.stringify(persisted.transactions)).toBe('{}');
