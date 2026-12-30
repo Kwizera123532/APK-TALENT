@@ -436,7 +436,7 @@ export function LiveScreen({
                     <span className="text-2xl">{g.emoji}</span>
                     <span className="text-[11px] font-bold">{g.name}</span>
                     <span className="text-[10px] font-semibold text-[#ff79c6]">
-                      ${g.priceUsd.toFixed(2)}
+                      ${Math.round(g.priceUsd * 100).toLocaleString()} coins
                     </span>
                   </button>
                 ))}
