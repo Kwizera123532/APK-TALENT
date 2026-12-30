@@ -63,16 +63,14 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
 
   const url = (Deno.env.get("SUPABASE_URL") ?? "").trim();
-  const anonKey = (
-    Deno.env.get("SUPABASE_ANON_KEY") ??
-    Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ??
-    ""
-  ).trim();
-  const serviceKey = (
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ??
-    Deno.env.get("SUPABASE_SECRET_KEY") ??
-    ""
-  ).trim();
+  const anonKey = [
+    Deno.env.get("SUPABASE_PUBLISHABLE_KEY"),
+    Deno.env.get("SUPABASE_ANON_KEY"),
+  ].map((value) => (value ?? "").trim()).find(Boolean) ?? "";
+  const serviceKey = [
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+    Deno.env.get("SUPABASE_SECRET_KEY"),
+  ].map((value) => (value ?? "").trim()).find(Boolean) ?? "";
 
   if (req.method === "GET") {
     return json({
