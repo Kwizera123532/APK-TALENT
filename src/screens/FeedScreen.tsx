@@ -45,6 +45,7 @@ interface FeedScreenProps {
   supabaseAccessToken?: string | null;
   isGuest?: boolean;
   premiumAdStatus?: PremiumAdStatus;
+  adMobReady?: boolean;
   isOnline: boolean;
   preferredLanguage?: AppLanguage;
   userInterests?: string[];
@@ -93,6 +94,7 @@ export function FeedScreen({
   supabaseAccessToken = null,
   isGuest = false,
   premiumAdStatus = 'unknown',
+  adMobReady = false,
   isOnline,
   preferredLanguage = 'en',
   userInterests = [],
@@ -253,19 +255,23 @@ export function FeedScreen({
     const root = scrollerRef.current;
     if (!root || displayPosts.length === 0) return;
     if (typeof IntersectionObserver === 'undefined') return;
-    const slides = root.querySelectorAll<HTMLElement>('[data-slide-index]');
+    const slides = root.querySelectorAll<HTMLElement>('[data-slide-index], [data-admob-feed-slot]');
     const observer = new IntersectionObserver(
       (entries) => {
         let bestIdx: number | null = null;
         let bestRatio = 0;
         for (const entry of entries) {
-          if (entry.isIntersecting && entry.intersectionRatio >= bestRatio) {
-            const raw = entry.target.getAttribute('data-slide-index');
-            const parsed = raw ? Number(raw) : NaN;
-            if (!Number.isNaN(parsed)) {
-              bestRatio = entry.intersectionRatio;
-              bestIdx = parsed;
-            }
+          if (!entry.isIntersecting || entry.intersectionRatio < bestRatio) continue;
+          if (entry.target.hasAttribute('data-admob-feed-slot')) {
+            bestRatio = entry.intersectionRatio;
+            bestIdx = -1;
+            continue;
+          }
+          const raw = entry.target.getAttribute('data-slide-index');
+          const parsed = raw ? Number(raw) : NaN;
+          if (!Number.isNaN(parsed)) {
+            bestRatio = entry.intersectionRatio;
+            bestIdx = parsed;
           }
         }
         if (bestIdx !== null && bestRatio >= 0.5) {
@@ -276,7 +282,7 @@ export function FeedScreen({
     );
     slides.forEach((s) => observer.observe(s));
     return () => observer.disconnect();
-  }, [displayPosts.length, feedTab]);
+  }, [displayPosts.length, feedTab, adMobReady, premiumAdStatus]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black text-white select-none">
@@ -764,6 +770,7 @@ export function FeedScreen({
                   <section
                     key={`admob-native-placeholder-${idx + 1}`}
                     aria-label="Sponsored placement"
+                    data-admob-feed-slot="true"
                     className="tu-feed-slide bg-black"
                   >
                     <div className="flex h-full w-full items-center justify-center px-7">
