@@ -282,6 +282,8 @@ export function loadStore(): TalentStoreData {
       // Never hydrate authoritative production data from localStorage.
       posts: [],
       offlinePosts: [],
+      adCampaigns: [],
+      adCampaigns: [],
       transactions: {},
     };
     return pruneExpiredStoriesData(hydrated, now).next;
