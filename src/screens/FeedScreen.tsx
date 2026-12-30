@@ -3,6 +3,7 @@ import {
   Bookmark,
   EyeOff,
   Flag,
+  Gift,
   Heart,
   Loader2,
   MessageCircle,
@@ -33,6 +34,8 @@ import {
   type PostComment,
   type PublicProfile,
   type SocialPost,
+  type VirtualGift,
+  GIFT_CATALOG,
 } from '../types/talent';
 import { rankForYouPosts } from '../utils/recommendationEngine';
 import { formatCompactCount } from '../utils/securityUtils';
@@ -61,6 +64,7 @@ interface FeedScreenProps {
   commentsByPost: Record<string, PostComment[]>;
   onLikePost: (postId: string) => void;
   onSharePost: (post: SocialPost) => void;
+  onSendVideoGift: (post: SocialPost, gift: VirtualGift) => void;
   onAddComment: (postId: string, text: string) => void;
   onDeleteComment: (postId: string, commentId: string) => void;
   onToggleCommentLike?: (commentId: string) => void;
@@ -108,6 +112,7 @@ export function FeedScreen({
   commentsByPost,
   onLikePost,
   onSharePost,
+  onSendVideoGift,
   onAddComment,
   onDeleteComment,
   onToggleCommentLike,
@@ -140,6 +145,7 @@ export function FeedScreen({
   const [pausedPostIds, setPausedPostIds] = useState<Record<string, boolean>>({});
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [sharingPostId, setSharingPostId] = useState<string | null>(null);
+  const [giftPostId, setGiftPostId] = useState<string | null>(null);
   const [sheetDragY, setSheetDragY] = useState(0);
   const sheetDragStartRef = useRef<number | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -638,6 +644,15 @@ export function FeedScreen({
                         </span>
                       </button>
 
+                      {/* Send a creator gift using server-authoritative TU Coins */}
+                      <button type="button" disabled={!isOnline}
+                        onClick={() => setGiftPostId(post.id)}
+                        className="flex min-h-[48px] min-w-[48px] flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40"
+                        aria-label="Send a gift">
+                        <Gift style={{ width: 'clamp(22px, 6.2vw, 28px)', height: 'clamp(22px, 6.2vw, 28px)' }} className="text-[#ff79c6] drop-shadow-lg" />
+                        <span className="font-bold text-white drop-shadow" style={{ fontSize: 'var(--tu-text-sm)' }}>Gift</span>
+                      </button>
+
                       {/* Save Offline / Bookmark */}
                       <button
                         type="button"
@@ -918,6 +933,36 @@ export function FeedScreen({
               >
                 <Send className="h-4 w-4" />
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Video creator gift sheet */}
+      {giftPostId && (
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/75 sm:items-center sm:p-4">
+          <div className="tu-modal-sheet w-full max-w-sm space-y-3 rounded-t-3xl border border-[#a855f7]/30 bg-[#12091e] p-5 text-white sm:rounded-3xl">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-base font-extrabold">Support this creator</h3>
+                <p className="text-[10px] text-[#a89bb8]">Gift costs are charged from your TU Coin wallet.</p>
+              </div>
+              <button type="button" onClick={() => setGiftPostId(null)} className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {GIFT_CATALOG.map((gift) => (
+                <button key={gift.id} type="button"
+                  onClick={() => {
+                    const target = posts.find((item) => item.id === giftPostId);
+                    if (target) onSendVideoGift(target, gift);
+                    setGiftPostId(null);
+                  }}
+                  className="flex min-h-24 flex-col items-center justify-center gap-1 rounded-2xl border border-[#a855f7]/25 bg-[#1b0f2c] p-2 hover:border-[#ec008c]">
+                  <span className="text-2xl">{gift.emoji}</span>
+                  <span className="text-[10px] font-bold">{gift.name}</span>
+                  <span className="text-[10px] font-semibold text-[#ff79c6]">{Math.round(gift.priceUsd * 100).toLocaleString()} coins</span>
+                </button>
+              ))}
             </div>
           </div>
         </div>
