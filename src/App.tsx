@@ -1482,24 +1482,18 @@ export function App() {
                 setStore(res.next);
                 return {};
               }}
-              onRequestPremium={(termsAccepted) => {
-                const res = requestPremiumSubscriptionData(store, uid, termsAccepted);
-                if (res.error) return { error: res.error };
-                setStore(res.next);
-                return {};
-              }}
+              onRequestPremium={() => ({
+                error: 'Premium checkout is unavailable until the verified production subscription provider is connected. No local subscription was created.',
+              })}
               onSubmitVerificationApp={(params) => {
                 const res = submitVerificationApplicationData(store, uid, params);
                 if (res.error) return { error: res.error };
                 setStore(res.next);
                 return {};
               }}
-              onRequestBankWithdrawal={(params) => {
-                const res = requestBankWithdrawalData(store, uid, params);
-                if (res.error) return { error: res.error };
-                setStore(res.next);
-                return {};
-              }}
+              onRequestBankWithdrawal={() => ({
+                error: 'Bank payouts are disabled until a verified server-side payout and settlement provider is configured. No withdrawal request was created.',
+              })}
               onAdminReviewPartnerApp={(appId, decision, reason) => {
                 setStore((prev) => {
                   const res = adminReviewPartnerApplicationData(prev, uid, appId, decision, reason);
@@ -1514,12 +1508,8 @@ export function App() {
                   return res.next;
                 });
               }}
-              onAdminTransitionBankWithdrawal={(payoutId, nextStatus, note) => {
-                setStore((prev) => {
-                  const res = adminTransitionBankWithdrawalData(prev, uid, payoutId, nextStatus, note);
-                  setToast(res.ok ? `Withdrawal moved to ${nextStatus}` : res.error ?? 'Denied');
-                  return res.next;
-                });
+              onAdminTransitionBankWithdrawal={() => {
+                setToast('Payout administration is disabled until the server-side settlement workflow is connected.');
               }}
               onAdminReviewAppeal={(appealId, decision, note) => {
                 setStore((prev) => {
@@ -1551,84 +1541,30 @@ export function App() {
                 setPreselectedSoundId(null);
                 setShowCreateSheet(true);
               }}
-              onPublishArtistSound={(params) => {
-                const res = publishArtistSoundData(store, uid, params);
-                if (res.error) return { error: res.error };
-                setStore(res.next);
-                setToast('Sound published & campaign funded!');
-                return {};
-              }}
-              onToggleArtistSound={(soundId) => {
-                setStore((prev) => toggleArtistSoundStatusData(prev, uid, soundId));
-                setToast('Sound campaign status updated');
+              onPublishArtistSound={() => ({
+                error: 'Paid sound campaigns are unavailable until server-side licensing and billing are connected.',
+              })}
+              onToggleArtistSound={() => {
+                setToast('Sound campaign controls are unavailable until the server-side campaign service is connected.');
               }}
               onUseSoundForVideo={(soundId) => {
                 setPreselectedSoundId(soundId);
                 setShowCreateSheet(true);
               }}
-              onDepositCard={(cardNumber, expiry, cvv, amount, toAds) => {
-                const digits = cardNumber.replace(/\D/g, '');
-                if (!validateCardLuhn(digits)) {
-                  setToast('Namba ya kadi si sahihi / Invalid card number');
-                  return;
-                }
-                if (expiry.length < 4 || cvv.length < 3 || cvv.length > 4) {
-                  setToast('Tarehe au CVV si sahihi / Invalid expiry or CVV');
-                  return;
-                }
-                const idemKey = `dep_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error } = depositWithCardData(prev, uid, {
-                    amountUsd: amount,
-                    cardLast4: digits.slice(-4),
-                    cardBrand: detectCardBrand(digits),
-                    allocateToAds: toAds,
-                    idempotencyKey: idemKey,
-                  });
-                  setToast(
-                    error ?? `Deposit $${amount.toFixed(2)} imefanikiwa!`,
-                  );
-                  return next;
-                });
+              onDepositCard={() => {
+                setToast('Card deposits are disabled. Do not enter card details; no card data is collected or stored.');
               }}
-              onCreateAdCampaign={(title, region, format, budget, postId) => {
-                const idemKey = `ad_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error } = createAdCampaignData(prev, uid, {
-                    title,
-                    targetRegion: region,
-                    mediaFormat: format,
-                    dailyBudgetUsd: budget,
-                    postId,
-                    idempotencyKey: idemKey,
-                  });
-                  setToast(error ?? 'Ad campaign launched worldwide!');
-                  return next;
-                });
+              onCreateAdCampaign={() => {
+                setToast('Ad campaigns are disabled until a real ad network and server-side billing integration are configured.');
               }}
               onToggleCampaign={(campaignId) =>
                 setStore((prev) => toggleCampaignData(prev, uid, campaignId))
               }
-              onRequestPayout={(amount, method) => {
-                const idemKey = `pay_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error, netUsd } = requestPayoutData(
-                    prev,
-                    uid,
-                    amount,
-                    method,
-                    idemKey,
-                  );
-                  setToast(
-                    error ??
-                      `Payout requested! Net $${(netUsd ?? amount).toFixed(2)} after 15% fee.`,
-                  );
-                  return next;
-                });
+              onRequestPayout={() => {
+                setToast('Creator payouts are disabled until a verified server-side payout provider and settlement workflow are configured. No payout request was created.');
               }}
               onActivateMonetization={() => {
-                setStore((prev) => activateMonetizationData(prev, uid));
-                setToast('Worldwide Monetization Activated!');
+                setToast('Monetization cannot be activated from local preview state. Complete production eligibility and provider setup first.');
               }}
               onAdminVerifyCreator={(targetUid, verified) => {
                 setStore((prev) =>
