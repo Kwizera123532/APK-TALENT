@@ -427,7 +427,7 @@ export function FeedScreen({
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[48%] bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
 
                 {/* Right Vertical TikTok Action Rail */}
-                <div className="absolute right-3 bottom-24 z-10 flex flex-col items-center gap-4">
+                <div className="tu-feed-actions absolute right-3 bottom-24 z-10 flex flex-col items-center gap-4">
                   {/* Creator Avatar + Pink Follow Badge */}
                   <div className="relative mb-1">
                     <button
