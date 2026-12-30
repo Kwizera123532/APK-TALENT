@@ -19,7 +19,9 @@
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "tsx": "^4.23.16"
+    "tsx": "^4.23.16",
+    "@capacitor-community/admob": "7.0.3",
+    "@capacitor/core": "7.4.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.7",

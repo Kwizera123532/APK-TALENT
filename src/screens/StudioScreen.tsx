@@ -35,6 +35,7 @@ import { useEffect, useState } from 'react';
 import { AdminModerationPanel } from '../components/AdminModerationPanel';
 import { AdminMfaSetup } from '../components/AdminMfaSetup';
 import { CoinBankWalletPanel } from '../components/CoinBankWalletPanel';
+import type { PremiumAdStatus } from '../services/admob';
 import { CreatorAvatar } from '../components/MediaHelpers';
 import { PartnerProgramPanel } from '../components/PartnerProgramPanel';
 import { ShareAnalyticsCard } from '../components/ShareAnalyticsCard';
@@ -102,6 +103,7 @@ export type StudioTab =
 interface StudioScreenProps {
   strings: AppStrings;
   isAdminUser: boolean;
+  premiumAdStatus?: PremiumAdStatus;
   myProfile: PublicProfile | null;
   privateAccount: PrivateAccount | null;
   myPosts: SocialPost[];
@@ -287,6 +289,7 @@ const ACADEMY_LESSONS = [
 export function StudioScreen({
   strings,
   isAdminUser,
+  premiumAdStatus = 'unknown',
   myProfile,
   privateAccount,
   myPosts,
@@ -353,7 +356,13 @@ export function StudioScreen({
 }: StudioScreenProps) {
   const [liveStatus, setLiveStatus] = useState<BackendIntegrationStatus | null>(null);
   const paymentsLive = liveStatus?.livePaymentsEnabled === true;
-  const payoutsLive = liveStatus?.livePayoutsEnabled === true;
+  // These local UI callbacks are not production payout/card/ad-network APIs.
+  // Keep those flows closed until a verified server-side workflow is connected.
+  const payoutsLive = false;
+  const cardDepositsLive = false;
+  const adNetworkLive = false;
+  const monetizationActivationLive = false;
+  const walletLiveStatus = liveStatus ? { ...liveStatus, livePayoutsEnabled: false } : liveStatus;
   const ledgerSummary = computeWalletLedgerSummary(transactions);
   const [view, setView] = useState<StudioTab>(initialTab);
 
@@ -458,7 +467,7 @@ export function StudioScreen({
   function renderModals() {
     return (
       <>
-        {showDeposit && (
+        {showDeposit && cardDepositsLive && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4">
             <div className="tu-modal-sheet w-full max-w-md space-y-3 overflow-y-auto border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
               <div className="flex items-center justify-between">
@@ -535,7 +544,7 @@ export function StudioScreen({
           </div>
         )}
 
-        {showCreateAd && (
+        {showCreateAd && adNetworkLive && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4">
             <div className="tu-modal-sheet w-full max-w-md space-y-3 overflow-y-auto border border-[#a855f7]/35 bg-[#12091e] p-5 text-white sm:rounded-3xl">
               <div className="flex items-center justify-between">
@@ -684,15 +693,20 @@ export function StudioScreen({
                 onChange={(e) => setPayoutMethod(e.target.value)}
                 className="w-full rounded-xl border border-[#a855f7]/30 bg-[#1c102d] px-3.5 py-2.5 text-sm outline-none"
               />
+              <p className="rounded-xl border border-[#ffb800]/25 bg-[#ffb800]/10 px-3 py-2 text-[11px] text-[#fde68a]">
+                Payouts are disabled until a verified server-side payout and settlement provider is connected. No preview request will be created.
+              </p>
               <button
                 type="button"
+                disabled={!payoutsLive}
                 onClick={() => {
+                  if (!payoutsLive) return;
                   onRequestPayout(Number(payoutAmt) || 0, payoutMethod);
                   setShowWithdraw(false);
                 }}
-                className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white cursor-pointer"
+                className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white opacity-50 cursor-not-allowed"
               >
-                Request Payout
+                Payouts unavailable
               </button>
             </div>
           </div>
@@ -1002,15 +1016,18 @@ export function StudioScreen({
 
           <button
             type="button"
+            disabled={!cardDepositsLive}
             onClick={() => {
+              if (!cardDepositsLive) return;
               setToAds(false);
               setShowDeposit(true);
             }}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#a855f7]/35 bg-[#160d24] text-xs font-bold text-white hover:bg-[#221338] cursor-pointer"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#a855f7]/35 bg-[#160d24] text-xs font-bold text-white opacity-50 cursor-not-allowed"
           >
             <CreditCard className="h-4 w-4 text-[#ff79c6]" />
-            <span>{strings.depositCardBtn}</span>
+            <span>Card deposits unavailable</span>
           </button>
+          <p className="text-[10px] text-[#a89bb8]">Card deposits are disabled. Do not enter card details; no card information is collected or stored.</p>
 
           {/* Transactions | Withdrawals Underline Tabs */}
           <div className="grid grid-cols-2 border-b border-white/10">
@@ -1113,11 +1130,12 @@ export function StudioScreen({
 
           <CoinBankWalletPanel
             myUserId={myProfile?.userId ?? ''}
+            premiumAdStatus={premiumAdStatus}
             coinWallet={coinWallet}
             coinLedger={coinLedger}
             bankWithdrawals={bankWithdrawals}
             platformConfig={platformConfig}
-            liveStatus={liveStatus}
+            liveStatus={walletLiveStatus}
             onRequestBankWithdrawal={(params) =>
               onRequestBankWithdrawal
                 ? onRequestBankWithdrawal(params)
@@ -1143,21 +1161,24 @@ export function StudioScreen({
             </p>
             <button
               type="button"
-              onClick={() => setShowCreateAd(true)}
-              className="mt-4 h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] cursor-pointer"
+              disabled={!adNetworkLive}
+              onClick={() => { if (adNetworkLive) setShowCreateAd(true); }}
+              className="mt-4 h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink opacity-50 cursor-not-allowed"
             >
-              Create Ad Campaign
+              Ad campaigns unavailable
             </button>
             <button
               type="button"
+              disabled={!cardDepositsLive}
               onClick={() => {
+                if (!cardDepositsLive) return;
                 setToAds(true);
                 setShowDeposit(true);
               }}
-              className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#d8b4fe] hover:underline cursor-pointer"
+              className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#a89bb8] opacity-50 cursor-not-allowed"
             >
               <CreditCard className="h-3.5 w-3.5" />
-              <span>{strings.depositCardBtn}</span>
+              <span>Card deposits unavailable</span>
             </button>
           </div>
 
@@ -1171,12 +1192,14 @@ export function StudioScreen({
               <button
                 key={item.title}
                 type="button"
+                disabled={!adNetworkLive}
                 onClick={() => {
+                  if (!adNetworkLive) return;
                   setAdTitle(item.title);
                   setAdFormat(item.format);
                   setShowCreateAd(true);
                 }}
-                className="flex w-full items-center gap-3 rounded-2xl tu-card-purple p-3.5 text-left transition hover:border-[#ec008c]/60 cursor-pointer"
+                className="flex w-full items-center gap-3 rounded-2xl tu-card-purple p-3.5 text-left transition opacity-50 cursor-not-allowed"
               >
                 <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${item.accent}`}>
                   <item.icon className="h-5 w-5" />
@@ -1388,8 +1411,11 @@ export function StudioScreen({
           {!myProfile?.monetized && (
             <button
               type="button"
-              onClick={onActivateMonetization}
-              className="h-11 w-full rounded-xl bg-[#ec008c] text-xs font-bold text-white cursor-pointer"
+              disabled={!monetizationActivationLive}
+              onClick={() => {
+                if (monetizationActivationLive) onActivateMonetization();
+              }}
+              className="h-11 w-full rounded-xl bg-[#ec008c] text-xs font-bold text-white opacity-50 cursor-not-allowed"
             >
               Activate Monetization
             </button>
@@ -1641,8 +1667,11 @@ export function StudioScreen({
               {!myProfile?.monetized && (
                 <button
                   type="button"
-                  onClick={onActivateMonetization}
-                  className="rounded-full bg-[#ec008c] px-3 py-1 text-[11px] font-bold text-white cursor-pointer"
+                  disabled={!monetizationActivationLive}
+                  onClick={() => {
+                    if (monetizationActivationLive) onActivateMonetization();
+                  }}
+                  className="rounded-full bg-[#ec008c] px-3 py-1 text-[11px] font-bold text-white opacity-50 cursor-not-allowed"
                 >
                   Activate
                 </button>
@@ -1714,14 +1743,16 @@ export function StudioScreen({
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
+              disabled={!cardDepositsLive}
               onClick={() => {
+                if (!cardDepositsLive) return;
                 setToAds(false);
                 setShowDeposit(true);
               }}
-              className="flex items-center justify-center gap-2 rounded-2xl border border-[#a855f7]/30 bg-[#160d24] py-3 text-xs font-bold text-white hover:bg-[#221338] cursor-pointer"
+              className="flex items-center justify-center gap-2 rounded-2xl border border-[#a855f7]/30 bg-[#160d24] py-3 text-xs font-bold text-white opacity-50 cursor-not-allowed"
             >
               <CreditCard className="h-4 w-4 text-[#ff79c6]" />
-              <span>{strings.depositCardBtn}</span>
+              <span>Card deposits unavailable</span>
             </button>
             <button
               type="button"

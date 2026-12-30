@@ -4,6 +4,8 @@ import {
   bootstrapSession,
   createInitialSeed,
   createPostData,
+  loadStore,
+  saveStore,
   pruneExpiredStoriesData,
   registerAccountData,
   sendVirtualGiftData,
@@ -75,6 +77,74 @@ function seedTwoUsers(): { store: TalentStoreData; adminUid: string; creatorUid:
 }
 
 describe('Supabase Isolation & Safe Defaults', () => {
+  it('never persists Supabase identity, posts, wallet balances or transactions as localStorage authority', () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const values = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value); },
+      removeItem: (key: string) => { values.delete(key); },
+    };
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: fakeStorage,
+    });
+
+    try {
+      const seed = createInitialSeed();
+      const contaminated = {
+        ...seed,
+        session: { uid: 'user-1', email: 'private@example.com', displayName: 'Private', expiresAt: Date.now() + 60_000 } as any,
+        authCredentialsByEmail: { 'private@example.com': 'must-not-persist' },
+        profiles: [{ userId: 'user-1', displayName: 'Private' }] as any,
+        privateAccounts: { 'user-1': { walletBalanceUsd: 999, twoFactorPinHash: 'must-not-persist' } } as any,
+        locationByUid: { 'user-1': 'private-location' },
+        posts: [{ id: 'local-post', caption: 'not-authoritative' }] as any,
+        offlinePosts: [{ id: 'offline-post' }] as any,
+        transactions: { 'user-1': [{ id: 'local-transaction', amount: 999 }] } as any,
+        processedPaymentReferences: ['local-payment-ref'],
+        processedIdempotencyKeys: ['local-idempotency-key'],
+        premiumSubscriptions: { 'user-1': { status: 'active' } } as any,
+        coinWallets: { 'user-1': { balance: 999 } } as any,
+        coinLedger: [{ id: 'local-coin-ledger', amount: 999 }] as any,
+        bankWithdrawals: [{ id: 'local-withdrawal', amount: 999 }] as any,
+        adCampaigns: [{ id: 'local-campaign' }] as any,
+      } as unknown as TalentStoreData;
+
+      saveStore(contaminated);
+      const persisted = JSON.parse([...values.values()][0]) as TalentStoreData;
+      expect(persisted.session).toBeNull();
+      expect(JSON.stringify(persisted.authCredentialsByEmail)).toBe('{}');
+      expect(JSON.stringify(persisted.profiles)).toBe('[]');
+      expect(JSON.stringify(persisted.privateAccounts)).toBe('{}');
+      expect(JSON.stringify(persisted.locationByUid)).toBe('{}');
+      expect(JSON.stringify(persisted.posts)).toBe('[]');
+      expect(JSON.stringify(persisted.offlinePosts)).toBe('[]');
+      expect(JSON.stringify(persisted.transactions)).toBe('{}');
+      expect(JSON.stringify(persisted.processedPaymentReferences)).toBe('[]');
+      expect(JSON.stringify(persisted.processedIdempotencyKeys)).toBe('[]');
+      expect(JSON.stringify(persisted.premiumSubscriptions)).toBe('{}');
+      expect(JSON.stringify(persisted.coinWallets)).toBe('{}');
+      expect(JSON.stringify(persisted.coinLedger)).toBe('[]');
+      expect(JSON.stringify(persisted.bankWithdrawals)).toBe('[]');
+      expect(JSON.stringify(persisted.adCampaigns)).toBe('[]');
+
+      const restored = loadStore();
+      expect(restored.session).toBeNull();
+      expect(JSON.stringify(restored.posts)).toBe('[]');
+      expect(JSON.stringify(restored.transactions)).toBe('{}');
+      expect(JSON.stringify(restored.coinWallets)).toBe('{}');
+      expect(JSON.stringify(restored.coinLedger)).toBe('[]');
+      expect(JSON.stringify(restored.bankWithdrawals)).toBe('[]');
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+      } else {
+        delete (globalThis as any).localStorage;
+      }
+    }
+  });
+
   it('pins Talent Unbound strictly to project zrrswraouvjceoacrkhw', () => {
     expect(TALENT_UNBOUND_SUPABASE_PROJECT_REF).toBe('zrrswraouvjceoacrkhw');
     expect(TALENT_UNBOUND_SUPABASE_URL).toBe('https://zrrswraouvjceoacrkhw.supabase.co');

@@ -35,7 +35,6 @@ import {
   markConversationReadData,
   markNotInterestedData,
   pruneExpiredStoriesData,
-  publishArtistSoundData,
   recordWatchHistoryData,
   saveDraftData,
   saveStore,
@@ -44,7 +43,6 @@ import {
   sendVirtualGiftData,
   sharePostData,
   startLiveStreamData,
-  toggleArtistSoundStatusData,
   toggleCommentLikeData,
   toggleDeactivateAccountData,
   toggleFavoritePostData,
@@ -55,16 +53,11 @@ import {
   type TalentStoreData,
 } from './data/store';
 import {
-  activateMonetizationData,
   adminResolveReportData,
   adminVerifyCreatorData,
-  createAdCampaignData,
-  depositWithCardData,
   markNotificationReadData,
-  requestPayoutData,
   submitReportData,
   toggleBlockUserData,
-  toggleCampaignData,
 } from './data/storeStudio';
 import {
   adminChangeRoleData,
@@ -84,15 +77,12 @@ import {
   adminReviewAppealData,
   adminReviewPartnerApplicationData,
   adminReviewVerificationData,
-  adminTransitionBankWithdrawalData,
   adminUpdatePlatformConfigData,
   appendAiSupportMessageData,
   applyPartnerProgramData,
   createSupportTicketData,
   ensureQualificationPeriodData,
   replySupportTicketData,
-  requestBankWithdrawalData,
-  requestPremiumSubscriptionData,
   submitAgeIdentityData,
   submitVerificationApplicationData,
 } from './data/storePlatform';
@@ -125,6 +115,7 @@ import {
   signOutFromSupabase,
   signUpWithSupabase,
   verifyEmailOtpWithSupabase,
+  verifyPasswordResetOtpWithSupabase,
 } from './lib/supabaseAuth';
 import {
   getSupabaseAuthConfigError,
@@ -143,10 +134,8 @@ import {
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
 import { parseVideoIdFromLocation } from './utils/videoSharing';
+import { initializeAdMob, type PremiumAdStatus } from './services/admob';
 import {
-  detectCardBrand,
-  hashPin,
-  validateCardLuhn,
   verifyPin,
 } from './utils/securityUtils';
 
@@ -154,6 +143,8 @@ type MainTab = 'home' | 'discover' | 'studio' | 'profile' | 'inbox';
 
 export function App() {
   const [store, setStore] = useState<TalentStoreData>(() => loadStore());
+  const [premiumAdStatus, setPremiumAdStatus] = useState<PremiumAdStatus>('unknown');
+  const [adMobReady, setAdMobReady] = useState(false);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
@@ -180,6 +171,7 @@ export function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [supabaseAccessToken, setSupabaseAccessToken] = useState<string | null>(null);
   const [authAssuranceLevel, setAuthAssuranceLevel] = useState<'aal1' | 'aal2' | 'unknown'>('unknown');
+  const [authSessionReady, setAuthSessionReady] = useState(false);
   const [productionPosts, setProductionPosts] = useState<SocialPost[]>([]);
   const [feedLoading, setFeedLoading] = useState(false);
   const [feedLoadError, setFeedLoadError] = useState<string | null>(null);
@@ -198,6 +190,55 @@ export function App() {
   useEffect(() => {
     saveStore(store);
   }, [store]);
+
+  useEffect(() => {
+    let active = true;
+    void initializeAdMob().then((ready) => {
+      if (active) setAdMobReady(ready);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authSessionReady) {
+      setPremiumAdStatus('unknown');
+      return;
+    }
+    const userId = store.session?.uid ?? '';
+    if (!userId) {
+      setPremiumAdStatus('free');
+      return;
+    }
+
+    let active = true;
+    setPremiumAdStatus('unknown');
+    const client = getSupabaseClient();
+    if (!client) return () => { active = false; };
+
+    void client
+      .from('tu_video_entitlements')
+      .select('status,premium_until')
+      .eq('user_id', userId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setPremiumAdStatus('unknown');
+          return;
+        }
+        const premiumUntil = data?.premium_until ? Date.parse(data.premium_until) : null;
+        const activePremium =
+          String(data?.status ?? '').toLowerCase() === 'active' &&
+          (premiumUntil === null || (Number.isFinite(premiumUntil) && premiumUntil > Date.now()));
+        setPremiumAdStatus(activePremium ? 'premium' : 'free');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [store.session?.uid, authSessionReady]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', store.darkTheme);
@@ -246,14 +287,42 @@ export function App() {
       const roleState = hydrated.roleState;
       setSupabaseAccessToken(hydrated.accessToken ?? null);
       setAuthAssuranceLevel(hydrated.assuranceLevel ?? 'unknown');
-      setStore((prev) =>
-        bootstrapSession(prev, hydratedSession, false, hydrated.preferredHandle, {
-          verifiedBootstrapRole: roleState?.role ?? 'CREATOR',
-          verifiedCreator: roleState?.verifiedCreator ?? false,
-          suspended: roleState?.suspended ?? false,
-          syncServerRole: true,
-        }),
-      );
+      setStore((prev) => {
+        const next = bootstrapSession(
+          prev,
+          hydratedSession,
+          false,
+          hydrated.profile?.handle || hydrated.preferredHandle,
+          {
+            verifiedBootstrapRole: roleState?.role ?? 'CREATOR',
+            verifiedCreator: roleState?.verifiedCreator ?? false,
+            suspended: roleState?.suspended ?? false,
+            syncServerRole: true,
+          },
+        );
+        if (!hydrated.profile) return next;
+        const serverHandle = hydrated.profile.handle
+          ? `@${hydrated.profile.handle.replace(/^@+/, '')}`
+          : undefined;
+        return {
+          ...next,
+          profiles: next.profiles.map((profile) =>
+            profile.userId === hydratedSession.uid
+              ? {
+                  ...profile,
+                  handle: serverHandle ?? profile.handle,
+                  displayName: hydrated.profile?.displayName || profile.displayName,
+                  bio: hydrated.profile?.bio ?? profile.bio,
+                  category: hydrated.profile?.category || profile.category,
+                  websiteUrl: hydrated.profile?.websiteUrl ?? profile.websiteUrl,
+                }
+              : profile,
+          ),
+          locationByUid: hydrated.profile?.location
+            ? { ...next.locationByUid, [hydratedSession.uid]: hydrated.profile.location }
+            : next.locationByUid,
+        };
+      });
     };
 
     void client.auth.getSession().then(async ({ data, error }) => {
@@ -262,15 +331,18 @@ export function App() {
         setSupabaseAccessToken(null);
         setAuthAssuranceLevel('unknown');
         setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
+        setAuthSessionReady(true);
         return;
       }
       const hydrated = await hydrateFromSupabaseSession(client, data.session);
       applyHydrated(hydrated);
+      setAuthSessionReady(true);
     });
 
     const { data: sub } = client.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
       if (event === 'SIGNED_OUT' || !nextSession) {
+        setPremiumAdStatus('free');
         setSupabaseAccessToken(null);
         setAuthAssuranceLevel('unknown');
         setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
@@ -281,6 +353,7 @@ export function App() {
         event === 'TOKEN_REFRESHED' ||
         event === 'USER_UPDATED'
       ) {
+        setPremiumAdStatus('unknown');
         void hydrateFromSupabaseSession(client, nextSession).then(applyHydrated);
       }
     });
@@ -651,6 +724,7 @@ export function App() {
   const handleVerifyEmailOtp = async (input: {
     email: string;
     token: string;
+    type?: 'signup' | 'email';
   }): Promise<{ error?: string }> => {
     const res = await verifyEmailOtpWithSupabase(input);
     if (!res.ok || !res.session) {
@@ -692,6 +766,12 @@ export function App() {
 
   const handleResetPassword = async (email: string) =>
     sendPasswordResetEmail(email);
+
+  const handleVerifyPasswordReset = async (input: {
+    email: string;
+    token: string;
+    newPassword: string;
+  }) => verifyPasswordResetOtpWithSupabase(input);
 
   const handleClaimOwnerBootstrap = async (
     bootstrapToken: string,
@@ -758,6 +838,15 @@ export function App() {
     : myProfile;
   const isOwnProfile = Boolean(uid) && (!viewedProfileUid || viewedProfileUid === uid);
   const privateAccount = uid ? store.privateAccounts[uid] ?? null : null;
+  const studioPrivateAccount = privateAccount ? {
+    ...privateAccount,
+    walletBalanceUsd: 0,
+    adCreditUsd: 0,
+    totalEarningsUsd: 0,
+    cardLast4: null,
+    cardBrand: null,
+    payoutMethod: null,
+  } : null;
   const blockedUids = privateAccount?.blockedUids ?? [];
   const likedPostIds = uid ? store.likedPostIds[uid] ?? [] : [];
   const followedUids = uid ? store.followedUids[uid] ?? [] : [];
@@ -768,13 +857,13 @@ export function App() {
         .filter((c) => c.memberUids.includes(uid))
         .reduce((acc, c) => acc + (c.unreadCount ?? 0), 0)
     : 0;
-  const transactions = uid ? store.transactions[uid] ?? [] : [];
-  const allMergedPosts = isSupabaseConfigured
-    ? mergePostsById(productionPosts, store.posts)
-    : store.posts;
+  const transactions: TalentStoreData['transactions'][string] = [];
+  // Production posts come only from Supabase. Never merge localStorage posts
+  // into Home, Profile or Studio, even as a fallback.
+  const allMergedPosts = isSupabaseConfigured ? productionPosts : [];
   const visiblePublicPosts = isSupabaseConfigured
     ? productionPosts.filter((p) => !p.removedByModeration && p.visibility === 'public')
-    : store.posts.filter((p) => !p.removedByModeration && p.visibility === 'public');
+    : [];
   const visibleStories = store.stories.filter(
     (s) => !s.removedByModeration && s.expiresAt > Date.now(),
   );
@@ -808,9 +897,6 @@ export function App() {
   const savedOfflinePosts = isGuest
     ? []
     : store.offlinePosts.filter((p) => p.savedOffline);
-  const myCampaigns = uid
-    ? store.adCampaigns.filter((c) => c.userId === uid)
-    : [];
   const myRole = myProfile?.role ?? 'USER';
   const isAdminUser = Boolean(session && canAccessAdminConsole(myRole));
   const visibleReports = isAdminUser
@@ -1028,6 +1114,8 @@ export function App() {
               currentUserId={uid}
               supabaseAccessToken={supabaseAccessToken}
               isGuest={isGuest}
+              premiumAdStatus={premiumAdStatus}
+              adMobReady={adMobReady}
               isOnline={isOnline}
               preferredLanguage={store.language}
               userInterests={uid ? (store.interestsByUid[uid] ?? []) : []}
@@ -1243,6 +1331,7 @@ export function App() {
                 onVerifyEmailOtp={handleVerifyEmailOtp}
                 onResendVerification={handleResendVerification}
                 onResetPassword={handleResetPassword}
+                onVerifyPasswordReset={handleVerifyPasswordReset}
                 authConfigError={authConfigError}
                 onContinueAsGuest={() => setActiveTab('home')}
                 onPublicDeleteAccount={handlePublicDeleteAccount}
@@ -1367,33 +1456,34 @@ export function App() {
               key={studioInitialTab}
               strings={strings}
               isAdminUser={isAdminUser}
+              premiumAdStatus={premiumAdStatus}
               supabaseAccessToken={supabaseAccessToken}
               myProfile={myProfile}
-              privateAccount={privateAccount}
+              privateAccount={studioPrivateAccount}
               myPosts={myPosts}
               drafts={store.drafts[uid] ?? []}
               allProfiles={store.profiles}
               allPosts={allMergedPosts}
               allStories={store.stories}
               liveStreams={store.liveStreams}
-              campaigns={myCampaigns}
+              campaigns={[]}
               transactions={transactions}
               reports={visibleReports}
               auditLogs={store.auditLogs}
               storyCleanupLogs={store.storyCleanupLogs}
               artistSounds={store.artistSounds}
               soundSubmissions={store.soundSubmissions}
-              allTransactions={Object.values(store.transactions).flat()}
+              allTransactions={[]}
               ageVerifications={store.ageVerifications}
               activeQualificationPeriod={uid ? (store.qualificationPeriods?.[uid] ?? null) : null}
               qualificationHistory={store.qualificationHistory}
               partnerApplications={store.partnerApplications}
               qualifiedViewEvents={store.qualifiedViewEvents}
-              premiumSubscriptions={store.premiumSubscriptions}
+              premiumSubscriptions={{}}
               verificationApplications={store.verificationApplications}
-              coinWallet={uid ? (store.coinWallets?.[uid] ?? null) : null}
-              coinLedger={store.coinLedger}
-              bankWithdrawals={store.bankWithdrawals}
+              coinWallet={null}
+              coinLedger={[]}
+              bankWithdrawals={[]}
               appeals={store.appeals}
               aiSupportMessages={store.aiSupportMessages}
               supportTickets={store.supportTickets}
@@ -1413,24 +1503,18 @@ export function App() {
                 setStore(res.next);
                 return {};
               }}
-              onRequestPremium={(termsAccepted) => {
-                const res = requestPremiumSubscriptionData(store, uid, termsAccepted);
-                if (res.error) return { error: res.error };
-                setStore(res.next);
-                return {};
-              }}
+              onRequestPremium={() => ({
+                error: 'Premium checkout is unavailable until the verified production subscription provider is connected. No local subscription was created.',
+              })}
               onSubmitVerificationApp={(params) => {
                 const res = submitVerificationApplicationData(store, uid, params);
                 if (res.error) return { error: res.error };
                 setStore(res.next);
                 return {};
               }}
-              onRequestBankWithdrawal={(params) => {
-                const res = requestBankWithdrawalData(store, uid, params);
-                if (res.error) return { error: res.error };
-                setStore(res.next);
-                return {};
-              }}
+              onRequestBankWithdrawal={() => ({
+                error: 'Bank payouts are disabled until a verified server-side payout and settlement provider is configured. No withdrawal request was created.',
+              })}
               onAdminReviewPartnerApp={(appId, decision, reason) => {
                 setStore((prev) => {
                   const res = adminReviewPartnerApplicationData(prev, uid, appId, decision, reason);
@@ -1445,12 +1529,8 @@ export function App() {
                   return res.next;
                 });
               }}
-              onAdminTransitionBankWithdrawal={(payoutId, nextStatus, note) => {
-                setStore((prev) => {
-                  const res = adminTransitionBankWithdrawalData(prev, uid, payoutId, nextStatus, note);
-                  setToast(res.ok ? `Withdrawal moved to ${nextStatus}` : res.error ?? 'Denied');
-                  return res.next;
-                });
+              onAdminTransitionBankWithdrawal={() => {
+                setToast('Payout administration is disabled until the server-side settlement workflow is connected.');
               }}
               onAdminReviewAppeal={(appealId, decision, note) => {
                 setStore((prev) => {
@@ -1482,84 +1562,30 @@ export function App() {
                 setPreselectedSoundId(null);
                 setShowCreateSheet(true);
               }}
-              onPublishArtistSound={(params) => {
-                const res = publishArtistSoundData(store, uid, params);
-                if (res.error) return { error: res.error };
-                setStore(res.next);
-                setToast('Sound published & campaign funded!');
-                return {};
-              }}
-              onToggleArtistSound={(soundId) => {
-                setStore((prev) => toggleArtistSoundStatusData(prev, uid, soundId));
-                setToast('Sound campaign status updated');
+              onPublishArtistSound={() => ({
+                error: 'Paid sound campaigns are unavailable until server-side licensing and billing are connected.',
+              })}
+              onToggleArtistSound={() => {
+                setToast('Sound campaign controls are unavailable until the server-side campaign service is connected.');
               }}
               onUseSoundForVideo={(soundId) => {
                 setPreselectedSoundId(soundId);
                 setShowCreateSheet(true);
               }}
-              onDepositCard={(cardNumber, expiry, cvv, amount, toAds) => {
-                const digits = cardNumber.replace(/\D/g, '');
-                if (!validateCardLuhn(digits)) {
-                  setToast('Namba ya kadi si sahihi / Invalid card number');
-                  return;
-                }
-                if (expiry.length < 4 || cvv.length < 3 || cvv.length > 4) {
-                  setToast('Tarehe au CVV si sahihi / Invalid expiry or CVV');
-                  return;
-                }
-                const idemKey = `dep_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error } = depositWithCardData(prev, uid, {
-                    amountUsd: amount,
-                    cardLast4: digits.slice(-4),
-                    cardBrand: detectCardBrand(digits),
-                    allocateToAds: toAds,
-                    idempotencyKey: idemKey,
-                  });
-                  setToast(
-                    error ?? `Deposit $${amount.toFixed(2)} imefanikiwa!`,
-                  );
-                  return next;
-                });
+              onDepositCard={() => {
+                setToast('Card deposits are disabled. Do not enter card details; no card data is collected or stored.');
               }}
-              onCreateAdCampaign={(title, region, format, budget, postId) => {
-                const idemKey = `ad_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error } = createAdCampaignData(prev, uid, {
-                    title,
-                    targetRegion: region,
-                    mediaFormat: format,
-                    dailyBudgetUsd: budget,
-                    postId,
-                    idempotencyKey: idemKey,
-                  });
-                  setToast(error ?? 'Ad campaign launched worldwide!');
-                  return next;
-                });
+              onCreateAdCampaign={() => {
+                setToast('Ad campaigns are disabled until a real ad network and server-side billing integration are configured.');
               }}
-              onToggleCampaign={(campaignId) =>
-                setStore((prev) => toggleCampaignData(prev, uid, campaignId))
-              }
-              onRequestPayout={(amount, method) => {
-                const idemKey = `pay_${crypto.randomUUID()}`;
-                setStore((prev) => {
-                  const { next, error, netUsd } = requestPayoutData(
-                    prev,
-                    uid,
-                    amount,
-                    method,
-                    idemKey,
-                  );
-                  setToast(
-                    error ??
-                      `Payout requested! Net $${(netUsd ?? amount).toFixed(2)} after 15% fee.`,
-                  );
-                  return next;
-                });
+              onToggleCampaign={() => {
+                setToast('Campaign controls are unavailable until the server-side ad campaign service is connected.');
+              }}
+              onRequestPayout={() => {
+                setToast('Creator payouts are disabled until a verified server-side payout provider and settlement workflow are configured. No payout request was created.');
               }}
               onActivateMonetization={() => {
-                setStore((prev) => activateMonetizationData(prev, uid));
-                setToast('Worldwide Monetization Activated!');
+                setToast('Monetization cannot be activated from local preview state. Complete production eligibility and provider setup first.');
               }}
               onAdminVerifyCreator={(targetUid, verified) => {
                 setStore((prev) =>
@@ -1661,46 +1687,51 @@ export function App() {
               onToggleDarkTheme={(dark) =>
                 setStore((prev) => ({ ...prev, darkTheme: dark }))
               }
-              onUpdateProfile={(data) => {
-                setStore((prev) => {
-                  const { next, error } = updateProfileData(prev, uid, data);
-                  setToast(error ?? 'Profile updated');
-                  return next;
-                });
+              onUpdateProfile={async (data) => {
+                const { next, error } = updateProfileData(store, uid, data);
+                if (error) {
+                  setToast(error);
+                  return;
+                }
+                const client = getSupabaseClient();
+                const updatedProfile = next.profiles.find((profile) => profile.userId === uid);
+                if (!client || !updatedProfile) {
+                  setToast('Profile updates require an authenticated Supabase connection.');
+                  return;
+                }
+                const cleanHandle = updatedProfile.handle.replace(/^@+/, '');
+                const { error: profileError } = await client.from('tu_profiles').upsert(
+                  {
+                    user_id: uid,
+                    handle: cleanHandle,
+                    display_name: updatedProfile.displayName,
+                    bio: updatedProfile.bio,
+                    category: updatedProfile.category,
+                    website_url: updatedProfile.websiteUrl ?? null,
+                    location: next.locationByUid[uid] ?? null,
+                  },
+                  { onConflict: 'user_id' },
+                );
+                if (profileError) {
+                  setToast(profileError.message || 'Could not save your profile to Supabase.');
+                  return;
+                }
+                const { error: postsError } = await client
+                  .from('tu_posts')
+                  .update({ author_name: updatedProfile.displayName, author_handle: cleanHandle })
+                  .eq('author_id', uid);
+                setStore(next);
+                if (postsError) {
+                  setToast('Profile saved. Some existing post labels may refresh after the next feed sync.');
+                  return;
+                }
+                setToast('Profile updated and saved securely.');
               }}
-              onEnable2FA={async (pin, phone) => {
-                const hash = await hashPin(pin);
-                setStore((prev) => {
-                  const acct = prev.privateAccounts[uid];
-                  if (!acct) return prev;
-                  return {
-                    ...prev,
-                    privateAccounts: {
-                      ...prev.privateAccounts,
-                      [uid]: {
-                        ...acct,
-                        twoFactorEnabled: true,
-                        twoFactorPinHash: hash,
-                        phone: phone.trim() || acct.phone,
-                      },
-                    },
-                  };
-                });
-                setToast('2FA activated securely');
+              onEnable2FA={async () => {
+                setToast('App-local PIN verification is disabled. Use Supabase Auth verification; native TOTP MFA setup is not yet connected.');
               }}
               onDisable2FA={() => {
-                setStore((prev) => {
-                  const acct = prev.privateAccounts[uid];
-                  if (!acct) return prev;
-                  return {
-                    ...prev,
-                    privateAccounts: {
-                      ...prev.privateAccounts,
-                      [uid]: { ...acct, twoFactorEnabled: false },
-                    },
-                  };
-                });
-                setToast('2FA disabled');
+                setToast('No local PIN-based 2FA is active. Supabase Auth MFA controls must be used when configured.');
               }}
               onUpdateAlerts={(sms, email, phone) => {
                 setStore((prev) => {

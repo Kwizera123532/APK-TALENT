@@ -97,6 +97,8 @@ jobs:
           bun add @capacitor/core@7.4.3 @capacitor/android@7.4.3
           bun add --dev @capacitor/cli@7.4.3
           bunx cap add android
+          # Inject the App ID from admob.config.json into the generated manifest.
+          python scripts/inject-admob-app-id.py
           python -m pip install --quiet Pillow
           mkdir -p assets
           python - <<'PY'

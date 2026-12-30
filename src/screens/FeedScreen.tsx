@@ -18,7 +18,8 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { shouldShowNativeFeedAdPlaceholder, showInterstitialAd, type PremiumAdStatus } from '../services/admob';
 import {
   CreatorAvatar,
   CreatorBadgesRow,
@@ -43,6 +44,8 @@ interface FeedScreenProps {
   currentUserId: string;
   supabaseAccessToken?: string | null;
   isGuest?: boolean;
+  premiumAdStatus?: PremiumAdStatus;
+  adMobReady?: boolean;
   isOnline: boolean;
   preferredLanguage?: AppLanguage;
   userInterests?: string[];
@@ -90,6 +93,8 @@ export function FeedScreen({
   currentUserId,
   supabaseAccessToken = null,
   isGuest = false,
+  premiumAdStatus = 'unknown',
+  adMobReady = false,
   isOnline,
   preferredLanguage = 'en',
   userInterests = [],
@@ -143,6 +148,7 @@ export function FeedScreen({
   const [sheetDragY, setSheetDragY] = useState(0);
   const sheetDragStartRef = useRef<number | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const previousFeedTabRef = useRef(feedTab);
 
   const sourcePosts: SocialPost[] =
     isOnline || posts.length > 0
@@ -222,10 +228,21 @@ export function FeedScreen({
           return [pinned, ...rawDisplayPosts.filter((p) => p.id !== pinnedTopPostId)];
         })()
       : rawDisplayPosts;
+  const organicVideoCountByIndex = displayPosts.reduce<number[]>((counts, item) => {
+    const previous = counts[counts.length - 1] ?? 0;
+    counts.push(previous + (String(item.mediaType ?? '').toLowerCase() === 'video' ? 1 : 0));
+    return counts;
+  }, []);
   const savedSet = new Set(
     cachedOfflinePosts.filter((p) => p.savedOffline).map((p) => p.postId),
   );
   const activeLive = liveStreams.find((s) => s.status === 'LIVE');
+
+  useEffect(() => {
+    if (previousFeedTabRef.current === feedTab) return;
+    previousFeedTabRef.current = feedTab;
+    void showInterstitialAd({ premiumStatus: premiumAdStatus });
+  }, [feedTab, premiumAdStatus]);
 
   useEffect(() => {
     if (!resetSignal) return;
@@ -238,19 +255,23 @@ export function FeedScreen({
     const root = scrollerRef.current;
     if (!root || displayPosts.length === 0) return;
     if (typeof IntersectionObserver === 'undefined') return;
-    const slides = root.querySelectorAll<HTMLElement>('[data-slide-index]');
+    const slides = root.querySelectorAll<HTMLElement>('[data-slide-index], [data-admob-feed-slot]');
     const observer = new IntersectionObserver(
       (entries) => {
         let bestIdx: number | null = null;
         let bestRatio = 0;
         for (const entry of entries) {
-          if (entry.isIntersecting && entry.intersectionRatio >= bestRatio) {
-            const raw = entry.target.getAttribute('data-slide-index');
-            const parsed = raw ? Number(raw) : NaN;
-            if (!Number.isNaN(parsed)) {
-              bestRatio = entry.intersectionRatio;
-              bestIdx = parsed;
-            }
+          if (!entry.isIntersecting || entry.intersectionRatio < bestRatio) continue;
+          if (entry.target.hasAttribute('data-admob-feed-slot')) {
+            bestRatio = entry.intersectionRatio;
+            bestIdx = -1;
+            continue;
+          }
+          const raw = entry.target.getAttribute('data-slide-index');
+          const parsed = raw ? Number(raw) : NaN;
+          if (!Number.isNaN(parsed)) {
+            bestRatio = entry.intersectionRatio;
+            bestIdx = parsed;
           }
         }
         if (bestIdx !== null && bestRatio >= 0.5) {
@@ -261,7 +282,7 @@ export function FeedScreen({
     );
     slides.forEach((s) => observer.observe(s));
     return () => observer.disconnect();
-  }, [displayPosts.length, feedTab]);
+  }, [displayPosts.length, feedTab, adMobReady, premiumAdStatus]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black text-white select-none">
@@ -483,6 +504,8 @@ export function FeedScreen({
         ) : (
           displayPosts.map((post, idx) => {
             const author = profiles.find((p) => p.userId === post.authorId);
+            const isOrganicVideo = String(post.mediaType ?? '').toLowerCase() === 'video';
+            const organicVideoCount = organicVideoCountByIndex[idx] ?? 0;
             const isLiked = likedPostIds.includes(post.id);
             const isFollowed = followedUids.includes(post.authorId);
             const isSaved = savedSet.has(post.id);
@@ -499,8 +522,8 @@ export function FeedScreen({
                 : ['#TalentUnbound', `#${post.category}`];
 
             return (
+              <Fragment key={post.id}>
               <section
-                key={post.id}
                 data-slide-index={idx}
                 className="tu-feed-slide bg-black"
               >
@@ -742,6 +765,30 @@ export function FeedScreen({
                   </div>
                 </div>
               </section>
+              {isOrganicVideo &&
+                shouldShowNativeFeedAdPlaceholder(organicVideoCount, premiumAdStatus) && (
+                  <section
+                    key={`admob-native-placeholder-${idx + 1}`}
+                    aria-label="Sponsored placement"
+                    data-admob-feed-slot="true"
+                    className="tu-feed-slide bg-black"
+                  >
+                    <div className="flex h-full w-full items-center justify-center px-7">
+                      <div className="w-full max-w-sm rounded-3xl border border-[#a855f7]/30 bg-[#0b0618] p-6 text-center shadow-2xl">
+                        <span className="inline-flex rounded-full bg-[#ec008c]/20 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#ff79c6]">
+                          Sponsored
+                        </span>
+                        <h2 className="mt-4 font-display text-xl font-extrabold text-white">
+                          Ad placement
+                        </h2>
+                        <p className="mt-2 text-xs leading-relaxed text-[#a89bb8]">
+                          Native ad slot reserved after 8 videos.
+                        </p>
+                      </div>
+                    </div>
+                  </section>
+                )}
+            </Fragment>
             );
           })
         )}

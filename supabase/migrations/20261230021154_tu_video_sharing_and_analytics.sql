@@ -3,6 +3,21 @@
 -- Dedicated Project: zrrswraouvjceoacrkhw
 -- =============================================================================
 
+-- Ensure the post fields used below exist even on databases applying this
+-- migration before the later post-reconciliation migrations.
+alter table public.tu_posts
+  add column if not exists author_name text not null default 'Creator',
+  add column if not exists author_handle text not null default '@creator',
+  add column if not exists author_avatar text,
+  add column if not exists sound_title text,
+  add column if not exists likes_count integer not null default 0,
+  add column if not exists comments_count integer not null default 0,
+  add column if not exists views_count integer not null default 0,
+  add column if not exists shares_count integer not null default 0,
+  add column if not exists updated_at timestamptz not null default now(),
+  add column if not exists moderation_status text not null default 'ACTIVE',
+  add column if not exists removed_by_moderation boolean not null default false;
+
 -- 1. Login OTP storage for `tu-email-login` (Resend sender: TALENT UNBOUND <noreply@grseirefugeesports.org>)
 --    Strictly service_role only (zero anon/authenticated access).
 create table if not exists public.tu_login_otps (
@@ -101,7 +116,7 @@ returns table (
 )
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
   v_creator_id uuid;
@@ -212,7 +227,7 @@ returns jsonb
 language sql
 stable
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
   with scoped as (
     select video_id, event_type, destination, created_at

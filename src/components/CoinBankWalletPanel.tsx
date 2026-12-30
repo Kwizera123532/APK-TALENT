@@ -5,11 +5,13 @@ import {
   Coins,
   CreditCard,
   Loader2,
+  Play,
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSupabaseClient } from '../lib/supabaseClient';
+import { isAdMobTestMode, isAndroidAdMobPlatform, showRewardedAd, type PremiumAdStatus } from '../services/admob';
 import {
   BANK_PAYOUT_SLA_LABEL,
   computeBankWithdrawalBreakdown,
@@ -35,6 +37,7 @@ import {
 
 interface CoinBankWalletPanelProps {
   myUserId: string;
+  premiumAdStatus?: PremiumAdStatus;
   coinWallet: CoinWallet | null;
   coinLedger: CoinLedgerEntry[];
   bankWithdrawals: BankPayoutRequest[];
@@ -62,6 +65,7 @@ type RemoteCoinLedgerRow = {
 
 export function CoinBankWalletPanel({
   myUserId,
+  premiumAdStatus = 'unknown',
   bankWithdrawals,
   liveStatus = null,
   onRequestBankWithdrawal,
@@ -82,6 +86,7 @@ export function CoinBankWalletPanel({
   const [remoteCoinBalance, setRemoteCoinBalance] = useState(0);
   const [remoteCoinLedger, setRemoteCoinLedger] = useState<RemoteCoinLedgerRow[]>([]);
   const [walletLoading, setWalletLoading] = useState(true);
+  const [rewardedAdBusy, setRewardedAdBusy] = useState(false);
   const onToastRef = useRef(onToast);
   useEffect(() => { onToastRef.current = onToast; }, [onToast]);
 
@@ -187,6 +192,29 @@ export function CoinBankWalletPanel({
   const myCoinLedger = remoteCoinLedger;
   const myBankWithdrawals = bankWithdrawals.filter((w) => w.userId === myUserId);
   const selectedPack = packs.find((p) => p.id === selectedPackId) ?? packs[0];
+
+  const handleWatchRewardedAd = async () => {
+    if (!myUserId || premiumAdStatus !== 'free' || rewardedAdBusy) return;
+    setRewardedAdBusy(true);
+    try {
+      const result = await showRewardedAd({
+        userId: myUserId,
+        premiumStatus: premiumAdStatus,
+        onRewardEarned: async () => {
+          if (isAdMobTestMode()) {
+            onToastRef.current('Google test ad completed. Test ads do not credit real coins.');
+            return;
+          }
+          onToastRef.current('Reward callback received. Google is verifying it before coins are credited.');
+          await new Promise((resolve) => setTimeout(resolve, 2500));
+          await loadRemoteWallet();
+        },
+      });
+      if (!result.ok) onToastRef.current(result.error ?? 'Rewarded ad was not completed.');
+    } finally {
+      setRewardedAdBusy(false);
+    }
+  };
 
   const handleBuyCoins = async () => {
     if (!selectedPack || checkoutBusy) return;
@@ -327,6 +355,28 @@ export function CoinBankWalletPanel({
             ? 'Select a coin pack to complete verified PayPal / Card checkout.'
             : 'Coin purchases are paused until PayPal credentials, webhook secret, and TU_LIVE_PAYMENTS_ENABLED=true are configured. No test coins are fabricated.'}
         </p>
+        {isAndroidAdMobPlatform() && premiumAdStatus === 'free' && (
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={() => void handleWatchRewardedAd()}
+              disabled={rewardedAdBusy || checkoutBusy}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#a855f7]/40 bg-[#160d24] font-display text-xs font-bold text-white transition hover:border-[#ec008c]/70 hover:bg-[#221338] disabled:opacity-50 cursor-pointer"
+            >
+              {rewardedAdBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4 fill-current" />}
+              {rewardedAdBusy
+                ? 'Loading rewarded ad…'
+                : isAdMobTestMode()
+                  ? 'Watch Google Test Rewarded Ad'
+                  : 'Watch Ad to Earn Coins'}
+            </button>
+            {isAdMobTestMode() && (
+              <p className="text-center text-[10px] text-[#a89bb8]">
+                Test ads are for integration checks and never add real coins.
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Canonical Server-Side Coin Packs */}
         <div className="grid grid-cols-2 gap-2">

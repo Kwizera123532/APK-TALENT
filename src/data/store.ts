@@ -235,17 +235,17 @@ export function loadStore(): TalentStoreData {
     const parsed = JSON.parse(raw) as Partial<TalentStoreData>;
     const seed = createInitialSeed();
     const now = Date.now();
-    // Enforce session expiry on startup — never keep expired sessions active
-    const validSession =
-      parsed.session &&
-      (!parsed.session.expiresAt || parsed.session.expiresAt > now)
-        ? parsed.session
-        : null;
+    // Supabase Auth is the only authority for identity and sessions.
+    // Posts, wallets, payment history and subscription entitlements are loaded
+    // from server APIs and must never be restored from browser storage.
     const hydrated: TalentStoreData = {
       ...seed,
       ...parsed,
-      session: validSession,
-      authCredentialsByEmail: parsed.authCredentialsByEmail ?? {},
+      session: null,
+      authCredentialsByEmail: {},
+      profiles: [],
+      privateAccounts: {},
+      locationByUid: {},
       likedPostIds: parsed.likedPostIds ?? {},
       notInterestedPostIds: parsed.notInterestedPostIds ?? {},
       likedCommentIds: parsed.likedCommentIds ?? {},
@@ -254,8 +254,8 @@ export function loadStore(): TalentStoreData {
       followedUids: parsed.followedUids ?? {},
       auditLogs: parsed.auditLogs ?? [],
       deletionRequests: parsed.deletionRequests ?? [],
-      processedIdempotencyKeys: parsed.processedIdempotencyKeys ?? [],
-      processedPaymentReferences: parsed.processedPaymentReferences ?? [],
+      processedIdempotencyKeys: [],
+      processedPaymentReferences: [],
       watchHistoryByUid: parsed.watchHistoryByUid ?? {},
       favoritesByUid: parsed.favoritesByUid ?? {},
       stories: Array.isArray(parsed.stories) ? parsed.stories : [],
@@ -267,11 +267,11 @@ export function loadStore(): TalentStoreData {
       qualificationHistory: Array.isArray(parsed.qualificationHistory) ? parsed.qualificationHistory : [],
       partnerApplications: Array.isArray(parsed.partnerApplications) ? parsed.partnerApplications : [],
       qualifiedViewEvents: Array.isArray(parsed.qualifiedViewEvents) ? parsed.qualifiedViewEvents : [],
-      premiumSubscriptions: parsed.premiumSubscriptions ?? {},
+      premiumSubscriptions: {},
       verificationApplications: Array.isArray(parsed.verificationApplications) ? parsed.verificationApplications : [],
-      coinWallets: parsed.coinWallets ?? {},
-      coinLedger: Array.isArray(parsed.coinLedger) ? parsed.coinLedger : [],
-      bankWithdrawals: Array.isArray(parsed.bankWithdrawals) ? parsed.bankWithdrawals : [],
+      coinWallets: {},
+      coinLedger: [],
+      bankWithdrawals: [],
       appeals: Array.isArray(parsed.appeals) ? parsed.appeals : [],
       aiSupportMessages: parsed.aiSupportMessages ?? {},
       supportTickets: Array.isArray(parsed.supportTickets) ? parsed.supportTickets : [],
@@ -280,6 +280,11 @@ export function loadStore(): TalentStoreData {
       platformConfig: parsed.platformConfig
         ? { ...DEFAULT_PLATFORM_CONFIG, ...parsed.platformConfig }
         : { ...DEFAULT_PLATFORM_CONFIG },
+      // Never hydrate authoritative production data from localStorage.
+      posts: [],
+      offlinePosts: [],
+      adCampaigns: [],
+      transactions: {},
     };
     return pruneExpiredStoriesData(hydrated, now).next;
   } catch {
@@ -289,7 +294,27 @@ export function loadStore(): TalentStoreData {
 
 export function saveStore(data: TalentStoreData): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    const localPreferencesOnly: TalentStoreData = {
+      ...data,
+      // Supabase Auth, posts, wallets, payment records and subscriptions are
+      // server-authoritative; localStorage is not their database or fallback.
+      session: null,
+      authCredentialsByEmail: {},
+      profiles: [],
+      privateAccounts: {},
+      locationByUid: {},
+      posts: [],
+      offlinePosts: [],
+      adCampaigns: [],
+      transactions: {},
+      processedPaymentReferences: [],
+      processedIdempotencyKeys: [],
+      premiumSubscriptions: {},
+      coinWallets: {},
+      coinLedger: [],
+      bankWithdrawals: [],
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(localPreferencesOnly));
   } catch {
     // Storage full or unavailable
   }

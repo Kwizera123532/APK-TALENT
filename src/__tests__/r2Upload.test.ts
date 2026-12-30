@@ -490,12 +490,13 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
         expect(res.posts.length).toBe(1);
         expect(res.posts[0]?.id).toBe('pub-1');
       }
-      expect(seenCalls.length).toBe(2);
-      expect(seenCalls[0]?.auth).toBe('Bearer expired.jwt.token.value');
-      expect(seenCalls[0]?.url).toContain('removed_by_moderation.is.null');
-      expect(seenCalls[0]?.url).not.toContain('visibility=eq.public');
-      expect(seenCalls[1]?.auth).toBeUndefined();
-      expect(seenCalls[1]?.url).toContain('visibility=eq.public');
+      const feedCalls = seenCalls.filter((call) => call.url.includes('/rest/v1/tu_posts'));
+      expect(feedCalls.length).toBe(2);
+      expect(feedCalls[0]?.auth).toBe('Bearer expired.jwt.token.value');
+      expect(feedCalls[0]?.url).toContain('removed_by_moderation.is.null');
+      expect(feedCalls[0]?.url).not.toContain('visibility=eq.public');
+      expect(feedCalls[1]?.auth).toBeUndefined();
+      expect(feedCalls[1]?.url).toContain('visibility=eq.public');
     } finally {
       globalThis.fetch = prevFetch;
       if (procEnv) {
@@ -583,7 +584,7 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
     }
   });
 
-  it('recovers automatically when live tu_posts lacks removed_by_moderation and uses moderation_status', async () => {
+  it('uses only public-safe columns for guest feed reads and relies on RLS for moderation visibility', async () => {
     const procEnv = (
       globalThis as unknown as { process?: { env: Record<string, string | undefined> } }
     ).process?.env;
@@ -597,12 +598,6 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       seenUrls.push(url);
-      if (url.includes('removed_by_moderation')) {
-        return new Response(
-          JSON.stringify({ message: 'column tu_posts.removed_by_moderation does not exist' }),
-          { status: 400, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
       return new Response(
         JSON.stringify([
           {
@@ -611,17 +606,7 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
             caption: 'Live active post',
             media_type: 'TEXT',
             visibility: 'public',
-            moderation_status: 'ACTIVE',
             created_at: '2026-12-29T17:00:00Z',
-          },
-          {
-            id: 'live-hidden-1',
-            author_id: 'u2',
-            caption: 'Hidden post',
-            media_type: 'TEXT',
-            visibility: 'public',
-            moderation_status: 'HIDDEN',
-            created_at: '2026-12-29T16:00:00Z',
           },
         ]),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -634,9 +619,14 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
       if (res.ok) {
         expect(res.posts.map((p) => p.id).join(',')).toBe('live-active-1');
       }
-      expect(seenUrls.length).toBe(2);
-      expect(seenUrls[0]).toContain('removed_by_moderation');
-      expect(seenUrls[1]).toContain('moderation_status.eq.ACTIVE');
+      const guestFeedUrls = seenUrls.filter((url) => url.includes('/rest/v1/tu_posts'));
+      expect(guestFeedUrls.length).toBe(1);
+      expect(guestFeedUrls[0]).toContain('select=');
+      expect(guestFeedUrls[0]).not.toContain('select=*');
+      expect(guestFeedUrls[0]).not.toContain('moderation_reason');
+      expect(guestFeedUrls[0]).not.toContain('removed_by_moderation');
+      expect(guestFeedUrls[0]).not.toContain('moderation_status');
+      expect(guestFeedUrls[0]).toContain('visibility=eq.public');
 
       const mappedRemoved = mapTuPostRowToSocialPost({
         id: 'mod-1',

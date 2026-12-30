@@ -33,6 +33,7 @@ export interface SupabaseAuthResult {
   accessToken?: string;
   user?: User;
   preferredHandle?: string;
+  profile?: { handle: string; displayName: string; bio: string | null; avatarPath: string | null; category: string; websiteUrl: string | null; location: string | null };
   roleState?: ServerRoleState;
   assuranceLevel?: 'aal1' | 'aal2' | 'unknown';
   needsEmailConfirmation?: boolean;
@@ -237,13 +238,31 @@ export async function hydrateFromSupabaseSession(
     return { ok: false, error: 'Active Supabase session is missing user information.' };
   }
   const roleState = await fetchServerVerifiedRole(client, user.id);
+  const { data: profileRow, error: profileError } = await client
+    .from('tu_profiles')
+    .select('handle, display_name, bio, avatar_path, category, website_url, location')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  const profile =
+    !profileError && profileRow
+      ? {
+          handle: String(profileRow.handle ?? ''),
+          displayName: String(profileRow.display_name ?? ''),
+          bio: profileRow.bio == null ? null : String(profileRow.bio),
+          avatarPath: profileRow.avatar_path == null ? null : String(profileRow.avatar_path),
+          category: String(profileRow.category ?? 'Creator'),
+          websiteUrl: profileRow.website_url == null ? null : String(profileRow.website_url),
+          location: profileRow.location == null ? null : String(profileRow.location),
+        }
+      : undefined;
   const authSession = mapSupabaseUserToAuthSession(user, session.expires_at ?? null);
   return {
     ok: true,
     session: authSession,
     accessToken: session.access_token,
     user,
-    preferredHandle: getPreferredHandleFromUser(user),
+    preferredHandle: profile?.handle || getPreferredHandleFromUser(user),
+    profile,
     roleState,
     assuranceLevel: extractJwtAssuranceLevel(session.access_token),
     emailConfirmed: Boolean(user.email_confirmed_at),
@@ -322,7 +341,7 @@ export async function signUpWithSupabase(
         needsEmailConfirmation: true,
         emailConfirmed: false,
         message:
-          'Account created! Please check your email to confirm your address before signing in.',
+          'A six-digit signup verification code was sent to your email. Enter it in the app to activate your account.',
       };
     }
 
@@ -425,7 +444,7 @@ export async function sendEmailOtpWithSupabase(
  * server-verified role state from public.tu_user_roles.
  */
 export async function verifyEmailOtpWithSupabase(
-  input: { email: string; token: string },
+  input: { email: string; token: string; type?: 'signup' | 'email' },
   deps?: { client?: SupabaseClient | null },
 ): Promise<SupabaseAuthResult> {
   const email = input.email.trim().toLowerCase();
@@ -450,7 +469,7 @@ export async function verifyEmailOtpWithSupabase(
     const { data, error } = await client.auth.verifyOtp({
       email,
       token,
-      type: 'email',
+      type: input.type ?? 'email',
     });
     if (error) {
       return { ok: false, error: mapSupabaseAuthError(error) };
@@ -509,7 +528,7 @@ export async function resendVerificationEmail(
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
     return {
       ok: true,
-      message: 'Verification email sent. Check your inbox and spam folder.',
+      message: 'A six-digit signup verification code was sent. Check your inbox and spam folder.'
     };
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };
@@ -532,13 +551,59 @@ export async function sendPasswordResetEmail(
     };
   }
   try {
-    const { error } = await client.auth.resetPasswordForEmail(normalized, {
-      redirectTo: getSafeAuthRedirectUrl(),
-    });
+    const { error } = await client.auth.resetPasswordForEmail(normalized);
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
     return {
       ok: true,
-      message: 'If an account exists for that email, a password reset link has been sent.',
+      message: 'If this account exists, a six-digit password recovery code has been sent. It expires in 5 minutes.',
+    };
+  } catch (err) {
+    return { ok: false, error: mapSupabaseAuthError(err) };
+  }
+}
+
+export async function verifyPasswordResetOtpWithSupabase(
+  input: { email: string; token: string; newPassword: string },
+  deps?: { client?: SupabaseClient | null },
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const email = input.email.trim().toLowerCase();
+  const token = input.token.replace(/\\D/g, '').trim();
+  const newPassword = input.newPassword;
+
+  if (!isValidEmailInput(email)) return { ok: false, error: 'Enter a valid account email.' };
+  if (!OTP_CODE_REGEX.test(token)) return { ok: false, error: 'Enter the exact six-digit reset code.' };
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    return { ok: false, error: 'New password must be between 8 and 128 characters.' };
+  }
+
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
+    };
+  }
+
+  try {
+    const { data, error } = await client.auth.verifyOtp({
+      email,
+      token,
+      type: 'recovery',
+    });
+    if (error) return { ok: false, error: mapSupabaseAuthError(error) };
+    if (!data.session) {
+      return { ok: false, error: 'The recovery code was accepted without creating a recovery session. Request a new code.' };
+    }
+
+    const { error: updateError } = await client.auth.updateUser({ password: newPassword });
+    if (updateError) return { ok: false, error: mapSupabaseAuthError(updateError) };
+
+    // Recovery codes are not ordinary login codes. Sign out after the password
+    // change so the user must request a fresh sign-in OTP.
+    await client.auth.signOut();
+    return {
+      ok: true,
+      message: 'Password updated successfully. Request a fresh six-digit sign-in code.',
     };
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };
