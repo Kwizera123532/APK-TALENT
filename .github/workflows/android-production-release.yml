@@ -408,8 +408,15 @@ jobs:
           fi
           APK_VERIFY="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
           printf '%s\\n' "$APK_VERIFY" | grep -qi 'verifies'
-          APK_CERT="$(printf '%s\\n' "$APK_VERIFY" | awk -F': ' '/certificate SHA-256 digest:/{print $2; exit}' | tr -d ':')"
-          if [ -z "$APK_CERT" ] || [ "${EXPECTED_CERT,,}" != "${APK_CERT,,}" ]; then
+          # apksigner prefixes the digest with "Signer #N"; normalize the
+          # label and digest independently so output-format changes cannot
+          # silently produce a false certificate mismatch.
+          printf '%s\\n' "$APK_VERIFY" | grep -i 'certificate SHA-256 digest:'
+          APK_CERT="$(printf '%s\\n' "$APK_VERIFY" | awk 'tolower($0) ~ /certificate sha-256 digest:/ { sub(/^.*certificate SHA-256 digest:[[:space:]]*/, ""); gsub(/:/, ""); print tolower($0); exit }')"
+          EXPECTED_CERT_NORMALIZED="$(printf '%s' "$EXPECTED_CERT" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          echo "EXPECTED_UPLOAD_CERT_SHA256=$EXPECTED_CERT_NORMALIZED"
+          echo "APK_SIGNER_CERT_SHA256=$APK_CERT"
+          if [ -z "$APK_CERT" ] || [ "$EXPECTED_CERT_NORMALIZED" != "$APK_CERT" ]; then
             echo "::error::APK certificate does not match the configured upload keystore."
             exit 1
           fi
