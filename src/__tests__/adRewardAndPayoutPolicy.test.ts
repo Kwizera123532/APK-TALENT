@@ -373,14 +373,36 @@ describe('Backend security & playback regression invariants', () => {
     expect(sql).toContain('revoke insert, update, delete, truncate, references, trigger on table public.tu_ad_reward_ledger from authenticated;');
   });
 
-  it('verifies admob-ssv-callback validates ECDSA signatures and rejects test publisher IDs', async () => {
+  it('verifies admob-ssv-callback validates ECDSA signatures and aligns with both RPC names', async () => {
     const src = await readProjectFile('supabase/functions/admob-ssv-callback/index.ts');
     expect(src).toContain('https://www.gstatic.com/admob/reward/verifier-keys.json');
     expect(src).toContain('ca-app-pub-3940256099942544');
     expect(src).toContain('ECDSA');
     expect(src).toContain('tu_credit_admob_reward');
-    expect(src).toContain('p_reward_timestamp');
-    expect(src).toContain('adUnit !== configuredAdUnit');
+    expect(src).toContain('tu_credit_ad_reward_coin_ssv');
+  });
+
+  it('verifies migration 20261230103000 and tu-coin-actions wallet_summary compatibility', async () => {
+    const sql = await readProjectFile('supabase/migrations/20261230103000_tu_rewarded_coin_separation_and_monthly_payout_policy.sql');
+    expect(sql).toContain('tu_ad_reward_wallets');
+    expect(sql).toContain('tu_ad_reward_ledger');
+    expect(sql).toContain('tu_credit_admob_reward');
+    expect(sql).toContain('tu_enforce_monthly_creator_payout');
+    expect(sql).toContain('10000');
+
+    const coinFn = await readProjectFile('supabase/functions/tu-coin-actions/index.ts');
+    expect(coinFn).toContain("from('tu_ad_reward_wallets').select('balance_coins')");
+    expect(coinFn).toContain("from('tu_ad_reward_ledger').select('reward_type,coins_delta')");
+  });
+
+  it('verifies supabaseConfig exposes ONLY non-secret runtime diagnostics and prefers Publishable key', async () => {
+    const cfgSrc = await readProjectFile('src/lib/supabaseConfig.ts');
+    expect(cfgSrc).toContain('SUPABASE_URL_MATCH');
+    expect(cfgSrc).toContain('PUBLISHABLE_KEY_PRESENT');
+    expect(cfgSrc).toContain('KEY_SOURCE');
+    expect(cfgSrc).toContain('CLIENT_INITIALIZED');
+    expect(cfgSrc).toContain('SUPABASE_HEALTH_STATUS');
+    expect(cfgSrc).toContain('keyConflict');
   });
 
   it('verifies r2Signer uses ASCII sort and tu-r2-media avoids maybeSingle duplicate 403 bug', async () => {

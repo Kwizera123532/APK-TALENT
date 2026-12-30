@@ -55,25 +55,15 @@ async function startServer() {
     return (process.env[name] ?? '').trim().toLowerCase() === 'true';
   }
 
-  // Select the first NON-EMPTY configured value. Nullish coalescing alone is
-  // unsafe here because an empty higher-priority variable blocks valid fallback.
-  function firstNonEmptyEnv(...names: string[]): string {
-    for (const name of names) {
-      const value = (process.env[name] ?? '').trim();
-      if (value) return value;
-    }
-    return '';
-  }
-
   function buildIntegrationStatus() {
     const paypal = getPayPalConfig();
     const supabaseConfigured = Boolean(
-      firstNonEmptyEnv(
-        'VITE_SUPABASE_PUBLISHABLE_KEY',
-        'VITE_SUPABASE_ANON_KEY',
-        'SUPABASE_PUBLISHABLE_KEY',
-        'SUPABASE_ANON_KEY',
-      ),
+      (
+        process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
+        process.env.VITE_SUPABASE_ANON_KEY ??
+        process.env.SUPABASE_ANON_KEY ??
+        ''
+      ).trim(),
     );
     const supabaseServiceConfigured = Boolean((process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim());
     const r2Configured = Boolean(
@@ -188,25 +178,30 @@ async function startServer() {
     res.json(buildIntegrationStatus());
   });
 
-  // Public Supabase client config for hosts that inject VITE_SUPABASE_PUBLISHABLE_KEY at runtime.
-  // Strictly rejects service_role / sb_secret_ keys and any non-dedicated project URL.
-  app.get('/api/config/public', (_req: Request, res: Response) => {
+  function resolveServerPublicSupabaseConfig() {
     const rawUrl = (process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '').trim() ||
       'https://zrrswraouvjceoacrkhw.supabase.co';
     let isolated = false;
     try {
       const parsed = new URL(rawUrl);
-      isolated = parsed.protocol === 'https:' && parsed.hostname === 'zrrswraouvjceoacrkhw.supabase.co';
+      isolated =
+        parsed.protocol === 'https:' &&
+        parsed.hostname === 'zrrswraouvjceoacrkhw.supabase.co';
     } catch {
       isolated = false;
     }
 
-    const candidateKey = firstNonEmptyEnv(
-      'VITE_SUPABASE_PUBLISHABLE_KEY',
-      'VITE_SUPABASE_ANON_KEY',
-      'SUPABASE_PUBLISHABLE_KEY',
-      'SUPABASE_ANON_KEY',
-    );
+    const candidates: ReadonlyArray<{ source: string; value: string }> = [
+      { source: 'VITE_SUPABASE_PUBLISHABLE_KEY', value: (process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '').trim() },
+      { source: 'VITE_SUPABASE_ANON_KEY', value: (process.env.VITE_SUPABASE_ANON_KEY ?? '').trim() },
+      { source: 'SUPABASE_PUBLISHABLE_KEY', value: (process.env.SUPABASE_PUBLISHABLE_KEY ?? '').trim() },
+      { source: 'SUPABASE_ANON_KEY', value: (process.env.SUPABASE_ANON_KEY ?? '').trim() },
+    ];
+    const pubVal = candidates[0].value;
+    const anonVal = candidates[1].value;
+    const keyConflict = Boolean(pubVal && anonVal && pubVal !== anonVal);
+    const chosen = candidates.find((c) => c.value.length > 0) ?? { source: 'NONE', value: '' };
+    const candidateKey = chosen.value;
 
     let isPrivileged = false;
     if (/^sb_secret_/i.test(candidateKey)) {
@@ -222,7 +217,23 @@ async function startServer() {
       }
     }
 
-    if (!isolated || !candidateKey || candidateKey.length <= 10 || isPrivileged) {
+    return {
+      url: rawUrl,
+      isolated,
+      candidateKey,
+      keySource: chosen.source,
+      publishableKeyPresent: Boolean(pubVal),
+      keyConflict,
+      isPrivileged,
+      configured: Boolean(isolated && candidateKey.length > 10 && !isPrivileged),
+    };
+  }
+
+  // Public Supabase client config for hosts that inject VITE_SUPABASE_PUBLISHABLE_KEY at runtime.
+  // Strictly rejects service_role / sb_secret_ keys and any non-dedicated project URL.
+  app.get('/api/config/public', (_req: Request, res: Response) => {
+    const cfg = resolveServerPublicSupabaseConfig();
+    if (!cfg.configured) {
       res.json({
         ok: true,
         configured: false,
@@ -237,8 +248,46 @@ async function startServer() {
       ok: true,
       configured: true,
       supabaseProject: 'zrrswraouvjceoacrkhw',
-      supabaseUrl: rawUrl,
-      supabasePublishableKey: candidateKey,
+      supabaseUrl: cfg.url,
+      supabasePublishableKey: cfg.candidateKey,
+    });
+  });
+
+  // Safe runtime diagnostic — reports ONLY status booleans/labels, NEVER any key value.
+  app.get('/api/diagnostics/supabase', async (_req: Request, res: Response) => {
+    const cfg = resolveServerPublicSupabaseConfig();
+    let healthStatus = 'NOT_CONFIGURED';
+    if (!cfg.isolated) {
+      healthStatus = 'URL_MISMATCH';
+    } else if (cfg.isPrivileged) {
+      healthStatus = 'PRIVILEGED_KEY_BLOCKED';
+    } else if (cfg.configured) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8_000);
+      try {
+        const probe = await fetch(`${cfg.url}/auth/v1/health`, {
+          method: 'GET',
+          headers: { Accept: 'application/json', apikey: cfg.candidateKey },
+          signal: controller.signal,
+        });
+        if (probe.ok) healthStatus = 'OK_200';
+        else if (probe.status === 401) healthStatus = 'AUTH_ERROR_401';
+        else if (probe.status === 403) healthStatus = 'FORBIDDEN_403';
+        else healthStatus = `HTTP_ERROR_${probe.status}`;
+      } catch {
+        healthStatus = 'NETWORK_ERROR';
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    res.json({
+      SUPABASE_URL_MATCH: cfg.isolated && cfg.url === 'https://zrrswraouvjceoacrkhw.supabase.co',
+      PUBLISHABLE_KEY_PRESENT: cfg.publishableKeyPresent,
+      KEY_SOURCE: cfg.keySource,
+      KEY_CONFLICT: cfg.keyConflict,
+      CLIENT_INITIALIZED: cfg.configured,
+      SUPABASE_HEALTH_STATUS: healthStatus,
     });
   });
 

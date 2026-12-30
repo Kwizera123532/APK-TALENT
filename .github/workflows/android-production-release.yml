@@ -124,123 +124,164 @@ jobs:
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::VERSION_CODE must be a positive integer"; exit 1; }
           [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$ ]] || { echo "::error::VERSION_NAME must use semantic versioning"; exit 1; }
           echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/talent-unbound-upload.jks"
-          echo "KEYSTORE_BASE64_DECODED=true"
+          keytool -list -keystore "$RUNNER_TEMP/talent-unbound-upload.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           python - <<'PY'
-          import os
-          import re
+          import os, re
           from pathlib import Path
 
-          path = Path("android/app/build.gradle")
-          source = path.read_text(encoding="utf-8").replace("\r\n", "\n")
-
-          def locate_block(text, name, start=0):
-              match = re.search(r"\b" + re.escape(name) + r"\s*\{", text[start:])
-              if not match:
-                  raise SystemExit("GRADLE_PATCH_ERROR: missing " + name + " block")
-              opening = start + match.end() - 1
+          def find_block_span(text: str, block_name: str, start: int = 0, end: int | None = None):
+              haystack = text if end is None else text[:end]
+              matches = list(re.finditer(rf"\b{re.escape(block_name)}\s*\{{", haystack[start:]))
+              if not matches:
+                  return None
+              m = matches[-1]
+              open_brace = start + m.end() - 1
               depth = 0
-              quote = None
-              escaped = False
-              line_comment = False
-              block_comment = False
-              i = opening
-              while i < len(text):
-                  ch = text[i]
-                  nxt = text[i + 1] if i + 1 < len(text) else ""
-                  if line_comment:
+              i = open_brace
+              limit = len(haystack)
+              in_single = False
+              in_double = False
+              in_line_comment = False
+              in_block_comment = False
+              while i < limit:
+                  ch = haystack[i]
+                  nxt = haystack[i + 1] if i + 1 < limit else ""
+                  if in_line_comment:
                       if ch == "\n":
-                          line_comment = False
-                  elif block_comment:
+                          in_line_comment = False
+                      i += 1
+                      continue
+                  if in_block_comment:
                       if ch == "*" and nxt == "/":
-                          block_comment = False
-                          i += 1
-                  elif quote:
-                      if escaped:
-                          escaped = False
-                      elif ch == "\\":
-                          escaped = True
-                      elif ch == quote:
-                          quote = None
-                  elif ch == "/" and nxt == "/":
-                      line_comment = True
+                          in_block_comment = False
+                          i += 2
+                          continue
                       i += 1
-                  elif ch == "/" and nxt == "*":
-                      block_comment = True
+                      continue
+                  if in_single:
+                      if ch == "\\":
+                          i += 2
+                          continue
+                      if ch == "'":
+                          in_single = False
                       i += 1
-                  elif ch in ("'", '"'):
-                      quote = ch
-                  elif ch == "{":
+                      continue
+                  if in_double:
+                      if ch == "\\":
+                          i += 2
+                          continue
+                      if ch == '"':
+                          in_double = False
+                      i += 1
+                      continue
+                  if ch == "/" and nxt == "/":
+                      in_line_comment = True
+                      i += 2
+                      continue
+                  if ch == "/" and nxt == "*":
+                      in_block_comment = True
+                      i += 2
+                      continue
+                  if ch == "'":
+                      in_single = True
+                      i += 1
+                      continue
+                  if ch == '"':
+                      in_double = True
+                      i += 1
+                      continue
+                  if ch == "{":
                       depth += 1
                   elif ch == "}":
                       depth -= 1
                       if depth == 0:
-                          return opening, i
+                          return (start + m.start(), open_brace + 1, i, i + 1)
                   i += 1
-              raise SystemExit("GRADLE_PATCH_ERROR: unbalanced " + name + " block")
+              return None
 
-          android_open, android_close = locate_block(source, "android")
-          default_open, default_close = locate_block(source, "defaultConfig", android_open + 1)
-          default_body = source[default_open + 1:default_close]
+          path = Path("android/app/build.gradle")
+          source = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
-          def replace_field(body, field, value, quoted=False):
-              if quoted:
-                  value_pattern = r"""(["'][^"']*["'])"""
-                  rendered = '"' + value + '"'
-              else:
-                  value_pattern = r"([0-9]+)"
-                  rendered = value
-              pattern = re.compile(
-                  r"(?m)^([ \t]*" + re.escape(field) + r"[ \t]*(?:=[ \t]*)*)" +
-                  value_pattern + r"([ \t]*(?://.*)?)$"
+          android_span = find_block_span(source, "android")
+          if not android_span:
+              print("GRADLE_SOURCE_HEAD=" + repr(source[:2000]))
+              raise SystemExit("Could not locate android { } block in android/app/build.gradle.")
+
+          _, a_inner_start, a_inner_end, _ = android_span
+
+          signing_config = """release {
+                      storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
+                      storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                      keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                      keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+                  }"""
+
+          signing_span = find_block_span(source, "signingConfigs", a_inner_start, a_inner_end)
+          if not signing_span:
+              insert_at = a_inner_start
+              source = (
+                  source[:insert_at]
+                  + "\n    signingConfigs {\n        " + signing_config + "\n    }\n"
+                  + source[insert_at:]
               )
-              matches = list(pattern.finditer(body))
-              if len(matches) != 1:
-                  raise SystemExit(
-                      "GRADLE_PATCH_ERROR: expected one " + field +
-                      " assignment inside defaultConfig; found " + str(len(matches))
+          else:
+              _, s_inner_start, s_inner_end, _ = signing_span
+              if not find_block_span(source, "release", s_inner_start, s_inner_end):
+                  source = (
+                      source[:s_inner_start]
+                      + "\n        " + signing_config + "\n"
+                      + source[s_inner_start:]
                   )
-              m = matches[0]
-              return body[:m.start()] + m.group(1) + rendered + m.group(3) + body[m.end():]
 
-          default_body = replace_field(default_body, "versionCode", os.environ["VERSION_CODE"])
-          default_body = replace_field(default_body, "versionName", os.environ["VERSION_NAME"], quoted=True)
-          source = source[:default_open + 1] + default_body + source[default_close:]
+          android_span = find_block_span(source, "android")
+          _, a_inner_start, a_inner_end, _ = android_span
+          build_types_span = find_block_span(source, "buildTypes", a_inner_start, a_inner_end)
+          if not build_types_span:
+              raise SystemExit("Could not locate android.buildTypes { } in android/app/build.gradle.")
+          _, bt_inner_start, bt_inner_end, _ = build_types_span
+          release_span = find_block_span(source, "release", bt_inner_start, bt_inner_end)
+          if not release_span:
+              raise SystemExit("Could not locate android.buildTypes.release { } in android/app/build.gradle.")
+          _, rel_inner_start, rel_inner_end, _ = release_span
+          release_body = source[rel_inner_start:rel_inner_end]
+          if not re.search(r"\bsigningConfig(?:\s*=\s*|\s+)signingConfigs\.release\b", release_body):
+              source = (
+                  source[:rel_inner_start]
+                  + "\n            signingConfig signingConfigs.release"
+                  + source[rel_inner_start:]
+              )
 
-          android_open, android_close = locate_block(source, "android")
-          try:
-              signing_open, signing_close = locate_block(source, "signingConfigs", android_open + 1)
-          except SystemExit:
-              signing_block = """
-              signingConfigs {
-              }
-              """
-              source = source[:android_close] + signing_block + "\n" + source[android_close:]
-              android_open, android_close = locate_block(source, "android")
-              signing_open, signing_close = locate_block(source, "signingConfigs", android_open + 1)
+          android_span = find_block_span(source, "android")
+          _, a_inner_start, a_inner_end, _ = android_span
+          default_cfg_span = find_block_span(source, "defaultConfig", a_inner_start, a_inner_end)
+          if not default_cfg_span:
+              raise SystemExit("Could not locate android.defaultConfig { } in android/app/build.gradle.")
+          _, dc_start, dc_end, _ = default_cfg_span
+          dc_body = source[dc_start:dc_end]
 
-          # Use the Gradle NamedDomainObjectContainer API explicitly. This avoids
-          # Groovy DSL dynamic-property ambiguity ("unknown property release").
-          signing_body = """
-              maybeCreate("release").apply {
-                  storeFile = file(System.getenv('ANDROID_KEYSTORE_PATH'))
-                  storePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
-                  keyAlias = System.getenv('ANDROID_KEY_ALIAS')
-                  keyPassword = System.getenv('ANDROID_KEY_PASSWORD')
-              }
-          """
-          source = source[:signing_open + 1] + signing_body + source[signing_close:]
+          code_pattern = re.compile(r"(?m)^([ \t]*versionCode(?:\s*=\s*|\s+))\d+([ \t]*(?://.*)?)$")
+          name_pattern = re.compile(r"""(?m)^([ \t]*versionName(?:\s*=\s*|\s+))["'][^"']+["']([ \t]*(?://.*)?)$""")
 
-          android_open, android_close = locate_block(source, "android")
-          build_open, build_close = locate_block(source, "buildTypes", android_open + 1)
-          release_open, release_close = locate_block(source, "release", build_open + 1)
-          release_body = source[release_open + 1:release_close]
-          if not re.search(r"\\bsigningConfig\\s*(?:=\\s*)?signingConfigs\\.(?:release|getByName)", release_body):
-              source = source[:release_open + 1] + "\n                signingConfig signingConfigs.getByName('release')" + source[release_open + 1:]
+          new_dc, code_count = code_pattern.subn(
+              lambda m: f"{m.group(1)}{os.environ['VERSION_CODE']}{m.group(2)}", dc_body, count=1
+          )
+          new_dc, name_count = name_pattern.subn(
+              lambda m: f'{m.group(1)}"{os.environ["VERSION_NAME"]}"{m.group(2)}', new_dc, count=1
+          )
 
-          path.write_text(source, encoding="utf-8", newline="\n")
+          if code_count != 1 or name_count != 1:
+              print("DEFAULT_CONFIG_DIAGNOSTIC=" + repr(dc_body[:1500]))
+              raise SystemExit(
+                  f"Could not safely update Android version fields in defaultConfig "
+                  f"(versionCode={code_count}, versionName={name_count})."
+              )
+
+          source = source[:dc_start] + new_dc + source[dc_end:]
+          path.write_text(source, encoding="utf-8")
           print("ANDROID_SIGNING_CONFIGURED=true")
           print("ANDROID_VERSION_CONFIGURED=true")
-          print("GRADLE_DEFAULT_CONFIG_FIELDS=verified")
+          print(f"VERSION_CODE_SET={os.environ['VERSION_CODE']}")
+          print(f"VERSION_NAME_SET={os.environ['VERSION_NAME']}")
           PY
 
       - name: Safely verify upload keystore and private-key recovery
@@ -340,11 +381,25 @@ jobs:
       - name: Verify signed release outputs
         run: |
           set -euo pipefail
-          test -s android/app/build/outputs/bundle/release/app-release.aab
-          test -s android/app/build/outputs/apk/release/app-release.apk
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$AAB"
+          test -s "$APK"
+          jarsigner -verify -strict "$AAB" >/dev/null
+          echo "AAB_SIGNATURE_VERIFIED=true"
+          echo "AAB_CERT_SHA256=$(keytool -printcert -jarfile "$AAB" | grep -m1 'SHA256:' | awk '{print $2}')"
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK" | grep -E 'Signer #1 certificate SHA-256 digest|Verified using'
+            echo "APK_SIGNATURE_VERIFIED=true"
+          else
+            jarsigner -verify "$APK" >/dev/null
+            echo "APK_CERT_SHA256=$(keytool -printcert -jarfile "$APK" | grep -m1 'SHA256:' | awk '{print $2}')"
+            echo "APK_SIGNATURE_VERIFIED=true"
+          fi
           echo "SIGNED_AAB_READY=true"
           echo "SIGNED_APK_READY=true"
-          ls -lh android/app/build/outputs/bundle/release/app-release.aab android/app/build/outputs/apk/release/app-release.apk
+          ls -lh "$AAB" "$APK"
 
       - name: Upload signed AAB and installable APK
         uses: actions/upload-artifact@v4

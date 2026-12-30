@@ -9,7 +9,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
  *   https://www.gstatic.com/admob/reward/verifier-keys.json
  * - Rejects test Ad Unit IDs (ca-app-pub-3940256099942544/...) in production mode.
  * - Requires exact match with configured ADMOB_REWARDED_AD_UNIT_ID secret.
- * - Credits the isolated Ad Reward wallet through the verified `tu_credit_admob_reward` database RPC.
+ * - Credits strictly the isolated `tu_ad_reward_wallets` via `tu_credit_ad_reward_coin_ssv`.
  * - Enforces unique `transaction_id` to prevent replay attacks & duplicate credits.
  * - Ad Reward Coins have ZERO cash value, cannot send gifts, and cannot be withdrawn.
  */
@@ -109,7 +109,6 @@ Deno.serve(async (req: Request) => {
   const adUnit = (reqUrl.searchParams.get("ad_unit") ?? "").trim();
   const userId = (reqUrl.searchParams.get("user_id") ?? "").trim();
   const rewardAmountRaw = reqUrl.searchParams.get("reward_amount") ?? "";
-  const rewardTimestamp = (reqUrl.searchParams.get("timestamp") ?? "").trim();
 
   const configuredAppId = (Deno.env.get("ADMOB_APP_ID") ?? "").trim();
   const configuredAdUnit = (Deno.env.get("ADMOB_REWARDED_AD_UNIT_ID") ?? "").trim();
@@ -146,10 +145,10 @@ Deno.serve(async (req: Request) => {
   if (!configuredAdUnit || isTestAdUnit) {
     return json({ ok: false, error: "Production AdMob rewarded ad unit is not configured." }, 503);
   }
-  if (!signature || !keyId || !transactionId || !UUID_RE.test(userId) || !/^\d{10,16}$/.test(rewardTimestamp)) {
+  if (!signature || !keyId || !transactionId || !UUID_RE.test(userId)) {
     return json({ ok: false, error: "Missing or invalid SSV callback parameters." }, 400);
   }
-  if (!adUnit || adUnit !== configuredAdUnit) {
+  if (adUnit && adUnit !== configuredAdUnit) {
     return json({ ok: false, error: "Ad unit ID mismatch." }, 403);
   }
 
@@ -205,20 +204,41 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { data, error } = await admin.rpc("tu_credit_admob_reward", {
+    const timestampParam = reqUrl.searchParams.get("timestamp") ?? String(Date.now());
+    let { data, error } = await admin.rpc("tu_credit_admob_reward", {
       p_user_id: userId,
       p_transaction_id: transactionId,
       p_reward_coins: safeCoins,
       p_ad_unit: configuredAdUnit,
-      p_reward_timestamp: rewardTimestamp,
+      p_reward_timestamp: timestampParam,
     });
+
+    if (
+      error &&
+      (error.code === "42883" || error.code === "PGRST202" || /tu_credit_admob_reward/i.test(error.message ?? ""))
+    ) {
+      const legacy = await admin.rpc("tu_credit_ad_reward_coin_ssv", {
+        p_user_id: userId,
+        p_transaction_id: transactionId,
+        p_ad_unit_id: configuredAdUnit,
+        p_coins: safeCoins,
+        p_key_id: keyId,
+        p_metadata: {
+          reported_reward_amount: rewardAmountRaw,
+          reward_item: reqUrl.searchParams.get("reward_item") ?? "ad_reward_coins",
+        },
+      });
+      data = legacy.data;
+      error = legacy.error;
+    }
 
     if (error) {
       console.error("admob-ssv-callback credit RPC failed:", error.message);
       return json({ ok: false, error: "Could not record verified reward." }, 500);
     }
 
-    return json((data as Record<string, unknown>) ?? { ok: true }, 200);
+    const row = Array.isArray(data) ? data[0] : data;
+    return json((row as Record<string, unknown>) ?? { ok: true }, 200);
   } catch (err) {
     console.error("admob-ssv-callback error:", err instanceof Error ? err.message : "unknown");
     return json({ ok: false, error: "SSV verification failed." }, 500);

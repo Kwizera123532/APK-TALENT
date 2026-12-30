@@ -457,8 +457,44 @@ const REMOVABLE_TEXT_POST_COLUMNS = new Set([
   'author_avatar',
 ]);
 
+// Verified live column-level SELECT grant for `anon` on public.tu_posts (zrrswraouvjceoacrkhw).
+// Internal moderation columns (`moderation_status`, `removed_by_moderation`, `removed_at`,
+// `removal_reason`) are intentionally excluded for guests because live PostgreSQL denies
+// `anon` SELECT on them (HTTP 401 / code 42501) while RLS filters public active rows server-side.
+export const PUBLIC_TU_POST_COLUMNS = [
+  'id',
+  'author_id',
+  'author_name',
+  'author_handle',
+  'author_avatar',
+  'caption',
+  'hashtags',
+  'sound_title',
+  'media_type',
+  'media_storage_provider',
+  'media_key',
+  'media_path',
+  'thumbnail_key',
+  'media_verified',
+  'media_size_bytes',
+  'media_duration_seconds',
+  'media_content_type',
+  'category',
+  'visibility',
+  'allow_comments',
+  'allow_downloads',
+  'likes_count',
+  'comments_count',
+  'views_count',
+  'shares_count',
+  'monetized_ad',
+  'created_at',
+  'updated_at',
+].join(',');
+
 export async function fetchProductionPostsFromSupabase(options?: {
   limit?: number;
+  offset?: number;
   accessToken?: string | null;
   includeOwnNonPublic?: boolean;
 }): Promise<{ ok: true; posts: SocialPost[] } | { ok: false; error: string }> {
@@ -474,25 +510,45 @@ export async function fetchProductionPostsFromSupabase(options?: {
   }
 
   const limit = Math.min(100, Math.max(1, Math.floor(options?.limit ?? 40)));
+  const offset = Math.max(0, Math.floor(options?.offset ?? 0));
   const cleanJwt = (options?.accessToken ?? '').trim();
   const useAuth = cleanJwt.length > 10;
   const includeNonPublic = Boolean(useAuth && options?.includeOwnNonPublic);
 
-  // Match live public.tu_posts schema (moderation_status + removed_at) first
-  // to avoid a guaranteed HTTP 400 on every feed load, then fall back to
-  // legacy removed_by_moderation and finally client-side filtering.
-  const moderationFilters: ReadonlyArray<string> = [
-    '&or=(moderation_status.eq.ACTIVE,moderation_status.is.null)',
-    '&or=(removed_by_moderation.eq.false,removed_by_moderation.is.null)',
-    '',
+  const authModerationStrategies: ReadonlyArray<{ select: string; modFilter: string }> = [
+    {
+      select: `${PUBLIC_TU_POST_COLUMNS},moderation_status,removed_at`,
+      modFilter: '&or=(moderation_status.eq.ACTIVE,moderation_status.is.null)',
+    },
+    {
+      select: `${PUBLIC_TU_POST_COLUMNS},removed_by_moderation`,
+      modFilter: '&or=(removed_by_moderation.eq.false,removed_by_moderation.is.null)',
+    },
+    {
+      select: PUBLIC_TU_POST_COLUMNS,
+      modFilter: '',
+    },
   ];
 
-  const buildUrl = (withNonPublic: boolean, modFilter: string) => {
+  const guestStrategies: ReadonlyArray<{ select: string; modFilter: string }> = [
+    {
+      select: PUBLIC_TU_POST_COLUMNS,
+      modFilter: '',
+    },
+  ];
+
+  const buildUrl = (withNonPublic: boolean, selectCols: string, modFilter: string) => {
     const visibilityFilter = withNonPublic ? '' : '&visibility=eq.public';
-    return `${cfg.url}/rest/v1/${TALENT_UNBOUND_POSTS_TABLE}?select=*${visibilityFilter}${modFilter}&order=created_at.desc&limit=${limit}`;
+    const offsetParam = offset > 0 ? `&offset=${offset}` : '';
+    return `${cfg.url}/rest/v1/${TALENT_UNBOUND_POSTS_TABLE}?select=${selectCols}${visibilityFilter}${modFilter}&order=created_at.desc&limit=${limit}${offsetParam}`;
   };
 
-  const executeFetch = async (jwt: string | null, withNonPublic: boolean, modFilter: string) => {
+  const executeFetch = async (
+    jwt: string | null,
+    withNonPublic: boolean,
+    selectCols: string,
+    modFilter: string,
+  ) => {
     const headers: Record<string, string> = {
       Accept: 'application/json',
       apikey: cfg.anonKey,
@@ -500,7 +556,7 @@ export async function fetchProductionPostsFromSupabase(options?: {
     if (jwt) {
       headers.Authorization = `Bearer ${jwt}`;
     }
-    return fetch(buildUrl(withNonPublic, modFilter), {
+    return fetch(buildUrl(withNonPublic, selectCols, modFilter), {
       method: 'GET',
       headers,
     });
@@ -527,14 +583,27 @@ export async function fetchProductionPostsFromSupabase(options?: {
     let activeNonPublic = includeNonPublic;
     let lastStatus = 0;
     let lastDetail = '';
+    let lastCode = '';
 
-    for (const modFilter of moderationFilters) {
-      let res = await executeFetch(activeJwt, activeNonPublic, modFilter);
-      // If the user's JWT expired while browsing, fall back to anon public feed instead of showing an empty feed.
+    const strategies = activeJwt ? authModerationStrategies : guestStrategies;
+
+    for (const strategy of strategies) {
+      let res = await executeFetch(activeJwt, activeNonPublic, strategy.select, strategy.modFilter);
+      // If the user's JWT expired while browsing, fall back to anon public feed using ONLY
+      // the guest-safe explicit column list (never denied moderation columns).
       if (res.status === 401 && activeJwt) {
-        activeJwt = null;
-        activeNonPublic = false;
-        res = await executeFetch(null, false, modFilter);
+        const errInfo = await readErrorDetail(res);
+        const isInvalidApiKey = /invalid api key/i.test(errInfo.detail);
+        if (!isInvalidApiKey) {
+          activeJwt = null;
+          activeNonPublic = false;
+          res = await executeFetch(null, false, PUBLIC_TU_POST_COLUMNS, '');
+        } else {
+          lastStatus = res.status;
+          lastDetail = errInfo.detail;
+          lastCode = errInfo.code;
+          break;
+        }
       }
 
       if (res.ok) {
@@ -558,20 +627,30 @@ export async function fetchProductionPostsFromSupabase(options?: {
       lastStatus = res.status;
       const errInfo = await readErrorDetail(res);
       lastDetail = errInfo.detail;
-      // Retry with the next moderation filter ONLY when PostgREST reports a missing column.
-      if (
+      lastCode = errInfo.code;
+
+      const isMissingCol =
         res.status === 400 &&
-        isMissingColumnErrorText(`${errInfo.code} ${errInfo.detail}`.trim())
-      ) {
+        isMissingColumnErrorText(`${errInfo.code} ${errInfo.detail}`.trim());
+      const isDeniedModerationCol =
+        (res.status === 401 || res.status === 403) &&
+        (errInfo.code === '42501' || /permission denied/i.test(errInfo.detail)) &&
+        strategy.select !== PUBLIC_TU_POST_COLUMNS;
+
+      if (isMissingCol || isDeniedModerationCol) {
         continue;
       }
       break;
     }
 
-    const schemaHint =
-      lastStatus === 400 && /removed_by_moderation/i.test(lastDetail)
+    const isInvalidApiKey = lastStatus === 401 && /invalid api key/i.test(lastDetail);
+    const schemaHint = isInvalidApiKey
+      ? ' Check VITE_SUPABASE_PUBLISHABLE_KEY for project zrrswraouvjceoacrkhw.'
+      : lastStatus === 400 && /removed_by_moderation/i.test(lastDetail)
         ? ' Apply Supabase migration 20261230004000_tu_posts_schema_reconciliation.sql on project zrrswraouvjceoacrkhw.'
-        : '';
+        : lastStatus === 401 && lastCode === '42501'
+          ? ' Guest feed requires SELECT grant on public tu_posts columns.'
+          : '';
 
     return {
       ok: false,

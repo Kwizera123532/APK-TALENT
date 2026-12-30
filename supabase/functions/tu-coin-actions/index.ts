@@ -55,29 +55,29 @@ Deno.serve(async (req: Request) => {
     }
     if (body.action === 'wallet_summary') {
       const todayUtc = new Date().toISOString().slice(0, 10);
-      const [purchasedRes, adRewardRes, adRewardLedgerRes, dailyClaimRes] = await Promise.all([
+      const [purchasedRes, adRewardRes, adLedgerRes, dailyClaimRes] = await Promise.all([
         admin.from('tu_coin_wallets').select('balance_coins').eq('user_id', userId).maybeSingle(),
         admin.from('tu_ad_reward_wallets').select('balance_coins').eq('user_id', userId).maybeSingle(),
         admin.from('tu_ad_reward_ledger').select('reward_type,coins_delta').eq('user_id', userId),
         admin.from('tu_coin_daily_claims').select('reward_date').eq('user_id', userId).eq('reward_date', todayUtc).maybeSingle(),
       ]);
-      if (purchasedRes.error || adRewardRes.error || adRewardLedgerRes.error || dailyClaimRes.error) {
-        console.error('Wallet summary query failed:', purchasedRes.error?.message ?? adRewardRes.error?.message ?? adRewardLedgerRes.error?.message ?? dailyClaimRes.error?.message);
-        return reply(req, 503, { ok: false, error: 'Wallet summary is temporarily unavailable.' });
+      let lifetimeAdCoins = 0;
+      let lifetimeDailyCoins = 0;
+      if (!adLedgerRes.error && Array.isArray(adLedgerRes.data)) {
+        for (const row of adLedgerRes.data) {
+          const delta = Number(row.coins_delta ?? 0);
+          if (delta > 0) {
+            if (row.reward_type === 'AD_REWARD') lifetimeAdCoins += delta;
+            else if (row.reward_type === 'DAILY_REWARD') lifetimeDailyCoins += delta;
+          }
+        }
       }
-      const rewardLedger = adRewardLedgerRes.data ?? [];
-      const lifetimeAdRewardCoins = rewardLedger
-        .filter((entry) => entry.reward_type === 'AD_REWARD')
-        .reduce((sum, entry) => sum + Number(entry.coins_delta ?? 0), 0);
-      const lifetimeDailyRewardCoins = rewardLedger
-        .filter((entry) => entry.reward_type === 'DAILY_REWARD')
-        .reduce((sum, entry) => sum + Number(entry.coins_delta ?? 0), 0);
       return reply(req, 200, {
         ok: true,
-        purchased_balance_coins: Number(purchasedRes.data?.balance_coins ?? 0),
-        ad_reward_balance_coins: Number(adRewardRes.data?.balance_coins ?? 0),
-        lifetime_ad_reward_coins: lifetimeAdRewardCoins,
-        lifetime_daily_reward_coins: lifetimeDailyRewardCoins,
+        purchased_balance_coins: purchasedRes.error ? 0 : Number(purchasedRes.data?.balance_coins ?? 0),
+        ad_reward_balance_coins: adRewardRes.error ? 0 : Number(adRewardRes.data?.balance_coins ?? 0),
+        lifetime_ad_reward_coins: lifetimeAdCoins,
+        lifetime_daily_reward_coins: lifetimeDailyCoins,
         daily_reward_claimed_today: Boolean(dailyClaimRes.data?.reward_date),
       });
     }

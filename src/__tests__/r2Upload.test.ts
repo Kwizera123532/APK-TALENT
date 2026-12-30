@@ -496,6 +496,8 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
       expect(seenCalls[0]?.url).not.toContain('visibility=eq.public');
       expect(seenCalls[1]?.auth).toBeUndefined();
       expect(seenCalls[1]?.url).toContain('visibility=eq.public');
+      expect(seenCalls[1]?.url).not.toContain('moderation_status');
+      expect(seenCalls[1]?.url).not.toContain('removed_by_moderation');
     } finally {
       globalThis.fetch = prevFetch;
       if (procEnv) {
@@ -583,7 +585,7 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
     }
   });
 
-  it('queries moderation_status first and falls back cleanly when schema lacks moderation columns', async () => {
+  it('uses explicit anon-safe columns for guests, supports offset pagination, and falls back safely for authenticated users', async () => {
     const procEnv = (
       globalThis as unknown as { process?: { env: Record<string, string | undefined> } }
     ).process?.env;
@@ -605,8 +607,8 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
       }
       if (url.includes('removed_by_moderation')) {
         return new Response(
-          JSON.stringify({ code: '42703', message: 'column tu_posts.removed_by_moderation does not exist' }),
-          { status: 400, headers: { 'Content-Type': 'application/json' } },
+          JSON.stringify({ code: '42501', message: 'permission denied for table tu_posts' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } },
         );
       }
       return new Response(
@@ -635,10 +637,23 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
     }) as typeof fetch;
 
     try {
-      const res = await fetchProductionPostsFromSupabase();
-      expect(res.ok).toBe(true);
-      if (res.ok) {
-        expect(res.posts.map((p) => p.id).join(',')).toBe('live-active-1');
+      // Guest feed never requests select=* or denied moderation columns.
+      const guestRes = await fetchProductionPostsFromSupabase({ limit: 15, offset: 30 });
+      expect(guestRes.ok).toBe(true);
+      expect(seenUrls.length).toBe(1);
+      expect(seenUrls[0]).not.toContain('select=*');
+      expect(seenUrls[0]).not.toContain('moderation_status');
+      expect(seenUrls[0]).not.toContain('removed_by_moderation');
+      expect(seenUrls[0]).toContain('limit=15');
+      expect(seenUrls[0]).toContain('offset=30');
+
+      seenUrls.length = 0;
+      const authRes = await fetchProductionPostsFromSupabase({
+        accessToken: 'valid.jwt.token.value',
+      });
+      expect(authRes.ok).toBe(true);
+      if (authRes.ok) {
+        expect(authRes.posts.map((p) => p.id).join(',')).toBe('live-active-1');
       }
       expect(seenUrls.length).toBe(3);
       expect(seenUrls[0]).toContain('moderation_status.eq.ACTIVE');

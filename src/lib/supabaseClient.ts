@@ -51,6 +51,10 @@ export function getSupabaseClient(): SupabaseClient | null {
   }
 }
 
+export function isSupabaseClientInitialized(): boolean {
+  return Boolean(cachedClient && !lastClientInitError);
+}
+
 export function isSupabaseAuthConfigured(): boolean {
   const cfg = resolveRuntimeSupabaseConfig();
   return cfg.isolated && cfg.configured && !lastClientInitError;
