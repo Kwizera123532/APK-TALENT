@@ -21,14 +21,14 @@ Deno.serve(async (req: Request) => {
   const clientId = (Deno.env.get('TU_PAYPAL_CLIENT_ID') ?? '').trim();
   const clientSecret = (Deno.env.get('TU_PAYPAL_CLIENT_SECRET') ?? '').trim();
   const webhookId = (Deno.env.get('TU_PAYPAL_WEBHOOK_ID') ?? '').trim();
-  const env = (Deno.env.get('TU_PAYPAL_ENV') ?? 'sandbox').trim().toLowerCase();
+  const env = (Deno.env.get('TU_PAYPAL_ENV') ?? '').trim().toLowerCase();
   const baseUrl = env === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
 
-  if (!enabled || !clientId || !clientSecret || !webhookId) {
+  if (!enabled || !clientId || !clientSecret || !webhookId || env !== 'live') {
     return jsonResponse(req, 503, {
       ok: false,
       code: 'PAYPAL_WEBHOOK_NOT_READY',
-      error: 'PayPal webhook verification is disabled until provider credentials, webhook ID, and live-payment approval are configured.',
+      error: 'PayPal webhook verification requires live provider credentials, webhook ID, TU_PAYPAL_ENV=live, and TU_LIVE_PAYMENTS_ENABLED=true.',
     });
   }
 
