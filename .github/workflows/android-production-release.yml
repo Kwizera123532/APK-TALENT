@@ -212,10 +212,9 @@ jobs:
           # Capacitor generates a fresh app module on every runner. Insert the
           # release signing container immediately inside the actual android DSL
           # opening line, before buildTypes can reference signingConfigs.release.
-          android_open = re.search(r"(?m)^[ \\t]*android[ \\t]*\\{", source)
-          if not android_open:
-              print("GRADLE_SOURCE_HEAD=" + repr(source[:2500]))
-              raise SystemExit("Could not locate the top-level android { block.")
+          # Use the brace position returned by the balanced block parser;
+          # avoid a fragile second regex for the android opening brace.
+          android_open_end = a_inner_start
           signing_block = """
               signingConfigs {
                   release {
