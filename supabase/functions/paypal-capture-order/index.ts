@@ -40,15 +40,16 @@ Deno.serve(async (req: Request) => {
 
   const clientId = (Deno.env.get('TU_PAYPAL_CLIENT_ID') ?? Deno.env.get('PAYPAL_CLIENT_ID') ?? '').trim();
   const clientSecret = (Deno.env.get('TU_PAYPAL_CLIENT_SECRET') ?? Deno.env.get('PAYPAL_CLIENT_SECRET') ?? '').trim();
+  const webhookId = (Deno.env.get('TU_PAYPAL_WEBHOOK_ID') ?? '').trim();
   const liveEnabled = (Deno.env.get('TU_LIVE_PAYMENTS_ENABLED') ?? 'false').toLowerCase() === 'true';
   const rawEnv = (Deno.env.get('TU_PAYPAL_ENV') ?? 'sandbox').trim().toLowerCase();
   const paypalBase = rawEnv === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
 
-  if (!clientId || !clientSecret || !liveEnabled) {
+  if (!clientId || !clientSecret || !webhookId || !liveEnabled) {
     return jsonResponse(req, 503, {
       ok: false,
       code: 'PAYPAL_NOT_READY',
-      error: 'Live PayPal payments are not enabled in Supabase secrets yet.',
+      error: 'PayPal credentials, verified webhook ID, and live-payment approval are not configured in Supabase secrets yet.',
     });
   }
 
