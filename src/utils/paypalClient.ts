@@ -1,7 +1,9 @@
 /**
- * Client helper for server-side Integration Status and PayPal Coin Checkout.
- * All secrets remain strictly on the server / Supabase Edge Functions.
+ * Client helper for authenticated Supabase Edge Function PayPal checkout.
+ * All provider secrets and final wallet credits remain server-side.
  */
+import { getSupabaseClient } from '../lib/supabaseClient';
+import { callTalentUnboundEdgeFunction } from '../lib/supabaseConfig';
 
 export interface BackendIntegrationStatus {
   ok: boolean;
@@ -85,19 +87,31 @@ export async function fetchCoinPacks(): Promise<CoinPack[]> {
   }
 }
 
+async function getAuthenticatedAccessToken(): Promise<{ token: string } | { error: string }> {
+  const client = getSupabaseClient();
+  if (!client) return { error: 'Supabase Auth is not configured for this build.' };
+  const { data, error } = await client.auth.getSession();
+  if (error || !data.session?.access_token) {
+    return { error: 'Sign in again before completing a secure PayPal purchase.' };
+  }
+  return { token: data.session.access_token };
+}
+
 export async function createPayPalCoinOrder(packId: string): Promise<
   | { ok: true; orderId: string; approvalUrl: string | null; env: 'live' | 'sandbox'; pack: CoinPack }
   | { ok: false; code?: string; error: string; missing?: string[] }
 > {
+  const auth = await getAuthenticatedAccessToken();
+  if ('error' in auth) return { ok: false, error: auth.error };
   try {
-    const returnUrl =
-      typeof window !== 'undefined' ? window.location.origin : undefined;
-    const res = await fetch('/api/payments/paypal/create-order', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ packId, returnUrl }),
-    });
-    const data = (await res.json()) as {
+    let returnUrl: string | undefined;
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.search = '';
+      url.hash = '';
+      returnUrl = url.toString();
+    }
+    const result = await callTalentUnboundEdgeFunction<{
       ok?: boolean;
       orderId?: string;
       approvalUrl?: string | null;
@@ -106,29 +120,65 @@ export async function createPayPalCoinOrder(packId: string): Promise<
       code?: string;
       error?: string;
       missing?: string[];
-    };
-    if (!res.ok || !data.ok || !data.orderId || !data.pack) {
+    }>('paypal-create-order', {
+      accessToken: auth.token,
+      body: { packId, returnUrl },
+    });
+    if (!result.ok || !result.data?.ok || !result.data.orderId || !result.data.pack) {
       return {
         ok: false,
-        code: data.code,
-        error: data.error ?? `Server returned HTTP ${res.status}.`,
-        missing: data.missing,
+        code: result.ok ? result.data?.code : undefined,
+        error: result.ok
+          ? result.data?.error ?? 'PayPal order could not be created.'
+          : result.error,
+        missing: result.ok ? result.data?.missing : undefined,
       };
     }
     return {
       ok: true,
-      orderId: data.orderId,
-      approvalUrl:
-        data.approvalUrl && isSafePayPalRedirectUrl(data.approvalUrl)
-          ? data.approvalUrl
-          : null,
-      env: data.env === 'live' ? 'live' : 'sandbox',
-      pack: data.pack,
+      orderId: result.data.orderId,
+      approvalUrl: result.data.approvalUrl && isSafePayPalRedirectUrl(result.data.approvalUrl)
+        ? result.data.approvalUrl
+        : null,
+      env: result.data.env === 'live' ? 'live' : 'sandbox',
+      pack: result.data.pack,
     };
   } catch {
+    return { ok: false, error: 'Could not contact the secure PayPal checkout service.' };
+  }
+}
+
+export async function capturePayPalCoinOrder(orderId: string): Promise<
+  | { ok: true; coinsCredited: number; balanceCoins: number; duplicate: boolean }
+  | { ok: false; error: string }
+> {
+  const auth = await getAuthenticatedAccessToken();
+  if ('error' in auth) return { ok: false, error: auth.error };
+  try {
+    const result = await callTalentUnboundEdgeFunction<{
+      ok?: boolean;
+      coinsCredited?: number;
+      balanceCoins?: number;
+      duplicate?: boolean;
+      error?: string;
+    }>('paypal-capture-order', {
+      accessToken: auth.token,
+      body: { orderId },
+      timeoutMs: 30_000,
+    });
+    if (!result.ok || !result.data?.ok) {
+      return {
+        ok: false,
+        error: result.ok ? result.data?.error ?? 'PayPal capture failed.' : result.error,
+      };
+    }
     return {
-      ok: false,
-      error: 'Could not reach the Talent Unbound payment server. Check your connection and try again.',
+      ok: true,
+      coinsCredited: Number(result.data.coinsCredited ?? 0),
+      balanceCoins: Number(result.data.balanceCoins ?? 0),
+      duplicate: Boolean(result.data.duplicate),
     };
+  } catch {
+    return { ok: false, error: 'Could not contact the secure PayPal capture service.' };
   }
 }
