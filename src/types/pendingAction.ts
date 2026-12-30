@@ -12,6 +12,7 @@ export type PendingActionPayload =
   | { type: 'OPEN_STUDIO' }
   | { type: 'OPEN_OWN_PROFILE' }
   | { type: 'SEND_GIFT'; streamId: string; giftId: string }
+  | { type: 'SEND_POST_GIFT'; postId: string; giftId: string }
   | { type: 'SEND_LIVE_MESSAGE'; streamId: string; text: string };
 
 export type PendingAction = PendingActionPayload & {
@@ -95,6 +96,11 @@ export function getPendingActionPrompt(action: PendingActionPayload | null): {
         title: 'Creator Studio & Wallet',
         description:
           'Log in or create an account to access analytics, your wallet, payouts, and ad campaigns.',
+      };
+    case 'SEND_POST_GIFT':
+      return {
+        title: 'Support this creator',
+        description: 'Log in or create an account to send a gift to this creator using TU Coins.',
       };
     case 'SEND_GIFT':
       return {
