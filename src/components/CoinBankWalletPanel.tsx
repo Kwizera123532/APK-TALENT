@@ -68,7 +68,7 @@ export function CoinBankWalletPanel({
   onRequestBankWithdrawal,
   onToast,
 }: CoinBankWalletPanelProps) {
-  const [grossAmount, setGrossAmount] = useState('50');
+  const [grossAmount, setGrossAmount] = useState('100');
   const [beneficiaryName, setBeneficiaryName] = useState('');
   const [bankName, setBankName] = useState('');
   const [bankCountry, setBankCountry] = useState('US');
@@ -81,6 +81,7 @@ export function CoinBankWalletPanel({
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [showStatusDetails, setShowStatusDetails] = useState(false);
   const [remoteCoinBalance, setRemoteCoinBalance] = useState(0);
+  const [adRewardBalance, setAdRewardBalance] = useState(0);
   const [creatorAvailableCents, setCreatorAvailableCents] = useState(0);
   const [creatorGiftEarningsCents, setCreatorGiftEarningsCents] = useState(0);
   const [remoteCoinLedger, setRemoteCoinLedger] = useState<RemoteCoinLedgerRow[]>([]);
@@ -93,6 +94,7 @@ export function CoinBankWalletPanel({
   const loadRemoteWallet = useCallback(async () => {
     if (!myUserId) {
       setRemoteCoinBalance(0);
+      setAdRewardBalance(0);
       setRemoteCoinLedger([]);
       setCreatorAvailableCents(0);
       setCreatorGiftEarningsCents(0);
@@ -102,6 +104,7 @@ export function CoinBankWalletPanel({
     const client = getSupabaseClient();
     if (!client) {
       setRemoteCoinBalance(0);
+      setAdRewardBalance(0);
       setRemoteCoinLedger([]);
       setCreatorAvailableCents(0);
       setCreatorGiftEarningsCents(0);
@@ -118,14 +121,16 @@ export function CoinBankWalletPanel({
         setWalletLoading(false);
         return;
       }
-      const [walletResult, ledgerResult, earningsResult] = await Promise.all([
+      const [walletResult, adRewardResult, ledgerResult, earningsResult] = await Promise.all([
         client.from('tu_coin_wallets').select('balance_coins').eq('user_id', myUserId).maybeSingle(),
+        client.from('tu_ad_reward_wallets').select('balance_coins').eq('user_id', myUserId).maybeSingle(),
         client.from('tu_coin_ledger').select('id,coins_delta,reason').eq('user_id', myUserId)
           .order('created_at', { ascending: false }).limit(10),
         client.from('tu_wallet_balances').select('available_cents,total_gifts_received_cents')
           .eq('user_id', myUserId).eq('currency', 'USD').maybeSingle(),
       ]);
       setRemoteCoinBalance(walletResult.error ? 0 : Number(walletResult.data?.balance_coins ?? 0));
+      setAdRewardBalance(adRewardResult.error ? 0 : Number(adRewardResult.data?.balance_coins ?? 0));
       setCreatorAvailableCents(earningsResult.error ? 0 : Number(earningsResult.data?.available_cents ?? 0));
       setCreatorGiftEarningsCents(earningsResult.error ? 0 : Number(earningsResult.data?.total_gifts_received_cents ?? 0));
       setRemoteCoinLedger(ledgerResult.error ? [] : (ledgerResult.data ?? []).map((entry) => ({
@@ -213,7 +218,7 @@ export function CoinBankWalletPanel({
       const result = await claimDailyCoinReward();
       if (!result.ok) setDailyRewardNotice(result.error ?? 'Daily reward is unavailable. Please try again.');
       else if (result.duplicate) setDailyRewardNotice('You have already claimed today’s reward. Come back after 00:00 UTC.');
-      else setDailyRewardNotice(`+${Number(result.coins_awarded ?? 10).toLocaleString()} TU Coins added to your wallet.`);
+      else setDailyRewardNotice(`+${Number(result.coins_awarded ?? 10).toLocaleString()} Ad Reward Coins added. They cannot be gifted or withdrawn.`);
       await loadRemoteWallet();
     } finally {
       setDailyRewardBusy(false);
@@ -357,7 +362,7 @@ export function CoinBankWalletPanel({
         <div className="flex flex-col gap-2 rounded-xl border border-[#a855f7]/30 bg-black/30 p-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="text-xs font-bold text-white">Daily login reward</p>
-            <p className="text-[10px] text-[#a89bb8]">Claim 10 free TU Coins once every UTC day.</p>
+            <p className="text-[10px] text-[#a89bb8]">Claim 10 non-transferable Ad Reward Coins once every UTC day. Not usable for gifts or cash withdrawals.</p>
             {dailyRewardNotice && <p className="mt-1 text-[10px] font-semibold text-[#ffb8df]">{dailyRewardNotice}</p>}
           </div>
           <button type="button" disabled={dailyRewardBusy || walletLoading}
@@ -372,7 +377,7 @@ export function CoinBankWalletPanel({
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-bold text-white">Creator earnings · USD</p>
-              <p className="text-[10px] text-[#a89bb8]">Separate from spendable TU Coins</p>
+              <p className="text-[10px] text-[#a89bb8]">Separate USD earnings from purchased coins and ad rewards</p>
             </div>
             <div className="text-right">
               <p className="font-display text-lg font-extrabold text-[#86efac] tabular-nums">
@@ -386,6 +391,10 @@ export function CoinBankWalletPanel({
             <span className="font-bold text-white tabular-nums">${(creatorGiftEarningsCents / 100).toFixed(2)}</span>
           </div>
           <p className="mt-2 text-[10px] text-[#a89bb8]">Withdrawals remain subject to payout availability, eligibility, and approval.</p>
+        </div>
+        <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-xs">
+          <span className="text-[#c4b5d8]">Ad Reward Coins · non-transferable</span>
+          <span className="font-bold text-[#fde047] tabular-nums">{walletLoading ? 'Loading…' : adRewardBalance.toLocaleString()}</span>
         </div>
 
         <p className="text-[11px] text-[#a89bb8]">
@@ -500,13 +509,13 @@ export function CoinBankWalletPanel({
         >
           {payoutsLive
             ? 'Live international bank transfers are enabled. Requests are reviewed before settlement.'
-            : 'Awaiting payout-provider configuration. Requests stay paused until PayPal credentials and live payouts are enabled on the server.'}
+            : 'Monthly payouts only. Minimum USD $100; each eligible creator may receive one payout per calendar month. Requests stay paused until the real payout provider is enabled.'}
         </p>
 
         <div className="grid grid-cols-2 gap-2">
           <input
             type="number"
-            min="1"
+            min="100"
             step="0.01"
             value={grossAmount}
             onChange={(e) => setGrossAmount(e.target.value)}
@@ -583,8 +592,12 @@ export function CoinBankWalletPanel({
 
         <button
           type="button"
-          disabled={!payoutsLive || numericAmount < 1 || !beneficiaryName.trim() || !bankName.trim() || !accountNumber.trim()}
+          disabled={!payoutsLive || numericAmount < 100 || !beneficiaryName.trim() || !bankName.trim() || !accountNumber.trim()}
           onClick={() => {
+            if (numericAmount < 100) {
+              onToast('Minimum creator withdrawal is USD $100.');
+              return;
+            }
             if (!payoutsLive) {
               onToast('Bank payouts are paused until the real payout provider and settlement backend are verified.');
               return;
