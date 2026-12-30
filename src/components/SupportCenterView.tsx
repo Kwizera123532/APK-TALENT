@@ -326,10 +326,10 @@ export function SupportCenterView({
           {/* Authorized Team Banner */}
           <div className="rounded-2xl border border-[#10d981]/30 bg-[#10d981]/10 p-3 space-y-1">
             <p className="flex items-center gap-1.5 text-[11px] font-bold text-[#6ee7b7]">
-              <ShieldCheck className="h-3.5 w-3.5" /> Authorized Human Support Team
+              <ShieldCheck className="h-3.5 w-3.5" /> Authorized Support Contacts
             </p>
             <p className="text-[11px] text-[#d1fae5]">
-              Our verified support specialists: {AUTHORIZED_SUPPORT_TEAM.join(', ')}. Real agent assignment is recorded in your ticket thread once accepted.
+              Authorized team roster: {AUTHORIZED_SUPPORT_TEAM.join(', ')}. Your ticket is saved securely; a staff member will appear here once an authorized moderator assigns it.
             </p>
           </div>
 
