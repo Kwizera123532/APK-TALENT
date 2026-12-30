@@ -168,7 +168,7 @@ export function createInitialSeed(): TalentStoreData {
   return {
     session: null,
     language: detectDefaultAppLanguage(),
-    darkTheme: true,
+    darkTheme: false,
     onboardingDoneByUid: {},
     locationByUid: {},
     interestsByUid: {},

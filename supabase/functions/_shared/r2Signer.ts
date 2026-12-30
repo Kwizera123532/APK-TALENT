@@ -207,7 +207,7 @@ async function signR2Request(params: {
     ['X-Amz-Expires', String(params.expiresInSeconds)],
     ['X-Amz-SignedHeaders', signedHeaders],
   ];
-  queryParams.sort((a, b) => a[0].localeCompare(b[0]));
+  queryParams.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
 
   const canonicalQueryString = queryParams
     .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)

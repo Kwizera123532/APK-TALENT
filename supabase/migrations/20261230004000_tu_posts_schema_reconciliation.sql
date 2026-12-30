@@ -74,3 +74,5 @@ create index if not exists idx_tu_posts_public_feed_active
 
 create index if not exists idx_tu_posts_moderation_status_active
   on public.tu_posts (moderation_status, created_at desc);
+
+notify pgrst, 'reload schema';

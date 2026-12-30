@@ -6,13 +6,20 @@ export const SUPABASE_AUTH_STORAGE_KEY = 'tu_supabase_auth_v1';
 
 let cachedClient: SupabaseClient | null = null;
 let cachedConfigKey = '';
+let lastClientInitError: string | null = null;
+
+export function resetSupabaseClientCache(): void {
+  cachedClient = null;
+  cachedConfigKey = '';
+  lastClientInitError = null;
+}
 
 /**
  * Returns the singleton Supabase client pinned exclusively to the dedicated
  * TALENT UNBOUND project (zrrswraouvjceoacrkhw).
  *
- * Returns null if the publishable/anon key is not configured or if isolation
- * or service-role safety checks fail.
+ * Returns null if the publishable/anon key is not configured or if isolation,
+ * initialization, or service-role safety checks fail.
  */
 export function getSupabaseClient(): SupabaseClient | null {
   const cfg = resolveRuntimeSupabaseConfig();
@@ -23,21 +30,30 @@ export function getSupabaseClient(): SupabaseClient | null {
   if (cachedClient && cachedConfigKey === key) {
     return cachedClient;
   }
-  cachedClient = createClient(cfg.url, cfg.anonKey, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: true,
-      storageKey: SUPABASE_AUTH_STORAGE_KEY,
-    },
-  });
-  cachedConfigKey = key;
-  return cachedClient;
+  try {
+    cachedClient = createClient(cfg.url, cfg.anonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        storageKey: SUPABASE_AUTH_STORAGE_KEY,
+      },
+    });
+    cachedConfigKey = key;
+    lastClientInitError = null;
+    return cachedClient;
+  } catch (err) {
+    lastClientInitError =
+      err instanceof Error ? err.message : 'Failed to initialize Supabase Auth client.';
+    cachedClient = null;
+    cachedConfigKey = '';
+    return null;
+  }
 }
 
 export function isSupabaseAuthConfigured(): boolean {
   const cfg = resolveRuntimeSupabaseConfig();
-  return cfg.isolated && cfg.configured;
+  return cfg.isolated && cfg.configured && !lastClientInitError;
 }
 
 export function getSupabaseAuthConfigError(): string | null {
@@ -45,8 +61,14 @@ export function getSupabaseAuthConfigError(): string | null {
   if (!cfg.isolated) {
     return cfg.error ?? 'Supabase project isolation check failed.';
   }
+  if (cfg.error) {
+    return cfg.error;
+  }
   if (!cfg.configured) {
     return 'Supabase Auth is not configured in this environment. Set VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) for project zrrswraouvjceoacrkhw.';
+  }
+  if (lastClientInitError) {
+    return `Supabase Auth initialization failed: ${lastClientInitError}`;
   }
   return null;
 }

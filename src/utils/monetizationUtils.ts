@@ -4,6 +4,8 @@ export const PARTNER_WINDOW_MONTHS = 3;
 export const PARTNER_WINDOW_MS = 90 * 24 * 60 * 60 * 1000; // 3-month qualification period (90 days)
 export const PREMIUM_MONTHLY_PRICE_USD = 15.0;
 export const PLATFORM_WITHDRAWAL_FEE_RATE = 0.15;
+export const MIN_CREATOR_WITHDRAWAL_USD = 100;
+export const PAYOUT_SCHEDULE_LABEL = 'Monthly';
 export const BANK_PAYOUT_SLA_LABEL = '3–7 business days';
 export const MIN_QUALIFIED_WATCH_MS = 5_000;
 export const MINIMUM_ADULT_AGE = 18;
@@ -544,6 +546,58 @@ export function canTransitionBankPayoutStatus(from: BankPayoutStatus, to: BankPa
 
 export function isAuthorizedSupportAgent(name: string): name is AuthorizedSupportAgentName {
   return (AUTHORIZED_SUPPORT_TEAM as readonly string[]).includes(name);
+}
+
+export function evaluateCreatorWithdrawalEligibility(params: {
+  grossAmountUsd: number;
+  availableCreatorEarningsUsd: number;
+  existingWithdrawals: ReadonlyArray<Pick<BankPayoutRequest, 'status' | 'createdAt'>>;
+  nowMs?: number;
+}): {
+  eligible: boolean;
+  reason?: string;
+  monthKey: string;
+  monthlyLimitReached: boolean;
+} {
+  const nowMs = params.nowMs ?? Date.now();
+  const monthKey = new Date(nowMs).toISOString().slice(0, 7);
+  const amount = Number.isFinite(params.grossAmountUsd) ? Number(params.grossAmountUsd) : 0;
+  const available = Number.isFinite(params.availableCreatorEarningsUsd)
+    ? Number(params.availableCreatorEarningsUsd)
+    : 0;
+
+  const monthlyLimitReached = params.existingWithdrawals.some((w) => {
+    if (w.status === 'REJECTED' || w.status === 'FAILED' || w.status === 'REVERSED') {
+      return false;
+    }
+    return new Date(w.createdAt).toISOString().slice(0, 7) === monthKey;
+  });
+
+  if (monthlyLimitReached) {
+    return {
+      eligible: false,
+      monthKey,
+      monthlyLimitReached: true,
+      reason: 'Withdrawals are processed monthly. You already have a withdrawal request for this month.',
+    };
+  }
+  if (amount < MIN_CREATOR_WITHDRAWAL_USD) {
+    return {
+      eligible: false,
+      monthKey,
+      monthlyLimitReached: false,
+      reason: `Minimum creator withdrawal is $${MIN_CREATOR_WITHDRAWAL_USD.toFixed(2)} USD.`,
+    };
+  }
+  if (available < MIN_CREATOR_WITHDRAWAL_USD || amount > available) {
+    return {
+      eligible: false,
+      monthKey,
+      monthlyLimitReached: false,
+      reason: 'Insufficient verified creator earnings for this withdrawal. Ad Reward Coins are excluded.',
+    };
+  }
+  return { eligible: true, monthKey, monthlyLimitReached: false };
 }
 
 export function computeCoinLedgerBalance(entries: CoinLedgerEntry[]): number {

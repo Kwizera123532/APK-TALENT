@@ -1,16 +1,19 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+const OFFICIAL_SENDER = "TALENT UNBOUND <noreply@grseirefugeesports.org>";
+
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Content-Type": "application/json",
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: cors });
 const encoder = new TextEncoder();
-const genericMessage = "If an active Talent Unbound account exists for this email, a reset code has been sent.";
+const genericMessage =
+  "If an active Talent Unbound account exists for this email, a 6-digit reset code has been sent from TALENT UNBOUND <noreply@grseirefugeesports.org>.";
 
 function validEmail(value: unknown): value is string {
   return typeof value === "string" &&
@@ -59,7 +62,7 @@ Deno.serve(async (req) => {
       ok: true,
       backendReady: Boolean(url && serviceKey),
       emailProviderReady: Boolean(resendKey),
-      sender: "TALENT UNBOUND <noreply@grseirefugeesports.org>",
+      sender: OFFICIAL_SENDER,
     });
   }
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
@@ -111,16 +114,19 @@ Deno.serve(async (req) => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          from: "TALENT UNBOUND <noreply@grseirefugeesports.org>",
+          from: OFFICIAL_SENDER,
           to: [email],
           subject: "Your TALENT UNBOUND password reset code",
           text: `Your TALENT UNBOUND password reset code is ${code}. It expires in 5 minutes. Enter this code in the app to choose a new password. Never share this code. If you did not request this, ignore this email.`,
-          html: `<div style="font-family:Arial,sans-serif;background:#10091b;color:#fff;padding:32px;border-radius:18px;max-width:480px"><div style="color:#ec008c;font-weight:800;letter-spacing:3px">TALENT UNBOUND</div><h2>Reset your password</h2><div style="font-size:34px;font-weight:800;letter-spacing:10px;padding:18px 0;color:#ec008c">${code}</div><p>Enter this code in the Talent Unbound app to choose a new password. It expires in 5 minutes.</p><p style="color:#aaa;font-size:12px">Never share this code. If you did not request it, ignore this email.</p></div>`,
+          html: `<div style="font-family:Arial,sans-serif;background:#0B0618;color:#ffffff;padding:32px;border-radius:18px;max-width:480px;border:1px solid #7B2CBF"><div style="color:#FF2D95;font-weight:800;letter-spacing:3px">TALENT UNBOUND</div><h2 style="margin:12px 0 8px">Reset your password</h2><div style="font-size:34px;font-weight:800;letter-spacing:10px;padding:18px 0;color:#FF2D95">${code}</div><p style="color:#e5dcf5">Enter this 6-digit code in the Talent Unbound app to choose a new password. It expires in 5 minutes.</p><p style="color:#a89bb8;font-size:12px">Sent by ${OFFICIAL_SENDER}. Never share this code. If you did not request it, ignore this email.</p></div>`,
         }),
       });
 
       if (!sent.ok) {
         await admin.from("tu_password_reset_otps").delete().eq("email", email);
+        if (sent.status === 429) {
+          return json({ error: "Email delivery rate limit reached. Please wait a minute and try again." }, 429);
+        }
         console.error("Password reset email delivery failed with status", sent.status);
         return json({ error: "We could not send the reset code right now. Please try again later." }, 502);
       }

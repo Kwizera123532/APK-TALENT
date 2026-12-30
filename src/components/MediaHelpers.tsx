@@ -148,7 +148,9 @@ export function PostMediaGraphic({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [retriedRefresh, setRetriedRefresh] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [signedMediaUrl, setSignedMediaUrl] = useState<string | null>(() =>
     mediaKey ? getCachedSignedPlaybackUrl(mediaKey) : null,
   );
@@ -158,32 +160,37 @@ export function PostMediaGraphic({
 
   useEffect(() => {
     setFailed(false);
+    setPlaybackError(null);
     setRetriedRefresh(false);
-  }, [mediaUrl, mediaKey, thumbnailKey]);
+  }, [mediaUrl, mediaKey, thumbnailKey, retryNonce]);
 
   useEffect(() => {
     if (!mediaKey) {
       setSignedMediaUrl(null);
       return;
     }
-    const cached = getCachedSignedPlaybackUrl(mediaKey);
+    const cached = retryNonce === 0 ? getCachedSignedPlaybackUrl(mediaKey) : null;
     if (cached) {
       setSignedMediaUrl(cached);
       return;
     }
     let active = true;
-    void requestSignedPlaybackUrl(mediaKey, accessToken).then((res) => {
+    void requestSignedPlaybackUrl(mediaKey, accessToken, {
+      forceRefresh: retryNonce > 0,
+    }).then((res) => {
       if (!active) return;
       if (res.ok) {
         setSignedMediaUrl(res.url);
+        setPlaybackError(null);
       } else {
+        setPlaybackError(res.error);
         setFailed(true);
       }
     });
     return () => {
       active = false;
     };
-  }, [mediaKey, accessToken]);
+  }, [mediaKey, accessToken, retryNonce]);
 
   useEffect(() => {
     if (!thumbnailKey) {
@@ -248,9 +255,24 @@ export function PostMediaGraphic({
   if (!src || failed) {
     return (
       <div
-        className={`flex items-center justify-center bg-gradient-to-br from-[#EC008C]/30 via-[#160D24] to-[#7C3AED]/30 p-4 text-center text-sm text-white/85 ${className}`}
+        className={`flex flex-col items-center justify-center gap-3 bg-gradient-to-br from-[#EC008C]/30 via-[#160D24] to-[#7C3AED]/30 p-4 text-center text-sm text-white/90 ${className}`}
       >
-        <span className="line-clamp-3">{alt}</span>
+        <span className="line-clamp-3 font-medium">{alt}</span>
+        {playbackError && (
+          <span className="max-w-xs text-[11px] text-white/75">{playbackError}</span>
+        )}
+        {mediaKey && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setRetryNonce((n) => n + 1);
+            }}
+            className="pointer-events-auto rounded-full border border-[#FF2D95]/60 bg-[#FF2D95]/20 px-4 py-1.5 text-xs font-bold text-white hover:bg-[#FF2D95]/35 cursor-pointer"
+          >
+            Retry video
+          </button>
+        )}
       </div>
     );
   }

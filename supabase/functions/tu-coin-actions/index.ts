@@ -53,6 +53,22 @@ Deno.serve(async (req: Request) => {
       }
       return reply(req,200,data as Record<string,unknown>);
     }
+    if (body.action === 'wallet_summary') {
+      const todayUtc = new Date().toISOString().slice(0, 10);
+      const [purchasedRes, adRewardRes, dailyClaimRes] = await Promise.all([
+        admin.from('tu_coin_wallets').select('balance_coins').eq('user_id', userId).maybeSingle(),
+        admin.from('tu_ad_reward_wallets').select('balance_coins,lifetime_ad_reward_coins,lifetime_daily_reward_coins').eq('user_id', userId).maybeSingle(),
+        admin.from('tu_coin_daily_claims').select('reward_date').eq('user_id', userId).eq('reward_date', todayUtc).maybeSingle(),
+      ]);
+      return reply(req, 200, {
+        ok: true,
+        purchased_balance_coins: purchasedRes.error ? 0 : Number(purchasedRes.data?.balance_coins ?? 0),
+        ad_reward_balance_coins: adRewardRes.error ? 0 : Number(adRewardRes.data?.balance_coins ?? 0),
+        lifetime_ad_reward_coins: adRewardRes.error ? 0 : Number(adRewardRes.data?.lifetime_ad_reward_coins ?? 0),
+        lifetime_daily_reward_coins: adRewardRes.error ? 0 : Number(adRewardRes.data?.lifetime_daily_reward_coins ?? 0),
+        daily_reward_claimed_today: Boolean(dailyClaimRes.data?.reward_date),
+      });
+    }
     return reply(req,400,{ok:false,error:'Unknown coin action.'});
   } catch (error) {
     console.error('TU coin action failed:',error instanceof Error?error.message:'unknown');

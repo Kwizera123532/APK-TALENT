@@ -64,6 +64,8 @@ import {
 import { computeWalletLedgerSummary } from '../utils/ledgerUtils';
 import {
   DEFAULT_PLATFORM_CONFIG,
+  MIN_CREATOR_WITHDRAWAL_USD,
+  PAYOUT_SCHEDULE_LABEL,
   type AgeIdentityVerification,
   type AiSupportMessage,
   type AppealRecord,
@@ -389,7 +391,7 @@ export function StudioScreen({
   const [adPostId, setAdPostId] = useState<string>('');
 
   // Payout form
-  const [payoutAmt, setPayoutAmt] = useState('20');
+  const [payoutAmt, setPayoutAmt] = useState(String(MIN_CREATOR_WITHDRAWAL_USD));
   const [payoutMethod, setPayoutMethod] = useState('M-Pesa / Mobile Money');
 
   const metrics = computeRealStudioMetrics({
@@ -645,9 +647,12 @@ export function StudioScreen({
               <p className="text-xs text-[#a89bb8]">
                 Available earnings: ${(privateAccount?.totalEarningsUsd ?? 0).toFixed(2)} • Wallet balance: ${metrics.walletBalanceUsd.toFixed(2)}
               </p>
+              <p className="text-[11px] text-[#a89bb8]">
+                Minimum withdrawal: ${MIN_CREATOR_WITHDRAWAL_USD.toFixed(2)} USD • {PAYOUT_SCHEDULE_LABEL} schedule • Verified creator earnings only (Ad Reward Coins excluded).
+              </p>
               <input
                 type="number"
-                min="1"
+                min={MIN_CREATOR_WITHDRAWAL_USD}
                 step="0.01"
                 value={payoutAmt}
                 onChange={(e) => setPayoutAmt(e.target.value)}
@@ -686,13 +691,19 @@ export function StudioScreen({
               />
               <button
                 type="button"
+                disabled={(Number(payoutAmt) || 0) < MIN_CREATOR_WITHDRAWAL_USD}
                 onClick={() => {
-                  onRequestPayout(Number(payoutAmt) || 0, payoutMethod);
+                  const amt = Number(payoutAmt) || 0;
+                  if (amt < MIN_CREATOR_WITHDRAWAL_USD) {
+                    onToast?.(`Minimum creator withdrawal is $${MIN_CREATOR_WITHDRAWAL_USD.toFixed(2)} USD.`);
+                    return;
+                  }
+                  onRequestPayout(amt, payoutMethod);
                   setShowWithdraw(false);
                 }}
-                className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white cursor-pointer"
+                className="h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Request Payout
+                Request Payout (Min ${MIN_CREATOR_WITHDRAWAL_USD})
               </button>
             </div>
           </div>

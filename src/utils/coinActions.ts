@@ -3,11 +3,17 @@ import { getSupabaseClient } from '../lib/supabaseClient';
 export type CoinActionResult = {
   ok: boolean;
   duplicate?: boolean;
+  wallet_type?: 'PURCHASED' | 'AD_REWARD';
   coins_awarded?: number;
   coins_charged?: number;
   creator_earnings_cents?: number;
   platform_fee_cents?: number;
   balance_coins?: number;
+  purchased_balance_coins?: number;
+  ad_reward_balance_coins?: number;
+  lifetime_ad_reward_coins?: number;
+  lifetime_daily_reward_coins?: number;
+  daily_reward_claimed_today?: boolean;
   error?: string;
 };
 
@@ -29,6 +35,10 @@ async function invokeCoinAction(body: Record<string, unknown>): Promise<CoinActi
   } catch {
     return { ok: false, error: 'Coin service is temporarily unreachable. No coins were changed.' };
   }
+}
+
+export function fetchDualCoinWalletSummary(): Promise<CoinActionResult> {
+  return invokeCoinAction({ action: 'wallet_summary' });
 }
 
 export function claimDailyCoinReward(): Promise<CoinActionResult> {

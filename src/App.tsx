@@ -113,21 +113,24 @@ import {
 } from './types/talent';
 import {
   claimSuperAdminWithBootstrapToken,
+  confirmPasswordResetCode,
   fetchServerVerifiedRole,
   hydrateFromSupabaseSession,
+  requestPasswordResetCode,
   resendVerificationEmail,
-  sendEmailOtpWithSupabase,
   sendPasswordResetEmail,
-  signInWithSupabase,
+  signInWithEmailOrUsernameWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
-  verifyEmailOtpWithSupabase,
+  updateRecoveredPasswordWithSupabase,
 } from './lib/supabaseAuth';
 import {
   getSupabaseAuthConfigError,
   getSupabaseClient,
   isSupabaseAuthConfigured,
+  resetSupabaseClientCache,
 } from './lib/supabaseClient';
+import { hydrateRuntimeSupabasePublicConfig } from './lib/supabaseConfig';
 import {
   clearSignedPlaybackCache,
   deleteProductionPostFromSupabase,
@@ -173,6 +176,7 @@ export function App() {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthScreenMode>('welcome');
+  const [showPasswordRecovery, setShowPasswordRecovery] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
   const [supabaseAccessToken, setSupabaseAccessToken] = useState<string | null>(null);
   const [authAssuranceLevel, setAuthAssuranceLevel] = useState<'aal1' | 'aal2' | 'unknown'>('unknown');
@@ -187,9 +191,42 @@ export function App() {
       ? parseVideoIdFromLocation(window.location.pathname, window.location.search)
       : null,
   );
+  const [supabaseConfigVersion, setSupabaseConfigVersion] = useState(0);
   const consumedActionIdsRef = useRef<Set<string>>(new Set());
   const authConfigError = getSupabaseAuthConfigError();
   const isSupabaseConfigured = isSupabaseAuthConfigured();
+
+  // If public Supabase keys were not baked at build time, try hydrating the
+  // non-privileged publishable/anon key from our own server runtime config endpoint.
+  useEffect(() => {
+    if (isSupabaseAuthConfigured()) return;
+    let active = true;
+    void fetch('/api/config/public', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: {
+        configured?: boolean;
+        supabaseUrl?: string;
+        supabasePublishableKey?: string;
+        supabaseAnonKey?: string;
+      } | null) => {
+        const publicKey = payload?.supabasePublishableKey ?? payload?.supabaseAnonKey;
+        if (!active || !payload?.configured || !publicKey) return;
+        const hydrated = hydrateRuntimeSupabasePublicConfig({
+          url: payload.supabaseUrl,
+          anonKey: publicKey,
+        });
+        if (hydrated.ok) {
+          resetSupabaseClientCache();
+          setSupabaseConfigVersion((v) => v + 1);
+        }
+      })
+      .catch(() => {
+        // Keep exact diagnostic error visible if runtime config endpoint is unavailable.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     saveStore(store);
@@ -197,6 +234,10 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', store.darkTheme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', store.darkTheme ? '#000000' : '#FFFFFF');
+    }
   }, [store.darkTheme]);
 
   useEffect(() => {
@@ -266,6 +307,13 @@ export function App() {
 
     const { data: sub } = client.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setShowPasswordRecovery(true);
+        setAuthMode('recovery');
+        setViewedProfileUid(null);
+        setActiveTab('profile');
+        return;
+      }
       if (event === 'SIGNED_OUT' || !nextSession) {
         setSupabaseAccessToken(null);
         setAuthAssuranceLevel('unknown');
@@ -285,7 +333,7 @@ export function App() {
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, []);
+  }, [supabaseConfigVersion]);
 
   // Load production posts strictly from public.tu_posts whenever Supabase is configured
   const refreshProductionPosts = useCallback(
@@ -568,8 +616,8 @@ export function App() {
   };
 
   const handleRegisterAccount = async (input: {
-    displayName: string;
-    handle: string;
+    displayName?: string;
+    handle?: string;
     email: string;
     password: string;
   }): Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }> => {
@@ -610,51 +658,12 @@ export function App() {
   };
 
   const handleLoginAccount = async (input: {
-    email: string;
+    identifier: string;
     password: string;
   }): Promise<{ error?: string }> => {
-    const res = await signInWithSupabase(input);
+    const res = await signInWithEmailOrUsernameWithSupabase(input);
     if (!res.ok || !res.session) {
       return { error: res.error ?? 'Could not sign in.' };
-    }
-    const authedSession = res.session;
-    const authedUid = authedSession.uid;
-    const actionToResume = pendingAction;
-    setSupabaseAccessToken(res.accessToken ?? null);
-    setAuthAssuranceLevel(res.assuranceLevel ?? 'unknown');
-    setAuthPromptOpen(false);
-    setStore((prev) => {
-      const next = bootstrapSession(prev, authedSession, false, res.preferredHandle, {
-        verifiedBootstrapRole: res.roleState?.role ?? 'CREATOR',
-        verifiedCreator: res.roleState?.verifiedCreator ?? false,
-        suspended: res.roleState?.suspended ?? false,
-        syncServerRole: true,
-      });
-      const acct = next.privateAccounts[authedUid];
-      const needs2FA = Boolean(acct?.twoFactorEnabled && acct.twoFactorPinHash);
-      if (needs2FA) {
-        setTwoFactorUnlocked(false);
-        return next;
-      }
-      setTwoFactorUnlocked(true);
-      if (actionToResume) {
-        return executePendingAction(actionToResume, next, authedUid);
-      }
-      return next;
-    });
-    return {};
-  };
-
-  const handleSendEmailOtp = async (email: string) =>
-    sendEmailOtpWithSupabase(email, { shouldCreateUser: false });
-
-  const handleVerifyEmailOtp = async (input: {
-    email: string;
-    token: string;
-  }): Promise<{ error?: string }> => {
-    const res = await verifyEmailOtpWithSupabase(input);
-    if (!res.ok || !res.session) {
-      return { error: res.error ?? 'Could not verify 6-digit code.' };
     }
     const authedSession = res.session;
     const authedUid = authedSession.uid;
@@ -692,6 +701,36 @@ export function App() {
 
   const handleResetPassword = async (email: string) =>
     sendPasswordResetEmail(email);
+
+  const handleRequestPasswordResetCode = async (email: string) =>
+    requestPasswordResetCode(email);
+
+  const handleConfirmPasswordResetCode = async (input: {
+    email: string;
+    token: string;
+    newPassword: string;
+  }) => confirmPasswordResetCode(input);
+
+  const handleUpdateRecoveredPassword = async (newPassword: string) => {
+    const res = await updateRecoveredPasswordWithSupabase(newPassword);
+    if (res.ok) {
+      setShowPasswordRecovery(false);
+      setSupabaseAccessToken(null);
+      setAuthAssuranceLevel('unknown');
+      setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
+      setAuthMode('login');
+    }
+    return res;
+  };
+
+  const handleCancelRecovery = () => {
+    setShowPasswordRecovery(false);
+    void signOutFromSupabase();
+    setSupabaseAccessToken(null);
+    setAuthAssuranceLevel('unknown');
+    setStore((prev) => (prev.session ? { ...prev, session: null } : prev));
+    setAuthMode('login');
+  };
 
   const handleClaimOwnerBootstrap = async (
     bootstrapToken: string,
@@ -995,7 +1034,7 @@ export function App() {
   const isVideoStageTab = activeTab === 'home';
 
   return (
-    <div className="flex h-[100dvh] min-h-[100svh] w-full items-center justify-center bg-[#06020b] text-white overflow-hidden overflow-x-hidden overscroll-none [.dark_&]:bg-[#06020b] [html:not(.dark)_&]:bg-[#efe9f8] [html:not(.dark)_&]:text-[#160c24]">
+    <div className="flex h-[100dvh] min-h-[100svh] w-full items-center justify-center bg-[#06020b] text-white overflow-hidden overflow-x-hidden overscroll-none [.dark_&]:bg-[#06020b] [html:not(.dark)_&]:bg-[#FFFFFF] [html:not(.dark)_&]:text-[#12091c]">
       {/* Ambient desktop backdrop glow */}
       <div className="pointer-events-none fixed inset-0 hidden min-[601px]:block">
         <div className="absolute -left-24 top-1/4 h-[420px] w-[420px] rounded-full bg-[#6d28d9]/22 blur-[120px]" />
@@ -1228,16 +1267,18 @@ export function App() {
           )}
 
           {activeTab === 'inbox' && isGuest && (
-            <div className="tu-scroll-page h-full bg-black no-scrollbar">
+            <div className="tu-scroll-page h-full bg-[#05030C] no-scrollbar">
               <AuthScreen
                 currentLanguage={store.language}
                 recentDeletions={store.deletionRequests}
-                initialMode={authMode}
+                initialMode={showPasswordRecovery ? 'recovery' : authMode}
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
-                onSendEmailOtp={handleSendEmailOtp}
-                onVerifyEmailOtp={handleVerifyEmailOtp}
+                onRequestPasswordResetCode={handleRequestPasswordResetCode}
+                onConfirmPasswordResetCode={handleConfirmPasswordResetCode}
+                onUpdateRecoveredPassword={handleUpdateRecoveredPassword}
+                onCancelRecovery={handleCancelRecovery}
                 onResendVerification={handleResendVerification}
                 onResetPassword={handleResetPassword}
                 authConfigError={authConfigError}
@@ -1579,17 +1620,19 @@ export function App() {
             />
           )}
 
-          {activeTab === 'profile' && isGuest && !viewedProfileUid && (
-            <div className="tu-scroll-page h-full bg-black no-scrollbar">
+          {activeTab === 'profile' && (showPasswordRecovery || (isGuest && !viewedProfileUid)) && (
+            <div className="tu-scroll-page h-full bg-[#05030C] no-scrollbar">
               <AuthScreen
                 currentLanguage={store.language}
                 recentDeletions={store.deletionRequests}
-                initialMode={authMode}
+                initialMode={showPasswordRecovery ? 'recovery' : authMode}
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
                 onLoginAccount={handleLoginAccount}
-                onSendEmailOtp={handleSendEmailOtp}
-                onVerifyEmailOtp={handleVerifyEmailOtp}
+                onRequestPasswordResetCode={handleRequestPasswordResetCode}
+                onConfirmPasswordResetCode={handleConfirmPasswordResetCode}
+                onUpdateRecoveredPassword={handleUpdateRecoveredPassword}
+                onCancelRecovery={handleCancelRecovery}
                 onResendVerification={handleResendVerification}
                 onResetPassword={handleResetPassword}
                 authConfigError={authConfigError}
@@ -1599,7 +1642,7 @@ export function App() {
             </div>
           )}
 
-          {activeTab === 'profile' && (!isGuest || Boolean(viewedProfileUid)) && (
+          {activeTab === 'profile' && !showPasswordRecovery && (!isGuest || Boolean(viewedProfileUid)) && (
             <ProfileScreen
               key={`${viewedProfileUid ?? 'me'}_${profileSubView}`}
               strings={strings}

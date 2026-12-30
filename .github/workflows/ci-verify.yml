@@ -39,6 +39,9 @@ jobs:
         run: bun test
 
       - name: Build production web bundle
+        env:
+          VITE_SUPABASE_URL: https://zrrswraouvjceoacrkhw.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: bun run build
 
       - name: Check production password recovery configuration

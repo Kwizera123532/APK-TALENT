@@ -492,7 +492,7 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
       }
       expect(seenCalls.length).toBe(2);
       expect(seenCalls[0]?.auth).toBe('Bearer expired.jwt.token.value');
-      expect(seenCalls[0]?.url).toContain('removed_by_moderation.is.null');
+      expect(seenCalls[0]?.url).toContain('moderation_status.eq.ACTIVE');
       expect(seenCalls[0]?.url).not.toContain('visibility=eq.public');
       expect(seenCalls[1]?.auth).toBeUndefined();
       expect(seenCalls[1]?.url).toContain('visibility=eq.public');
@@ -583,7 +583,7 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
     }
   });
 
-  it('recovers automatically when live tu_posts lacks removed_by_moderation and uses moderation_status', async () => {
+  it('queries moderation_status first and falls back cleanly when schema lacks moderation columns', async () => {
     const procEnv = (
       globalThis as unknown as { process?: { env: Record<string, string | undefined> } }
     ).process?.env;
@@ -597,9 +597,15 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       seenUrls.push(url);
+      if (url.includes('moderation_status')) {
+        return new Response(
+          JSON.stringify({ code: '42703', message: 'column tu_posts.moderation_status does not exist' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       if (url.includes('removed_by_moderation')) {
         return new Response(
-          JSON.stringify({ message: 'column tu_posts.removed_by_moderation does not exist' }),
+          JSON.stringify({ code: '42703', message: 'column tu_posts.removed_by_moderation does not exist' }),
           { status: 400, headers: { 'Content-Type': 'application/json' } },
         );
       }
@@ -634,9 +640,11 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
       if (res.ok) {
         expect(res.posts.map((p) => p.id).join(',')).toBe('live-active-1');
       }
-      expect(seenUrls.length).toBe(2);
-      expect(seenUrls[0]).toContain('removed_by_moderation');
-      expect(seenUrls[1]).toContain('moderation_status.eq.ACTIVE');
+      expect(seenUrls.length).toBe(3);
+      expect(seenUrls[0]).toContain('moderation_status.eq.ACTIVE');
+      expect(seenUrls[1]).toContain('removed_by_moderation');
+      expect(seenUrls[2]).not.toContain('moderation_status');
+      expect(seenUrls[2]).not.toContain('removed_by_moderation');
 
       const mappedRemoved = mapTuPostRowToSocialPost({
         id: 'mod-1',
@@ -645,6 +653,14 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
         moderation_status: 'REMOVED',
       });
       expect(mappedRemoved.removedByModeration).toBe(true);
+
+      const mappedRemovedAt = mapTuPostRowToSocialPost({
+        id: 'mod-2',
+        author_id: 'u1',
+        caption: 'Removed by timestamp',
+        removed_at: '2026-12-30T00:00:00Z',
+      });
+      expect(mappedRemovedAt.removedByModeration).toBe(true);
     } finally {
       globalThis.fetch = prevFetch;
       if (procEnv) {

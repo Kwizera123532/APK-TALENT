@@ -51,8 +51,88 @@ export function normalizeHandleInput(raw: string): string {
   return cleaned ? `@${cleaned}` : '';
 }
 
+export const USERNAME_LOGIN_REGEX = /^[a-z0-9_]{3,24}$/;
+export const GENERIC_INVALID_LOGIN_ERROR =
+  'Invalid email/username or password. Check your details and try again.';
+
 export function isValidEmailInput(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
+
+export function normalizeUsernameForLogin(raw: string): string {
+  return raw.trim().toLowerCase().replace(/^@+/, '');
+}
+
+export function validatePasswordPolicy(password: string): {
+  ok: boolean;
+  error?: string;
+  strength: 'weak' | 'good' | 'strong';
+} {
+  if (typeof password !== 'string' || password.length < 8) {
+    return {
+      ok: false,
+      error: 'Password must be at least 8 characters.',
+      strength: 'weak',
+    };
+  }
+  if (password.length > 128) {
+    return {
+      ok: false,
+      error: 'Password must be 128 characters or fewer.',
+      strength: 'weak',
+    };
+  }
+  if (!/[A-Za-z]/.test(password) || /^\s+$/.test(password)) {
+    return {
+      ok: false,
+      error: 'Password must include letters and cannot be blank spaces.',
+      strength: 'weak',
+    };
+  }
+  const hasLower = /[a-z]/.test(password);
+  const hasUpper = /[A-Z]/.test(password);
+  const hasDigit = /\d/.test(password);
+  const hasSymbol = /[^A-Za-z0-9]/.test(password);
+  const score =
+    (password.length >= 12 ? 1 : 0) +
+    (hasLower ? 1 : 0) +
+    (hasUpper ? 1 : 0) +
+    (hasDigit ? 1 : 0) +
+    (hasSymbol ? 1 : 0);
+  return {
+    ok: true,
+    strength: score >= 4 ? 'strong' : 'good',
+  };
+}
+
+export function deriveDefaultDisplayNameFromEmail(email: string): string {
+  const local = email.trim().split('@')[0] ?? 'creator';
+  const cleaned = local
+    .replace(/[._+-]+/g, ' ')
+    .replace(/[^a-zA-Z0-9 ]/g, '')
+    .trim()
+    .slice(0, 40);
+  if (cleaned.length < 2) return 'Creator';
+  return cleaned
+    .split(/\s+/)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+export function deriveDefaultHandleFromEmail(email: string): string {
+  const local = (email.trim().toLowerCase().split('@')[0] ?? 'creator')
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 16);
+  const base = local.length >= 3 ? local : 'creator';
+  const suffixBytes = new Uint8Array(2);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(suffixBytes);
+  } else {
+    suffixBytes[0] = Math.floor(Math.random() * 256);
+    suffixBytes[1] = Math.floor(Math.random() * 256);
+  }
+  const suffix = [...suffixBytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return normalizeHandleInput(`${base}_${suffix}`) || `@creator_${suffix}`;
 }
 
 export function extractJwtAssuranceLevel(
@@ -85,6 +165,9 @@ export function mapSupabaseAuthError(err: unknown): string {
   const lower = msg.toLowerCase();
 
   if (!msg) return 'Authentication request failed. Please try again.';
+  if (lower.includes('invalid api key')) {
+    return 'The configured Supabase publishable key was rejected by project zrrswraouvjceoacrkhw (HTTP 401 Invalid API key). Update VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) with the current key from Supabase Dashboard.';
+  }
   if (lower.includes('invalid login credentials')) {
     return 'Invalid email or password. If you already have an account, check your credentials and try again.';
   }
@@ -252,29 +335,37 @@ export async function hydrateFromSupabaseSession(
 
 export async function signUpWithSupabase(
   input: {
-    displayName: string;
-    handle: string;
+    displayName?: string;
+    handle?: string;
     email: string;
     password: string;
   },
   deps?: { client?: SupabaseClient | null },
 ): Promise<SupabaseAuthResult> {
-  const displayName = input.displayName.trim().slice(0, 80);
-  const handle = normalizeHandleInput(input.handle);
   const email = input.email.trim().toLowerCase();
   const password = input.password;
 
-  if (displayName.length < 2) {
-    return { ok: false, error: 'Display name must be at least 2 characters.' };
-  }
-  if (handle.length < 4) {
-    return { ok: false, error: 'Username (@handle) must be at least 3 characters.' };
-  }
   if (!isValidEmailInput(email)) {
     return { ok: false, error: 'Please enter a valid email address.' };
   }
-  if (password.length < 8) {
-    return { ok: false, error: 'Password must be at least 8 characters.' };
+
+  const pwdCheck = validatePasswordPolicy(password);
+  if (!pwdCheck.ok) {
+    return { ok: false, error: pwdCheck.error ?? 'Password must be at least 8 characters.' };
+  }
+
+  const rawDisplayName = (input.displayName ?? '').trim().slice(0, 80);
+  if (input.displayName !== undefined && rawDisplayName.length > 0 && rawDisplayName.length < 2) {
+    return { ok: false, error: 'Display name must be at least 2 characters.' };
+  }
+  const displayName = rawDisplayName || deriveDefaultDisplayNameFromEmail(email);
+
+  const rawHandle = (input.handle ?? '').trim();
+  const handle = rawHandle
+    ? normalizeHandleInput(rawHandle)
+    : deriveDefaultHandleFromEmail(email);
+  if (rawHandle && handle.length < 4) {
+    return { ok: false, error: 'Username (@handle) must be at least 3 characters.' };
   }
 
   const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
@@ -366,6 +457,107 @@ export async function signInWithSupabase(
       return {
         ok: false,
         error: 'Sign-in succeeded but no active session was returned. Verify your email and try again.',
+      };
+    }
+    return hydrateFromSupabaseSession(client, data.session);
+  } catch (err) {
+    return { ok: false, error: mapSupabaseAuthError(err) };
+  }
+}
+
+interface UsernameLoginEdgeResponse {
+  ok?: boolean;
+  session?: {
+    access_token?: string;
+    refresh_token?: string;
+    expires_at?: number;
+    expires_in?: number;
+    token_type?: string;
+  };
+  error?: string;
+}
+
+/**
+ * Authenticates with EITHER email + password OR username + password.
+ * Usernames are NEVER resolved via a public client query — resolution runs
+ * exclusively inside the rate-limited `tu-username-login` Edge Function.
+ */
+export async function signInWithEmailOrUsernameWithSupabase(
+  input: { identifier: string; password: string },
+  deps?: {
+    client?: SupabaseClient | null;
+    invoke?: typeof callTalentUnboundEdgeFunction;
+  },
+): Promise<SupabaseAuthResult> {
+  const rawIdentifier = input.identifier.trim();
+  const password = input.password;
+
+  if (!rawIdentifier) {
+    return { ok: false, error: 'Enter your email address or username.' };
+  }
+  if (!password) {
+    return { ok: false, error: 'Please enter your password.' };
+  }
+
+  // Standard email + password path
+  if (isValidEmailInput(rawIdentifier)) {
+    return signInWithSupabase(
+      { email: rawIdentifier.toLowerCase(), password },
+      { client: deps?.client },
+    );
+  }
+
+  // Username + password path (server-side protected resolution)
+  const username = normalizeUsernameForLogin(rawIdentifier);
+  if (!USERNAME_LOGIN_REGEX.test(username)) {
+    return { ok: false, error: GENERIC_INVALID_LOGIN_ERROR };
+  }
+
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
+    };
+  }
+
+  const invoke = deps?.invoke ?? callTalentUnboundEdgeFunction;
+  const res = await invoke<UsernameLoginEdgeResponse>('tu-username-login', {
+    body: { username, password },
+    timeoutMs: 15_000,
+  });
+
+  if (!res.ok) {
+    if (res.status === 404) {
+      return {
+        ok: false,
+        error:
+          'Username sign-in service is not deployed yet. Sign in with your email address for now.',
+      };
+    }
+    if (res.status === 401) {
+      return { ok: false, error: GENERIC_INVALID_LOGIN_ERROR };
+    }
+    return {
+      ok: false,
+      error: res.error ?? GENERIC_INVALID_LOGIN_ERROR,
+    };
+  }
+
+  const tokens = res.data?.session;
+  if (!tokens?.access_token || !tokens?.refresh_token) {
+    return { ok: false, error: GENERIC_INVALID_LOGIN_ERROR };
+  }
+
+  try {
+    const { data, error } = await client.auth.setSession({
+      access_token: tokens.access_token,
+      refresh_token: tokens.refresh_token,
+    });
+    if (error || !data.session) {
+      return {
+        ok: false,
+        error: error ? mapSupabaseAuthError(error) : GENERIC_INVALID_LOGIN_ERROR,
       };
     }
     return hydrateFromSupabaseSession(client, data.session);
@@ -539,6 +731,133 @@ export async function sendPasswordResetEmail(
     return {
       ok: true,
       message: 'If an account exists for that email, a password reset link has been sent.',
+    };
+  } catch (err) {
+    return { ok: false, error: mapSupabaseAuthError(err) };
+  }
+}
+
+/**
+ * Initiates the deployed Resend-backed 6-digit password reset code flow
+ * via `tu-password-reset` (sender: TALENT UNBOUND <noreply@grseirefugeesports.org>).
+ */
+export async function requestPasswordResetCode(
+  email: string,
+  deps?: { invoke?: typeof callTalentUnboundEdgeFunction },
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const normalized = email.trim().toLowerCase();
+  if (!isValidEmailInput(normalized)) {
+    return { ok: false, error: 'Enter a valid email address.' };
+  }
+
+  const invoke = deps?.invoke ?? callTalentUnboundEdgeFunction;
+  const res = await invoke<{ ok?: boolean; message?: string; error?: string }>(
+    'tu-password-reset',
+    {
+      body: { action: 'request', email: normalized },
+      timeoutMs: 15_000,
+    },
+  );
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: res.error ?? 'Could not request a password reset code right now.',
+    };
+  }
+
+  return {
+    ok: true,
+    message:
+      res.data?.message ??
+      'If an active Talent Unbound account exists for this email, a 6-digit reset code has been sent from TALENT UNBOUND <noreply@grseirefugeesports.org>.',
+  };
+}
+
+/**
+ * Completes the Resend-backed 6-digit password reset flow and removes the
+ * used OTP server-side so it cannot be replayed.
+ */
+export async function confirmPasswordResetCode(
+  input: { email: string; token: string; newPassword: string },
+  deps?: { invoke?: typeof callTalentUnboundEdgeFunction },
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const email = input.email.trim().toLowerCase();
+  const token = input.token.replace(/\D/g, '').trim();
+  if (!isValidEmailInput(email)) {
+    return { ok: false, error: 'Enter a valid email address.' };
+  }
+  if (!OTP_CODE_REGEX.test(token)) {
+    return { ok: false, error: 'Enter the exact 6-digit code sent to your email.' };
+  }
+  const pwdCheck = validatePasswordPolicy(input.newPassword);
+  if (!pwdCheck.ok) {
+    return { ok: false, error: pwdCheck.error ?? 'New password must be at least 8 characters.' };
+  }
+
+  const invoke = deps?.invoke ?? callTalentUnboundEdgeFunction;
+  const res = await invoke<{ ok?: boolean; message?: string; error?: string }>(
+    'tu-password-reset',
+    {
+      body: {
+        action: 'reset',
+        email,
+        token,
+        new_password: input.newPassword,
+      },
+      timeoutMs: 15_000,
+    },
+  );
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: res.error ?? 'Could not update your password. Check the code and try again.',
+    };
+  }
+
+  return {
+    ok: true,
+    message:
+      res.data?.message ??
+      'Password updated successfully. You can now log in with your new password.',
+  };
+}
+
+/**
+ * Completes a Supabase Auth PASSWORD_RECOVERY email link flow by updating
+ * the password and signing out existing sessions.
+ */
+export async function updateRecoveredPasswordWithSupabase(
+  newPassword: string,
+  deps?: { client?: SupabaseClient | null },
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const pwdCheck = validatePasswordPolicy(newPassword);
+  if (!pwdCheck.ok) {
+    return { ok: false, error: pwdCheck.error ?? 'New password must be at least 8 characters.' };
+  }
+
+  const client = deps && 'client' in deps ? deps.client : getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: getSupabaseAuthConfigError() ?? 'Supabase Auth is not configured.',
+    };
+  }
+
+  try {
+    const { error } = await client.auth.updateUser({ password: newPassword });
+    if (error) {
+      return { ok: false, error: mapSupabaseAuthError(error) };
+    }
+    try {
+      await client.auth.signOut({ scope: 'global' });
+    } catch {
+      await client.auth.signOut().catch(() => {});
+    }
+    return {
+      ok: true,
+      message: 'Password updated successfully. Please log in with your new password.',
     };
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };

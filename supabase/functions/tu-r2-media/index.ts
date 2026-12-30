@@ -159,26 +159,79 @@ Deno.serve(async (req: Request) => {
 
     // Non-owner, non-moderator requests MUST correspond to a public, non-removed tu_posts row
     if (!isOwner && !isMod) {
-      const col = objectKey.startsWith('thumbnails/') ? 'thumbnail_key' : 'media_key';
-      const { data: postRow, error: postErr } = await admin
-        .from('tu_posts')
-        .select('*')
-        .eq(col, objectKey)
-        .maybeSingle();
+      const candidateColumns = objectKey.startsWith('thumbnails/')
+        ? ['thumbnail_key']
+        : ['media_key', 'r2_object_key', 'media_path'];
 
-      const rowObj = (postRow && typeof postRow === 'object' ? postRow : null) as Record<string, unknown> | null;
-      const vis = String(rowObj?.visibility ?? '').trim().toLowerCase();
-      const modStatus = String(rowObj?.moderation_status ?? '').trim().toUpperCase();
-      const isRemoved =
-        rowObj?.removed_by_moderation === true ||
-        modStatus === 'REMOVED' ||
-        modStatus === 'HIDDEN';
+      let matchedRows: Array<Record<string, unknown>> = [];
+      let hadNonColumnQueryError = false;
 
-      if (postErr || !rowObj || vis !== 'public' || isRemoved) {
+      for (const col of candidateColumns) {
+        const { data: rows, error: postErr } = await admin
+          .from('tu_posts')
+          .select('*')
+          .eq(col, objectKey)
+          .limit(5);
+
+        if (postErr) {
+          const code = String((postErr as { code?: unknown }).code ?? '').toUpperCase();
+          const msg = String(postErr.message ?? '').toLowerCase();
+          const isMissingCol =
+            code === '42703' ||
+            code === 'PGRST204' ||
+            msg.includes('does not exist') ||
+            msg.includes('could not find the');
+          if (!isMissingCol) {
+            hadNonColumnQueryError = true;
+          }
+          continue;
+        }
+        if (Array.isArray(rows) && rows.length > 0) {
+          matchedRows = rows.filter(
+            (r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'),
+          );
+          break;
+        }
+      }
+
+      if (matchedRows.length === 0) {
+        return jsonResponse(req, hadNonColumnQueryError ? 500 : 403, {
+          ok: false,
+          code: hadNonColumnQueryError ? 'POST_QUERY_ERROR' : 'POST_NOT_FOUND',
+          error: hadNonColumnQueryError
+            ? 'Could not verify video visibility right now.'
+            : 'This private video is not linked to a public post.',
+        });
+      }
+
+      const isRowPublicActive = (rowObj: Record<string, unknown>): boolean => {
+        const vis = String(rowObj.visibility ?? '').trim().toLowerCase();
+        const modStatus = String(rowObj.moderation_status ?? '').trim().toUpperCase();
+        const isRemoved =
+          rowObj.removed_by_moderation === true ||
+          Boolean(rowObj.removed_at) ||
+          modStatus === 'REMOVED' ||
+          modStatus === 'HIDDEN';
+        return vis === 'public' && !isRemoved;
+      };
+
+      const hasPublicActiveRow = matchedRows.some(isRowPublicActive);
+      if (!hasPublicActiveRow) {
+        const anyRemoved = matchedRows.some((rowObj) => {
+          const modStatus = String(rowObj.moderation_status ?? '').trim().toUpperCase();
+          return (
+            rowObj.removed_by_moderation === true ||
+            Boolean(rowObj.removed_at) ||
+            modStatus === 'REMOVED' ||
+            modStatus === 'HIDDEN'
+          );
+        });
         return jsonResponse(req, 403, {
           ok: false,
-          code: 'PLAYBACK_FORBIDDEN',
-          error: 'This private video is not publicly available for playback.',
+          code: anyRemoved ? 'POST_REMOVED' : 'PLAYBACK_FORBIDDEN',
+          error: anyRemoved
+            ? 'This video has been removed by moderation.'
+            : 'This private video is not publicly available for playback.',
         });
       }
     }

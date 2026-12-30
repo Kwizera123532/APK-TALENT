@@ -3,16 +3,24 @@ import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
 import { bootstrapSession, createInitialSeed } from '../data/store';
 import {
   claimSuperAdminWithBootstrapToken,
+  confirmPasswordResetCode,
+  deriveDefaultDisplayNameFromEmail,
+  deriveDefaultHandleFromEmail,
   extractJwtAssuranceLevel,
   fetchServerVerifiedRole,
   mapSupabaseAuthError,
   normalizeHandleInput,
+  normalizeUsernameForLogin,
+  requestPasswordResetCode,
   resendVerificationEmail,
   sendEmailOtpWithSupabase,
   sendPasswordResetEmail,
+  signInWithEmailOrUsernameWithSupabase,
   signInWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
+  updateRecoveredPasswordWithSupabase,
+  validatePasswordPolicy,
   verifyEmailOtpWithSupabase,
 } from '../lib/supabaseAuth';
 import {
@@ -535,6 +543,241 @@ describe('6-Digit Email OTP Login & Resilient Role Lookup', () => {
     expect(triedColumns.length).toBe(1);
     expect(state.role).toBe('CREATOR');
     expect(state.roleLookupError).toContain('permission denied');
+  });
+});
+
+describe('Simple Signup, Email/Username Login & Resend Password Reset', () => {
+  it('supports email-only signup with auto-derived safe defaults and enforces password policy', async () => {
+    expect(validatePasswordPolicy('short').ok).toBe(false);
+    expect(validatePasswordPolicy('12345678').ok).toBe(false);
+    expect(validatePasswordPolicy('        ').ok).toBe(false);
+    expect(validatePasswordPolicy('ValidPass').ok).toBe(true);
+    expect(validatePasswordPolicy('SuperStrong#2026').strength).toBe('strong');
+    expect(deriveDefaultDisplayNameFromEmail('amina.musa+test@example.com')).toBe('Amina Musa Test');
+    expect(/^@[a-z0-9_]{3,24}$/.test(deriveDefaultHandleFromEmail('Amina.Musa@example.com'))).toBe(true);
+
+    const weak = await signUpWithSupabase(
+      { email: 'new@example.com', password: '123' },
+      { client: makeMockClient({}) },
+    );
+    expect(weak.ok).toBe(false);
+
+    let capturedMeta: Record<string, unknown> | undefined;
+    const mockUser = makeFakeUser({ email: 'new@example.com', email_confirmed_at: undefined });
+    const client = {
+      ...makeMockClient({}),
+      auth: {
+        ...makeMockClient({}).auth,
+        signUp: async (args: { options?: { data?: Record<string, unknown> } }) => {
+          capturedMeta = args.options?.data;
+          return { data: { user: mockUser, session: null }, error: null };
+        },
+      },
+    } as unknown as SupabaseClient;
+
+    const ok = await signUpWithSupabase(
+      { email: '  NEW@Example.com ', password: 'StrongPassword123' },
+      { client },
+    );
+    expect(ok.ok).toBe(true);
+    expect(ok.needsEmailConfirmation).toBe(true);
+    expect(typeof capturedMeta?.display_name).toBe('string');
+    expect(/^@[a-z0-9_]{3,24}$/.test(String(capturedMeta?.handle ?? ''))).toBe(true);
+  });
+
+  it('authenticates via email directly or username via protected tu-username-login Edge Function', async () => {
+    expect(normalizeUsernameForLogin('  @@Amina_25 ')).toBe('amina_25');
+
+    const user = makeFakeUser({ email: 'amina@example.com' });
+    const jwt = makeFakeJwt({ sub: user.id, aal: 'aal1' });
+    const session = {
+      user,
+      access_token: jwt,
+      refresh_token: 'refresh_tok',
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    } as Session;
+
+    let setSessionCalled = false;
+    let invokedFn = '';
+    let invokedBody: Record<string, unknown> | undefined;
+    const client = {
+      ...makeMockClient({
+        signInWithPassword: async () => ({ data: { user, session }, error: null }),
+        roleRow: { role: 'CREATOR', verified_creator: false, suspended: false },
+      }),
+      auth: {
+        ...makeMockClient({
+          signInWithPassword: async () => ({ data: { user, session }, error: null }),
+        }).auth,
+        setSession: async () => {
+          setSessionCalled = true;
+          return { data: { user, session }, error: null };
+        },
+      },
+    } as unknown as SupabaseClient;
+
+    // 1. Email path
+    const emailRes = await signInWithEmailOrUsernameWithSupabase(
+      { identifier: 'amina@example.com', password: 'StrongPassword123' },
+      { client },
+    );
+    expect(emailRes.ok).toBe(true);
+    expect(setSessionCalled).toBe(false);
+
+    // 2. Username path
+    const userRes = await signInWithEmailOrUsernameWithSupabase(
+      { identifier: '@Amina_25', password: 'StrongPassword123' },
+      {
+        client,
+        invoke: async (fnName, opts) => {
+          invokedFn = fnName;
+          invokedBody = opts.body;
+          return {
+            ok: true,
+            status: 200,
+            data: {
+              ok: true,
+              session: { access_token: jwt, refresh_token: 'refresh_tok' },
+            } as never,
+          };
+        },
+      },
+    );
+    expect(invokedFn).toBe('tu-username-login');
+    expect(invokedBody?.username).toBe('amina_25');
+    expect(setSessionCalled).toBe(true);
+    expect(userRes.ok).toBe(true);
+
+    // 3. Unknown username / wrong password returns generic error
+    const badRes = await signInWithEmailOrUsernameWithSupabase(
+      { identifier: 'ghost_user', password: 'WrongPassword' },
+      {
+        client,
+        invoke: async () => ({ ok: false, status: 401, error: 'Invalid username or password.' }),
+      },
+    );
+    expect(badRes.ok).toBe(false);
+    expect((badRes.error ?? '').toLowerCase()).toContain('invalid');
+
+    // 4. Missing deployment returns honest unavailable message
+    const missingRes = await signInWithEmailOrUsernameWithSupabase(
+      { identifier: 'amina_25', password: 'StrongPassword123' },
+      {
+        client,
+        invoke: async () => ({ ok: false, status: 404, error: 'Not found' }),
+      },
+    );
+    expect(missingRes.ok).toBe(false);
+    expect(missingRes.error ?? '').toContain('not deployed yet');
+
+    // 5. Rate-limited response surfaced cleanly
+    const rlRes = await signInWithEmailOrUsernameWithSupabase(
+      { identifier: 'amina_25', password: 'StrongPassword123' },
+      {
+        client,
+        invoke: async () => ({ ok: false, status: 429, error: 'Too many sign-in attempts.' }),
+      },
+    );
+    expect(rlRes.ok).toBe(false);
+    expect(rlRes.error ?? '').toContain('Too many');
+  });
+
+  it('handles Resend 6-digit password reset and PASSWORD_RECOVERY link update cleanly', async () => {
+    const reqBad = await requestPasswordResetCode('not-an-email');
+    expect(reqBad.ok).toBe(false);
+
+    let resetPayload: Record<string, unknown> | undefined;
+    const reqOk = await requestPasswordResetCode(' User@Example.com ', {
+      invoke: async (fnName, opts) => {
+        expect(fnName).toBe('tu-password-reset');
+        resetPayload = opts.body;
+        return { ok: true, status: 200, data: { ok: true, message: 'Code sent.' } as never };
+      },
+    });
+    expect(reqOk.ok).toBe(true);
+    expect(resetPayload?.action).toBe('request');
+    expect(resetPayload?.email).toBe('user@example.com');
+
+    const badCode = await confirmPasswordResetCode({
+      email: 'user@example.com',
+      token: '12ab',
+      newPassword: 'StrongPassword123',
+    });
+    expect(badCode.ok).toBe(false);
+
+    const weakPwd = await confirmPasswordResetCode({
+      email: 'user@example.com',
+      token: '123456',
+      newPassword: 'short',
+    });
+    expect(weakPwd.ok).toBe(false);
+
+    const confirmOk = await confirmPasswordResetCode(
+      { email: 'user@example.com', token: '654321', newPassword: 'NewStrongPassword1' },
+      {
+        invoke: async (fnName, opts) => {
+          expect(fnName).toBe('tu-password-reset');
+          expect(opts.body?.action).toBe('reset');
+          expect(opts.body?.token).toBe('654321');
+          return { ok: true, status: 200, data: { ok: true, message: 'Password updated.' } as never };
+        },
+      },
+    );
+    expect(confirmOk.ok).toBe(true);
+
+    let updatedPassword = '';
+    let signedOutScope = '';
+    const recoveryClient = {
+      auth: {
+        updateUser: async (args: { password: string }) => {
+          updatedPassword = args.password;
+          return { data: {}, error: null };
+        },
+        signOut: async (opts?: { scope?: string }) => {
+          signedOutScope = opts?.scope ?? 'default';
+          return { error: null };
+        },
+      },
+    } as unknown as SupabaseClient;
+
+    const recOk = await updateRecoveredPasswordWithSupabase('NewStrongPassword1', {
+      client: recoveryClient,
+    });
+    expect(recOk.ok).toBe(true);
+    expect(updatedPassword).toBe('NewStrongPassword1');
+    expect(signedOutScope).toBe('global');
+  });
+
+  it('enforces least-privilege SQL grants and zero email column on tu_profiles', async () => {
+    const bunRuntime = (
+      globalThis as unknown as {
+        Bun: { file(url: URL): { text(): Promise<string> } };
+      }
+    ).Bun;
+    const readProjectFile = (relPath: string) =>
+      bunRuntime.file(new URL(`../../${relPath}`, import.meta.url)).text();
+
+    const sql = await readProjectFile(
+      'supabase/migrations/20261230091000_tu_secure_auth_profiles_and_username_login.sql',
+    );
+    expect(sql).toContain('alter table public.tu_auth_rate_limits enable row level security');
+    expect(sql).toContain('revoke all on table public.tu_auth_rate_limits from public, anon, authenticated');
+    expect(sql).toContain('revoke all on function public.tu_resolve_auth_email_by_username(text) from public, anon, authenticated');
+    expect(sql).toContain('grant execute on function public.tu_resolve_auth_email_by_username(text) to service_role');
+    expect(sql).toContain("notify pgrst, 'reload schema'");
+    const profilesBlock = sql.match(/create table if not exists public\.tu_profiles \(([\s\S]*?)\);/i)?.[1] ?? '';
+    expect(profilesBlock.toLowerCase()).not.toContain('email text');
+
+    const fn = await readProjectFile('supabase/functions/tu-username-login/index.ts');
+    expect(fn).toContain('tu_auth_allow_attempt');
+    expect(fn).toContain('tu_resolve_auth_email_by_username');
+    expect(fn).toContain('constantTimingWork');
+    expect(fn).not.toContain('console.log(');
+
+    const resetFn = await readProjectFile('supabase/functions/tu-password-reset/index.ts');
+    expect(resetFn).toContain('timingSafeEqual');
+    expect(resetFn).toContain('TALENT UNBOUND <noreply@grseirefugeesports.org>');
+    expect(resetFn).toContain('sent.status === 429');
   });
 });
 

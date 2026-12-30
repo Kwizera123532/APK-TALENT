@@ -345,6 +345,7 @@ export function mapTuPostRowToSocialPost(row: Record<string, unknown>): SocialPo
   const modStatus = String(row.moderation_status ?? '').trim().toUpperCase();
   const removedByModeration =
     row.removed_by_moderation === true ||
+    Boolean(row.removed_at) ||
     modStatus === 'REMOVED' ||
     modStatus === 'HIDDEN';
 
@@ -477,9 +478,12 @@ export async function fetchProductionPostsFromSupabase(options?: {
   const useAuth = cleanJwt.length > 10;
   const includeNonPublic = Boolean(useAuth && options?.includeOwnNonPublic);
 
+  // Match live public.tu_posts schema (moderation_status + removed_at) first
+  // to avoid a guaranteed HTTP 400 on every feed load, then fall back to
+  // legacy removed_by_moderation and finally client-side filtering.
   const moderationFilters: ReadonlyArray<string> = [
-    '&or=(removed_by_moderation.eq.false,removed_by_moderation.is.null)',
     '&or=(moderation_status.eq.ACTIVE,moderation_status.is.null)',
+    '&or=(removed_by_moderation.eq.false,removed_by_moderation.is.null)',
     '',
   ];
 
@@ -502,12 +506,19 @@ export async function fetchProductionPostsFromSupabase(options?: {
     });
   };
 
-  const readErrorDetail = async (res: Response): Promise<string> => {
+  const readErrorDetail = async (res: Response): Promise<{ detail: string; code: string }> => {
     try {
-      const body = (await res.json()) as { message?: string; error?: string };
-      return String(body?.message || body?.error || '').trim();
+      const body = (await res.json()) as {
+        message?: string;
+        error?: string;
+        code?: string;
+      };
+      return {
+        detail: String(body?.message || body?.error || '').trim(),
+        code: String(body?.code || '').trim(),
+      };
     } catch {
-      return '';
+      return { detail: '', code: '' };
     }
   };
 
@@ -545,18 +556,27 @@ export async function fetchProductionPostsFromSupabase(options?: {
       }
 
       lastStatus = res.status;
-      lastDetail = await readErrorDetail(res);
+      const errInfo = await readErrorDetail(res);
+      lastDetail = errInfo.detail;
       // Retry with the next moderation filter ONLY when PostgREST reports a missing column.
-      if (res.status === 400 && isMissingColumnErrorText(lastDetail)) {
+      if (
+        res.status === 400 &&
+        isMissingColumnErrorText(`${errInfo.code} ${errInfo.detail}`.trim())
+      ) {
         continue;
       }
       break;
     }
 
+    const schemaHint =
+      lastStatus === 400 && /removed_by_moderation/i.test(lastDetail)
+        ? ' Apply Supabase migration 20261230004000_tu_posts_schema_reconciliation.sql on project zrrswraouvjceoacrkhw.'
+        : '';
+
     return {
       ok: false,
       error: lastDetail
-        ? `Could not load feed (HTTP ${lastStatus}): ${lastDetail}`
+        ? `Could not load feed (HTTP ${lastStatus}): ${lastDetail}${schemaHint}`
         : `Could not load production feed (HTTP ${lastStatus}).`,
     };
   } catch {

@@ -8,6 +8,7 @@ import {
   classifyQualifiedView,
   computeBankWithdrawalBreakdown,
   createQualificationPeriod,
+  evaluateCreatorWithdrawalEligibility,
   evaluatePartnerEligibility,
   isAuthorizedSupportAgent,
   isEligibleForFinancialFeatures,
@@ -560,11 +561,16 @@ export function requestBankWithdrawalData(
   }
 
   const breakdown = computeBankWithdrawalBreakdown(params.grossAmountUsd, params.providerFeeUsd ?? 0);
-  if (breakdown.grossAmountUsd <= 0 || breakdown.grossAmountUsd > acct.walletBalanceUsd) {
-    return { next: state, error: 'Insufficient wallet balance for withdrawal.' };
-  }
-
   const now = Date.now();
+  const policyCheck = evaluateCreatorWithdrawalEligibility({
+    grossAmountUsd: breakdown.grossAmountUsd,
+    availableCreatorEarningsUsd: acct.walletBalanceUsd,
+    existingWithdrawals: existing.filter((w) => w.userId === uid),
+    nowMs: now,
+  });
+  if (!policyCheck.eligible) {
+    return { next: state, error: policyCheck.reason ?? 'Withdrawal does not meet payout policy.' };
+  }
   const req: BankPayoutRequest = {
     id: makeId('wd'),
     userId: uid,

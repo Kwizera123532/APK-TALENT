@@ -44,6 +44,49 @@ export function isDedicatedTalentUnboundSupabaseUrl(url: string | null | undefin
   }
 }
 
+let runtimePublicUrl = '';
+let runtimePublicKey = '';
+
+function readViteEnv(name: string): string {
+  try {
+    if (typeof import.meta !== 'undefined' && import.meta.env) {
+      const value = (import.meta.env as Record<string, unknown>)[name];
+      if (typeof value === 'string') return value.trim();
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+export function hydrateRuntimeSupabasePublicConfig(input: {
+  url?: string | null;
+  anonKey?: string | null;
+}): { ok: boolean; error?: string } {
+  const candidateUrl = (input.url ?? '').trim() || TALENT_UNBOUND_SUPABASE_URL;
+  const candidateKey = (input.anonKey ?? '').trim();
+  if (!isDedicatedTalentUnboundSupabaseUrl(candidateUrl)) {
+    return {
+      ok: false,
+      error: `Blocked non-dedicated Supabase URL. Expected project ${TALENT_UNBOUND_SUPABASE_PROJECT_REF}.`,
+    };
+  }
+  if (!candidateKey || candidateKey.length <= 10) {
+    return { ok: false, error: 'Missing public Supabase publishable/anon key.' };
+  }
+  if (looksLikeServiceRoleKey(candidateKey)) {
+    return { ok: false, error: 'Refused to load privileged service-role key in client runtime.' };
+  }
+  runtimePublicUrl = candidateUrl;
+  runtimePublicKey = candidateKey;
+  return { ok: true };
+}
+
+export function resetRuntimeSupabasePublicConfig(): void {
+  runtimePublicUrl = '';
+  runtimePublicKey = '';
+}
+
 export function resolveRuntimeSupabaseConfig(): {
   url: string;
   anonKey: string;
@@ -52,12 +95,13 @@ export function resolveRuntimeSupabaseConfig(): {
   error?: string;
 } {
   const envUrl =
-    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) ||
+    readViteEnv('VITE_SUPABASE_URL') ||
+    runtimePublicUrl ||
     TALENT_UNBOUND_SUPABASE_URL;
   const envAnonKey =
-    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) ||
-    (typeof import.meta !== 'undefined' &&
-      import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY) ||
+    readViteEnv('VITE_SUPABASE_PUBLISHABLE_KEY') ||
+    readViteEnv('VITE_SUPABASE_ANON_KEY') ||
+    runtimePublicKey ||
     '';
 
   const isolated = isDedicatedTalentUnboundSupabaseUrl(envUrl);
@@ -85,7 +129,7 @@ export function resolveRuntimeSupabaseConfig(): {
   return {
     url: envUrl,
     anonKey: envAnonKey,
-    configured: Boolean(envAnonKey.trim().length > 10),
+    configured: Boolean(envAnonKey.length > 10),
     isolated: true,
   };
 }

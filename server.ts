@@ -178,6 +178,61 @@ async function startServer() {
     res.json(buildIntegrationStatus());
   });
 
+  // Public Supabase client config for hosts that inject VITE_SUPABASE_PUBLISHABLE_KEY at runtime.
+  // Strictly rejects service_role / sb_secret_ keys and any non-dedicated project URL.
+  app.get('/api/config/public', (_req: Request, res: Response) => {
+    const rawUrl = (process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '').trim() ||
+      'https://zrrswraouvjceoacrkhw.supabase.co';
+    let isolated = false;
+    try {
+      const parsed = new URL(rawUrl);
+      isolated = parsed.protocol === 'https:' && parsed.hostname === 'zrrswraouvjceoacrkhw.supabase.co';
+    } catch {
+      isolated = false;
+    }
+
+    const candidateKey = (
+      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
+      process.env.VITE_SUPABASE_ANON_KEY ??
+      process.env.SUPABASE_PUBLISHABLE_KEY ??
+      process.env.SUPABASE_ANON_KEY ??
+      ''
+    ).trim();
+
+    let isPrivileged = false;
+    if (/^sb_secret_/i.test(candidateKey)) {
+      isPrivileged = true;
+    } else if (candidateKey.split('.').length === 3) {
+      try {
+        const b64 = candidateKey.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+        const payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8')) as { role?: string };
+        isPrivileged = payload.role === 'service_role';
+      } catch {
+        isPrivileged = true;
+      }
+    }
+
+    if (!isolated || !candidateKey || candidateKey.length <= 10 || isPrivileged) {
+      res.json({
+        ok: true,
+        configured: false,
+        supabaseProject: 'zrrswraouvjceoacrkhw',
+        supabaseUrl: 'https://zrrswraouvjceoacrkhw.supabase.co',
+        supabasePublishableKey: null,
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      configured: true,
+      supabaseProject: 'zrrswraouvjceoacrkhw',
+      supabaseUrl: rawUrl,
+      supabasePublishableKey: candidateKey,
+    });
+  });
+
   // Canonical server-side TU Coin packs
   app.get('/api/wallet/coin-packs', (_req: Request, res: Response) => {
     res.json({
