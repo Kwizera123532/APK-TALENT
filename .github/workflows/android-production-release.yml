@@ -133,11 +133,11 @@ jobs:
           path = Path("android/app/build.gradle")
           source = path.read_text(encoding="utf-8").replace("\r\n", "\n")
 
-          def find_block(text, pattern, start_at=0):
-              match = re.search(pattern, text[start_at:])
+          def locate_block(text, name, start=0):
+              match = re.search(r"\b" + re.escape(name) + r"\s*\{", text[start:])
               if not match:
-                  raise SystemExit("GRADLE_PATCH_ERROR: missing block: " + pattern)
-              opening = start_at + match.end() - 1
+                  raise SystemExit("GRADLE_PATCH_ERROR: missing " + name + " block")
+              opening = start + match.end() - 1
               depth = 0
               quote = None
               escaped = False
@@ -176,39 +176,40 @@ jobs:
                       if depth == 0:
                           return opening, i
                   i += 1
-              raise SystemExit("GRADLE_PATCH_ERROR: unbalanced block: " + pattern)
+              raise SystemExit("GRADLE_PATCH_ERROR: unbalanced " + name + " block")
 
-          android_open, android_close = find_block(source, r"\bandroid\s*\{")
-          android_body = source[android_open + 1:android_close]
-          default_match = re.search(r"\bdefaultConfig\s*\{", android_body)
-          if not default_match:
-              raise SystemExit("GRADLE_PATCH_ERROR: android.defaultConfig block not found.")
-          default_open = android_open + 1 + default_match.start()
-          default_open, default_close = find_block(source, r"\bdefaultConfig\s*\{", android_open + 1)
-          body = source[default_open + 1:default_close]
+          android_open, android_close = locate_block(source, "android")
+          default_open, default_close = locate_block(source, "defaultConfig", android_open + 1)
+          default_body = source[default_open + 1:default_close]
 
-          def set_gradle_value(text, field, value, quoted=False):
+          def replace_field(body, field, value, quoted=False):
+              if quoted:
+                  value_pattern = r"""(["'][^"']*["'])"""
+                  rendered = '"' + value + '"'
+              else:
+                  value_pattern = r"([0-9]+)"
+                  rendered = value
               pattern = re.compile(
-                  r"(?m)^([ \t]*" + re.escape(field) + r"[ \t]*(?:=[ \t]*)?)([^\r\n]+?)([ \t]*(?://.*)?)$"
+                  r"(?m)^([ \t]*" + re.escape(field) + r"[ \t]*(?:=[ \t]*)*)" +
+                  value_pattern + r"([ \t]*(?://.*)?)$"
               )
-              matches = list(pattern.finditer(text))
+              matches = list(pattern.finditer(body))
               if len(matches) != 1:
                   raise SystemExit(
-                      "GRADLE_PATCH_ERROR: expected exactly one " + field +
-                      " in android.defaultConfig; found " + str(len(matches))
+                      "GRADLE_PATCH_ERROR: expected one " + field +
+                      " assignment inside defaultConfig; found " + str(len(matches))
                   )
-              rendered = '"' + value + '"' if quoted else value
               m = matches[0]
-              return text[:m.start()] + m.group(1) + rendered + m.group(3) + text[m.end():]
+              return body[:m.start()] + m.group(1) + rendered + m.group(3) + body[m.end():]
 
-          body = set_gradle_value(body, "versionCode", os.environ["VERSION_CODE"])
-          body = set_gradle_value(body, "versionName", os.environ["VERSION_NAME"], quoted=True)
-          source = source[:default_open + 1] + body + source[default_close:]
+          default_body = replace_field(default_body, "versionCode", os.environ["VERSION_CODE"])
+          default_body = replace_field(default_body, "versionName", os.environ["VERSION_NAME"], quoted=True)
+          source = source[:default_open + 1] + default_body + source[default_close:]
 
-          android_open, android_close = find_block(source, r"\bandroid\s*\{")
-          android_body = source[android_open + 1:android_close]
-          signing_match = re.search(r"\bsigningConfigs\s*\{", android_body)
-          if not signing_match:
+          android_open, android_close = locate_block(source, "android")
+          try:
+              locate_block(source, "signingConfigs", android_open + 1)
+          except SystemExit:
               insert = """
               signingConfigs {
                   release {
@@ -221,18 +222,9 @@ jobs:
               """
               source = source[:android_close] + insert + "\n" + source[android_close:]
 
-          android_open, android_close = find_block(source, r"\bandroid\s*\{")
-          android_body = source[android_open + 1:android_close]
-          build_match = re.search(r"\bbuildTypes\s*\{", android_body)
-          if not build_match:
-              raise SystemExit("GRADLE_PATCH_ERROR: android.buildTypes block not found.")
-          build_start = android_open + 1 + build_match.start()
-          _, build_close = find_block(source, r"\bbuildTypes\s*\{", android_open + 1)
-          release_match = re.search(r"\brelease\s*\{", source[build_start:build_close])
-          if not release_match:
-              raise SystemExit("GRADLE_PATCH_ERROR: android.buildTypes.release block not found.")
-          release_start = build_start + release_match.start()
-          release_open, release_close = find_block(source, r"\brelease\s*\{", release_start)
+          android_open, android_close = locate_block(source, "android")
+          build_open, build_close = locate_block(source, "buildTypes", android_open + 1)
+          release_open, release_close = locate_block(source, "release", build_open + 1)
           release_body = source[release_open + 1:release_close]
           if not re.search(r"\bsigningConfig\s*(?:=\s*)?signingConfigs\.release\b", release_body):
               source = source[:release_open + 1] + "\n                signingConfig signingConfigs.release" + source[release_open + 1:]
