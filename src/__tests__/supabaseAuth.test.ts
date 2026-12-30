@@ -59,8 +59,8 @@ function makeMockClient(opts: {
   }) => Promise<unknown>;
   signOut?: () => Promise<unknown>;
   resend?: () => Promise<unknown>;
-  resetPasswordForEmail?: () => Promise<unknown>;
-  functionsInvoke?: (name: string, options: { body: Record<string, unknown> }) => Promise<unknown>;
+  resetPasswordForEmail?: (email: string) => Promise<unknown>;
+  updateUser?: (attributes: { password: string }) => Promise<unknown>;
   roleRow?: Record<string, unknown> | null;
   roleError?: { code?: string; message: string } | null;
   roleSelectHandler?: (columns: string) => Promise<{
@@ -81,9 +81,7 @@ function makeMockClient(opts: {
       signOut: opts.signOut ?? (async () => ({ error: null })),
       resend: opts.resend ?? (async () => ({ error: null })),
       resetPasswordForEmail: opts.resetPasswordForEmail ?? (async () => ({ error: null })),
-    },
-    functions: {
-      invoke: opts.functionsInvoke ?? (async () => ({ data: { ok: true, message: 'Reset code sent.' }, error: null })),
+      updateUser: opts.updateUser ?? (async () => ({ data: { user: null }, error: null })),
     },
     from: () => ({
       select: (columns: string) => ({
@@ -268,18 +266,17 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     const resetOk = await sendPasswordResetEmail(ADMIN_EMAIL, { client: makeMockClient({}) });
     expect(resetOk.ok).toBe(true);
 
-    let requestBody: Record<string, unknown> | null = null;
+    let requestedEmail = '';
     const resetRequest = await sendPasswordResetEmail(ADMIN_EMAIL, {
       client: makeMockClient({
-        functionsInvoke: async (name, options) => {
-          expect(name).toBe('tu-password-reset');
-          requestBody = options.body;
-          return { data: { ok: true, message: 'Reset code sent.' }, error: null };
+        resetPasswordForEmail: async (email) => {
+          requestedEmail = email;
+          return { error: null };
         },
       }),
     });
     expect(resetRequest.ok).toBe(true);
-    expect(JSON.stringify(requestBody)).toBe(JSON.stringify({ action: 'request', email: ADMIN_EMAIL.toLowerCase() }));
+    expect(requestedEmail).toBe(ADMIN_EMAIL.toLowerCase());
 
     const samplePassword = 'x'.repeat(12);
     const invalidReset = await verifyPasswordResetOtpWithSupabase({
@@ -289,27 +286,37 @@ describe('Supabase Auth Sign-Up, Sign-In, Sign-Out & Error Mapping', () => {
     }, { client: makeMockClient({}) });
     expect(invalidReset.ok).toBe(false);
 
-    let verifiedResetBody: Record<string, unknown> | null = null;
+    let recoveryVerifyArgs: { email: string; token: string; type: string } | null = null;
+    let updatedPassword = '';
+    let signedOut = false;
     const verifiedReset = await verifyPasswordResetOtpWithSupabase({
       email: ADMIN_EMAIL,
       token: '123456',
       newPassword: samplePassword,
     }, {
       client: makeMockClient({
-        functionsInvoke: async (name, options) => {
-          expect(name).toBe('tu-password-reset');
-          verifiedResetBody = options.body;
-          return { data: { ok: true, message: 'Password updated.' }, error: null };
+        verifyOtp: async (args) => {
+          recoveryVerifyArgs = args;
+          return { data: { user: makeFakeUser(), session: {} as Session }, error: null };
+        },
+        updateUser: async (attributes) => {
+          updatedPassword = attributes.password;
+          return { data: { user: makeFakeUser() }, error: null };
+        },
+        signOut: async () => {
+          signedOut = true;
+          return { error: null };
         },
       }),
     });
     expect(verifiedReset.ok).toBe(true);
-    expect(JSON.stringify(verifiedResetBody)).toBe(JSON.stringify({
-      action: 'reset',
+    expect(JSON.stringify(recoveryVerifyArgs)).toBe(JSON.stringify({
       email: ADMIN_EMAIL.toLowerCase(),
       token: '123456',
-      new_password: samplePassword,
+      type: 'recovery',
     }));
+    expect(updatedPassword).toBe(samplePassword);
+    expect(signedOut).toBe(true);
   });
 
   it('maps common Supabase auth errors to clear user-facing copy', () => {
