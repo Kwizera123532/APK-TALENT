@@ -94,6 +94,19 @@ alter table public.tu_profiles
   add column if not exists handle_normalized text,
   add column if not exists avatar_url text;
 
+do $
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'tu_profiles'
+      and column_name = 'avatar_path'
+  ) then
+    execute 'update public.tu_profiles set avatar_url = coalesce(avatar_url, avatar_path) where avatar_url is null and avatar_path is not null';
+  end if;
+end;
+$;
+
 update public.tu_profiles
 set
   handle_normalized = case
@@ -106,7 +119,6 @@ set
       then '@tu_' || left(replace(user_id::text, '-', ''), 16)
     else handle
   end,
-  avatar_url = coalesce(avatar_url, avatar_path),
   display_name = case
     when display_name is null or btrim(display_name) = '' then 'Creator'
     else display_name
