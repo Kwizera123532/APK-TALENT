@@ -81,6 +81,8 @@ export function CoinBankWalletPanel({
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [showStatusDetails, setShowStatusDetails] = useState(false);
   const [remoteCoinBalance, setRemoteCoinBalance] = useState(0);
+  const [creatorAvailableCents, setCreatorAvailableCents] = useState(0);
+  const [creatorGiftEarningsCents, setCreatorGiftEarningsCents] = useState(0);
   const [remoteCoinLedger, setRemoteCoinLedger] = useState<RemoteCoinLedgerRow[]>([]);
   const [walletLoading, setWalletLoading] = useState(true);
   const [dailyRewardBusy, setDailyRewardBusy] = useState(false);
@@ -92,6 +94,8 @@ export function CoinBankWalletPanel({
     if (!myUserId) {
       setRemoteCoinBalance(0);
       setRemoteCoinLedger([]);
+      setCreatorAvailableCents(0);
+      setCreatorGiftEarningsCents(0);
       setWalletLoading(false);
       return;
     }
@@ -110,12 +114,16 @@ export function CoinBankWalletPanel({
         setWalletLoading(false);
         return;
       }
-      const [walletResult, ledgerResult] = await Promise.all([
+      const [walletResult, ledgerResult, earningsResult] = await Promise.all([
         client.from('tu_coin_wallets').select('balance_coins').eq('user_id', myUserId).maybeSingle(),
         client.from('tu_coin_ledger').select('id,coins_delta,reason').eq('user_id', myUserId)
           .order('created_at', { ascending: false }).limit(10),
+        client.from('tu_wallet_balances').select('available_cents,total_gifts_received_cents')
+          .eq('user_id', myUserId).eq('currency', 'USD').maybeSingle(),
       ]);
       setRemoteCoinBalance(walletResult.error ? 0 : Number(walletResult.data?.balance_coins ?? 0));
+      setCreatorAvailableCents(earningsResult.error ? 0 : Number(earningsResult.data?.available_cents ?? 0));
+      setCreatorGiftEarningsCents(earningsResult.error ? 0 : Number(earningsResult.data?.total_gifts_received_cents ?? 0));
       setRemoteCoinLedger(ledgerResult.error ? [] : (ledgerResult.data ?? []).map((entry) => ({
         id: String(entry.id),
         coinsDelta: Number(entry.coins_delta ?? 0),
@@ -124,6 +132,8 @@ export function CoinBankWalletPanel({
     } catch {
       setRemoteCoinBalance(0);
       setRemoteCoinLedger([]);
+      setCreatorAvailableCents(0);
+      setCreatorGiftEarningsCents(0);
     } finally {
       setWalletLoading(false);
     }
@@ -352,6 +362,26 @@ export function CoinBankWalletPanel({
             {dailyRewardBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Coins className="h-4 w-4 text-[#fde047]" />}
             Claim 10 Coins
           </button>
+        </div>
+
+        <div className="rounded-xl border border-[#a855f7]/30 bg-[#10091b] p-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-white">Creator earnings · USD</p>
+              <p className="text-[10px] text-[#a89bb8]">Separate from spendable TU Coins</p>
+            </div>
+            <div className="text-right">
+              <p className="font-display text-lg font-extrabold text-[#86efac] tabular-nums">
+                {walletLoading ? 'Loading…' : `${(creatorAvailableCents / 100).toFixed(2)}`}
+              </p>
+              <p className="text-[10px] text-[#a89bb8]">Available balance</p>
+            </div>
+          </div>
+          <div className="mt-2 flex items-center justify-between border-t border-white/10 pt-2 text-[10px]">
+            <span className="text-[#a89bb8]">Lifetime gifts earned</span>
+            <span className="font-bold text-white tabular-nums">${(creatorGiftEarningsCents / 100).toFixed(2)}</span>
+          </div>
+          <p className="mt-2 text-[10px] text-[#a89bb8]">Withdrawals remain subject to payout availability, eligibility, and approval.</p>
         </div>
 
         <p className="text-[11px] text-[#a89bb8]">
