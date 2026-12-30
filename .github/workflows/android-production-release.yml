@@ -376,24 +376,45 @@ jobs:
           ./gradlew bundleRelease assembleRelease
 
       - name: Verify signed release outputs
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/talent-unbound-upload.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
           AAB="android/app/build/outputs/bundle/release/app-release.aab"
           APK="android/app/build/outputs/apk/release/app-release.apk"
           test -s "$AAB"
           test -s "$APK"
-          jarsigner -verify -strict "$AAB" >/dev/null
-          echo "AAB_SIGNATURE_VERIFIED=true"
-          echo "AAB_CERT_SHA256=$(keytool -printcert -jarfile "$AAB" | grep -m1 'SHA256:' | awk '{print $2}')"
-          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$APK" | grep -E 'Signer #1 certificate SHA-256 digest|Verified using'
-            echo "APK_SIGNATURE_VERIFIED=true"
-          else
-            jarsigner -verify "$APK" >/dev/null
-            echo "APK_CERT_SHA256=$(keytool -printcert -jarfile "$APK" | grep -m1 'SHA256:' | awk '{print $2}')"
-            echo "APK_SIGNATURE_VERIFIED=true"
+
+          # AABs use JAR signing. Do not use jarsigner -strict here: its
+          # exit code can reject a valid self-signed upload certificate.
+          jarsigner -verify "$AAB" >/dev/null
+          EXPECTED_CERT="$(keytool -list -v -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" | awk '/SHA256:/{print $2; exit}' | tr -d ':')"
+          AAB_CERT="$(keytool -printcert -jarfile "$AAB" | awk '/SHA256:/{print $2; exit}' | tr -d ':')"
+          test -n "$EXPECTED_CERT"
+          test -n "$AAB_CERT"
+          if [ "${EXPECTED_CERT,,}" != "${AAB_CERT,,}" ]; then
+            echo "::error::AAB certificate does not match the configured upload keystore."
+            exit 1
           fi
+          echo "AAB_SIGNATURE_VERIFIED=true"
+          echo "AAB_CERT_MATCHES_UPLOAD_KEY=true"
+
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::Android apksigner was not found; refusing to publish an APK without v2/v3 signature verification."
+            exit 1
+          fi
+          APK_VERIFY="$("$APKSIGNER" verify --print-certs "$APK")"
+          printf '%s\\n' "$APK_VERIFY" | grep -q 'Verified'
+          APK_CERT="$(printf '%s\\n' "$APK_VERIFY" | awk -F': ' '/certificate SHA-256 digest:/{print $2; exit}' | tr -d ':')"
+          if [ -z "$APK_CERT" ] || [ "${EXPECTED_CERT,,}" != "${APK_CERT,,}" ]; then
+            echo "::error::APK certificate does not match the configured upload keystore."
+            exit 1
+          fi
+          echo "APK_SIGNATURE_VERIFIED=true"
+          echo "APK_CERT_MATCHES_UPLOAD_KEY=true"
           echo "SIGNED_AAB_READY=true"
           echo "SIGNED_APK_READY=true"
           ls -lh "$AAB" "$APK"
