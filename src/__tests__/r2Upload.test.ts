@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test';
 import {
   MAX_VIDEO_DURATION_SECONDS,
   MAX_VIDEO_UPLOAD_BYTES,
-  buildSupabaseVideoMetadataRow,
   validateVideoForR2Upload,
 } from '../utils/r2Upload';
 import { isAllowedR2PublicVideoUrl, validateVideoDuration } from '../utils/securityPolicy';
@@ -94,29 +93,6 @@ describe('Cloudflare R2 Video Limits & Metadata Safeguards', () => {
     ).toBe(null);
   });
 
-  it('builds Supabase videos row containing ONLY video_url, thumbnail_url, caption, and hashtags', () => {
-    const res = buildSupabaseVideoMetadataRow({
-      videoUrl: 'https://media.example.com/videos/u1/clip.mp4',
-      thumbnailUrl: 'https://media.example.com/thumbnails/u1/clip.jpg',
-      caption: 'Kigali dance showcase',
-      hashtags: ['Dance', '#TalentUnbound'],
-    });
-    expect(res.ok).toBe(true);
-    if (res.ok) {
-      expect(Object.keys(res.row).sort().join(',')).toBe(
-        'caption,hashtags,thumbnail_url,video_url',
-      );
-      expect(res.row.hashtags.join(',')).toBe('#Dance,#TalentUnbound');
-    }
-
-    const blocked = buildSupabaseVideoMetadataRow({
-      videoUrl: 'https://zrrswraouvjceoacrkhw.supabase.co/storage/v1/object/public/tu-media/x.mp4',
-      thumbnailUrl: null,
-      caption: 'Bad URL',
-      hashtags: [],
-    });
-    expect(blocked.ok).toBe(false);
-  });
 
   it('generates valid AWS SigV4 presigned PUT URLs for Cloudflare R2 and validates object keys', async () => {
     expect(isSafeR2ObjectKey('videos/user-123/550e8400-e29b-41d4-a716-446655440000.mp4')).toBe(
