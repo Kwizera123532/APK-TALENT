@@ -322,7 +322,7 @@ export async function signUpWithSupabase(
         needsEmailConfirmation: true,
         emailConfirmed: false,
         message:
-          'Account created! Please check your email to confirm your address before signing in.',
+          'A six-digit signup verification code was sent to your email. Enter it in the app to activate your account.',
       };
     }
 
@@ -509,7 +509,7 @@ export async function resendVerificationEmail(
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
     return {
       ok: true,
-      message: 'Verification email sent. Check your inbox and spam folder.',
+      message: 'A six-digit signup verification code was sent. Check your inbox and spam folder.'
     };
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };
