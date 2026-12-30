@@ -821,7 +821,7 @@ export function App() {
         .filter((c) => c.memberUids.includes(uid))
         .reduce((acc, c) => acc + (c.unreadCount ?? 0), 0)
     : 0;
-  const transactions = [];
+  const transactions: TalentStoreData['transactions'][string] = [];
   // Production posts come only from Supabase. Never merge localStorage posts
   // into Home, Profile or Studio, even as a fallback.
   const allMergedPosts = isSupabaseConfigured ? productionPosts : [];
