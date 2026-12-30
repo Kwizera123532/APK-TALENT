@@ -16,7 +16,6 @@ import {
   MAX_THUMBNAIL_UPLOAD_BYTES,
   MAX_VIDEO_DURATION_SECONDS,
   MAX_VIDEO_UPLOAD_BYTES,
-  isAllowedR2PublicVideoUrl,
   validateUploadFile,
 } from './securityPolicy';
 
