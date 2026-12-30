@@ -53,12 +53,13 @@ export function SupportCenterView({
   myUserId,
   aiMessages,
   onBack,
-  onAppendAiMessage,
   onToast,
 }: SupportCenterViewProps) {
   const [mode, setMode] = useState<'ai' | 'human'>(initialMode);
   const [aiInput, setAiInput] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
+  const [remoteAiMessages, setRemoteAiMessages] = useState<AiSupportMessage[]>([]);
+  const [aiMessagesLoaded, setAiMessagesLoaded] = useState(false);
 
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState('ACCOUNT');
@@ -130,9 +131,37 @@ export function SupportCenterView({
     }
   }, [myUserId]);
 
+  const loadAiMessages = useCallback(async () => {
+    const client = getSupabaseClient();
+    if (!client || !myUserId) return;
+    try {
+      const { data: sessionData } = await client.auth.getSession();
+      if (sessionData.session?.user.id !== myUserId) return;
+      const { data, error } = await client.from('tu_ai_support_messages')
+        .select('id,role,content,model_name,created_at')
+        .eq('user_id', myUserId).order('created_at', { ascending: true }).limit(50);
+      if (error) throw error;
+      setRemoteAiMessages((data ?? []).map((row) => ({
+        id: String(row.id),
+        userId: myUserId,
+        role: String(row.role ?? 'assistant') as AiSupportMessage['role'],
+        content: String(row.content ?? ''),
+        modelName: row.model_name ? String(row.model_name) : null,
+        createdAt: Date.parse(String(row.created_at ?? '')) || Date.now(),
+      })));
+    } catch (err) {
+      onToastRef.current(err instanceof Error ? err.message : 'Could not load saved AI support messages.');
+    } finally {
+      setAiMessagesLoaded(true);
+    }
+  }, [myUserId]);
+
   useEffect(() => {
     void loadSupportTickets();
-  }, [loadSupportTickets]);
+    void loadAiMessages();
+  }, [loadSupportTickets, loadAiMessages]);
+
+  const visibleAiMessages = aiMessagesLoaded ? remoteAiMessages : aiMessages;
 
   const myTickets = remoteTickets;
   const activeTicket = myTickets.find((t) => t.id === activeTicketId) ?? myTickets[0] ?? null;
@@ -142,7 +171,8 @@ export function SupportCenterView({
     const clean = promptText.trim();
     if (!clean || aiBusy) return;
     setAiInput('');
-    onAppendAiMessage('user', clean);
+    setAiMessagesLoaded(true);
+    setRemoteAiMessages((prev) => [...prev, { id: `pending_user_${Date.now()}`, userId: myUserId, role: 'user', content: clean, modelName: null, createdAt: Date.now() }]);
     setAiBusy(true);
     try {
       const client = getSupabaseClient();
@@ -157,20 +187,12 @@ export function SupportCenterView({
         { accessToken: session.access_token, body: { message: clean } },
       );
       if (!result.ok || !result.data?.reply) {
-        onAppendAiMessage(
-          'system_error',
-          result.ok
-            ? result.data?.message ?? result.data?.error ?? 'CHAT WITH TU is currently unavailable. Please switch to CHAT TO HUMAN.'
-            : result.error ?? 'CHAT WITH TU is currently unavailable. Please switch to CHAT TO HUMAN.',
-        );
+        setRemoteAiMessages((prev) => [...prev, { id: `error_${Date.now()}`, userId: myUserId, role: 'system_error', content: result.ok ? result.data?.message ?? result.data?.error ?? 'CHAT WITH TU is currently unavailable. Please switch to CHAT TO HUMAN.' : result.error ?? 'CHAT WITH TU is currently unavailable. Please switch to CHAT TO HUMAN.', modelName: null, createdAt: Date.now() }]);
         return;
       }
-      onAppendAiMessage('assistant', String(result.data.reply));
+      await loadAiMessages();
     } catch (err) {
-      onAppendAiMessage(
-        'system_error',
-        err instanceof Error ? err.message : 'Could not reach the AI support service. Please switch to CHAT TO HUMAN.',
-      );
+      setRemoteAiMessages((prev) => [...prev, { id: `error_${Date.now()}`, userId: myUserId, role: 'system_error', content: err instanceof Error ? err.message : 'Could not reach the AI support service. Please switch to CHAT TO HUMAN.', modelName: null, createdAt: Date.now() }]);
     } finally {
       setAiBusy(false);
     }
@@ -229,7 +251,7 @@ export function SupportCenterView({
       {mode === 'ai' ? (
         <div className="flex flex-1 flex-col overflow-hidden px-4 pb-24">
           <div className="flex-1 space-y-2.5 overflow-y-auto no-scrollbar pb-3">
-            {aiMessages.length === 0 && (
+            {visibleAiMessages.length === 0 && (
               <div className="rounded-2xl tu-card-purple p-4 space-y-3">
                 <div className="flex items-center gap-2 text-[#ff79c6]">
                   <Bot className="h-5 w-5" />
@@ -253,7 +275,7 @@ export function SupportCenterView({
               </div>
             )}
 
-            {aiMessages.map((m) => (
+            {visibleAiMessages.map((m) => (
               <div
                 key={m.id}
                 className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
