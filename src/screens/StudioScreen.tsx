@@ -1135,7 +1135,7 @@ export function StudioScreen({
             coinLedger={coinLedger}
             bankWithdrawals={bankWithdrawals}
             platformConfig={platformConfig}
-            liveStatus={liveStatus}
+            liveStatus={walletLiveStatus}
             onRequestBankWithdrawal={(params) =>
               onRequestBankWithdrawal
                 ? onRequestBankWithdrawal(params)
@@ -1161,21 +1161,24 @@ export function StudioScreen({
             </p>
             <button
               type="button"
+              disabled={!adNetworkLive}
               onClick={() => { if (adNetworkLive) setShowCreateAd(true); }}
-              className="mt-4 h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] cursor-pointer"
+              className="mt-4 h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink opacity-50 cursor-not-allowed"
             >
-              Create Ad Campaign
+              Ad campaigns unavailable
             </button>
             <button
               type="button"
+              disabled={!cardDepositsLive}
               onClick={() => {
+                if (!cardDepositsLive) return;
                 setToAds(true);
                 setShowDeposit(true);
               }}
-              className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#d8b4fe] hover:underline cursor-pointer"
+              className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#a89bb8] opacity-50 cursor-not-allowed"
             >
               <CreditCard className="h-3.5 w-3.5" />
-              <span>{strings.depositCardBtn}</span>
+              <span>Card deposits unavailable</span>
             </button>
           </div>
 
