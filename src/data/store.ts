@@ -283,7 +283,6 @@ export function loadStore(): TalentStoreData {
       posts: [],
       offlinePosts: [],
       adCampaigns: [],
-      adCampaigns: [],
       transactions: {},
     };
     return pruneExpiredStoriesData(hydrated, now).next;
@@ -304,6 +303,7 @@ export function saveStore(data: TalentStoreData): void {
       privateAccounts: {},
       posts: [],
       offlinePosts: [],
+      adCampaigns: [],
       transactions: {},
       processedPaymentReferences: [],
       processedIdempotencyKeys: [],
