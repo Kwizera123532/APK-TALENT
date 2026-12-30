@@ -113,27 +113,27 @@ describe('Supabase Isolation & Safe Defaults', () => {
       saveStore(contaminated);
       const persisted = JSON.parse([...values.values()][0]) as TalentStoreData;
       expect(persisted.session).toBeNull();
-      expect(persisted.authCredentialsByEmail).toEqual({});
-      expect(persisted.profiles).toEqual([]);
-      expect(persisted.privateAccounts).toEqual({});
-      expect(persisted.posts).toEqual([]);
-      expect(persisted.offlinePosts).toEqual([]);
-      expect(persisted.transactions).toEqual({});
-      expect(persisted.processedPaymentReferences).toEqual([]);
-      expect(persisted.processedIdempotencyKeys).toEqual([]);
-      expect(persisted.premiumSubscriptions).toEqual({});
-      expect(persisted.coinWallets).toEqual({});
-      expect(persisted.coinLedger).toEqual([]);
-      expect(persisted.bankWithdrawals).toEqual([]);
-      expect(persisted.adCampaigns).toEqual([]);
+      expect(JSON.stringify(persisted.authCredentialsByEmail)).toBe('{}');
+      expect(JSON.stringify(persisted.profiles)).toBe('[]');
+      expect(JSON.stringify(persisted.privateAccounts)).toBe('{}');
+      expect(JSON.stringify(persisted.posts)).toBe('[]');
+      expect(JSON.stringify(persisted.offlinePosts)).toBe('[]');
+      expect(JSON.stringify(persisted.transactions)).toBe('{}');
+      expect(JSON.stringify(persisted.processedPaymentReferences)).toBe('[]');
+      expect(JSON.stringify(persisted.processedIdempotencyKeys)).toBe('[]');
+      expect(JSON.stringify(persisted.premiumSubscriptions)).toBe('{}');
+      expect(JSON.stringify(persisted.coinWallets)).toBe('{}');
+      expect(JSON.stringify(persisted.coinLedger)).toBe('[]');
+      expect(JSON.stringify(persisted.bankWithdrawals)).toBe('[]');
+      expect(JSON.stringify(persisted.adCampaigns)).toBe('[]');
 
       const restored = loadStore();
       expect(restored.session).toBeNull();
-      expect(restored.posts).toEqual([]);
-      expect(restored.transactions).toEqual({});
-      expect(restored.coinWallets).toEqual({});
-      expect(restored.coinLedger).toEqual([]);
-      expect(restored.bankWithdrawals).toEqual([]);
+      expect(JSON.stringify(restored.posts)).toBe('[]');
+      expect(JSON.stringify(restored.transactions)).toBe('{}');
+      expect(JSON.stringify(restored.coinWallets)).toBe('{}');
+      expect(JSON.stringify(restored.coinLedger)).toBe('[]');
+      expect(JSON.stringify(restored.bankWithdrawals)).toBe('[]');
     } finally {
       if (originalDescriptor) {
         Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
