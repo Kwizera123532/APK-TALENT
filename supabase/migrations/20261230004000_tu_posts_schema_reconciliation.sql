@@ -74,3 +74,25 @@ create index if not exists idx_tu_posts_public_feed_active
 
 create index if not exists idx_tu_posts_moderation_status_active
   on public.tu_posts (moderation_status, created_at desc);
+
+-- The Data API requires table privileges in addition to RLS policies.
+-- Public visitors receive SELECT only; RLS below restricts them to public,
+-- active, non-moderated posts. Authenticated users receive CRUD privileges,
+-- still constrained by the existing owner/follower RLS policies.
+grant usage on schema public to anon, authenticated;
+grant select on table public.tu_posts to anon;
+grant select, insert, update, delete on table public.tu_posts to authenticated;
+
+drop policy if exists tu_posts_anon_read_public_active on public.tu_posts;
+create policy tu_posts_anon_read_public_active
+  on public.tu_posts
+  for select
+  to anon
+  using (
+    visibility = 'public'
+    and removed_by_moderation = false
+    and upper(coalesce(moderation_status, 'ACTIVE')) = 'ACTIVE'
+  );
+
+-- Refresh PostgREST's schema/privilege cache after the additive migration.
+notify pgrst, 'reload schema';
