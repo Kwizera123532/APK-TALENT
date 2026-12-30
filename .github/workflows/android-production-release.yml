@@ -406,8 +406,8 @@ jobs:
             echo "::error::Android apksigner was not found; refusing to publish an APK without v2/v3 signature verification."
             exit 1
           fi
-          APK_VERIFY="$("$APKSIGNER" verify --print-certs "$APK")"
-          printf '%s\\n' "$APK_VERIFY" | grep -q 'Verified'
+          APK_VERIFY="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          printf '%s\\n' "$APK_VERIFY" | grep -qi 'verifies'
           APK_CERT="$(printf '%s\\n' "$APK_VERIFY" | awk -F': ' '/certificate SHA-256 digest:/{print $2; exit}' | tr -d ':')"
           if [ -z "$APK_CERT" ] || [ "${EXPECTED_CERT,,}" != "${APK_CERT,,}" ]; then
             echo "::error::APK certificate does not match the configured upload keystore."
