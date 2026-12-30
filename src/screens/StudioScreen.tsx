@@ -286,25 +286,18 @@ export function StudioScreen({
   strings,
   isAdminUser,
   myProfile,
-  privateAccount,
   myPosts,
   drafts = [],
   allProfiles,
   allPosts,
   allStories = [],
   liveStreams = [],
-  campaigns,
-  transactions,
   reports,
   auditLogs = [],
   storyCleanupLogs = [],
   artistSounds = [],
   soundSubmissions = [],
   initialTab = 'dashboard',
-  onDepositCard,
-  onCreateAdCampaign,
-  onToggleCampaign,
-  onRequestPayout,
   onActivateMonetization,
   onDeletePost,
   onDeleteDraft,
@@ -349,9 +342,13 @@ export function StudioScreen({
   onToast,
 }: StudioScreenProps) {
   const [liveStatus, setLiveStatus] = useState<BackendIntegrationStatus | null>(null);
-  const paymentsLive = liveStatus?.livePaymentsEnabled === true;
-  const payoutsLive = liveStatus?.livePayoutsEnabled === true;
-  const ledgerSummary = computeWalletLedgerSummary(transactions);
+  const usdWalletReady = false;
+  const cardDepositsEnabled = false;
+  const creatorPayoutsEnabled = false;
+  const adCampaignsEnabled = false;
+  const trustedTransactions: WalletTransaction[] = [];
+  const trustedCampaigns: AdCampaign[] = [];
+  const ledgerSummary = computeWalletLedgerSummary(trustedTransactions);
   const [view, setView] = useState<StudioTab>(initialTab);
 
   useEffect(() => {
@@ -392,8 +389,8 @@ export function StudioScreen({
   const metrics = computeRealStudioMetrics({
     myPosts,
     myProfile,
-    privateAccount,
-    transactions,
+    privateAccount: null,
+    transactions: trustedTransactions,
     window: range,
   });
 
@@ -919,20 +916,21 @@ export function StudioScreen({
                     Available Balance
                   </p>
                   <p className="font-display text-3xl font-extrabold tracking-tight text-white tabular-nums">
-                    ${metrics.walletBalanceUsd.toFixed(2)}
+                    {usdWalletReady ? `${metrics.walletBalanceUsd.toFixed(2)}` : 'Not connected'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setShowWithdraw(true)}
-                className="shrink-0 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] px-5 py-2.5 font-display text-xs font-extrabold text-white tu-glow-pink hover:brightness-110 cursor-pointer"
+                disabled={!creatorPayoutsEnabled}
+                onClick={() => { if (creatorPayoutsEnabled) setShowWithdraw(true); }}
+                className="shrink-0 rounded-full bg-gradient-to-r from-[#ec008c] to-[#ff1b99] px-5 py-2.5 font-display text-xs font-extrabold text-white tu-glow-pink hover:brightness-110 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Withdraw
               </button>
             </div>
             <p className="mt-3 text-[10px] text-[#b8a9cc]">
-              15% platform service fee applies to gifts and payouts. Payment-provider fees are separate.
+              USD creator earnings, gifts, and payout settlement are not connected yet. No local balance is treated as withdrawable.
             </p>
           </div>
 
@@ -944,7 +942,7 @@ export function StudioScreen({
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Gifts</p>
               <p className="font-display text-lg font-extrabold text-white tabular-nums">
-                ${metrics.giftsEarnedUsd.toFixed(2)}
+                {usdWalletReady ? `${metrics.giftsEarnedUsd.toFixed(2)}` : '—'}
               </p>
             </div>
             <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
@@ -953,7 +951,7 @@ export function StudioScreen({
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Diamonds</p>
               <p className="font-display text-lg font-extrabold text-white tabular-nums">
-                {Math.round(metrics.giftsEarnedUsd * 10)}
+                {usdWalletReady ? Math.round(metrics.giftsEarnedUsd * 10) : '—'}
               </p>
             </div>
             <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
@@ -962,7 +960,7 @@ export function StudioScreen({
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Rewards</p>
               <p className="font-display text-lg font-extrabold text-white tabular-nums">
-                ${metrics.adCreditUsd.toFixed(2)}
+                {usdWalletReady ? `${metrics.adCreditUsd.toFixed(2)}` : '—'}
               </p>
             </div>
             <div className="rounded-2xl tu-card-purple p-4 text-center space-y-1">
@@ -971,7 +969,7 @@ export function StudioScreen({
               </span>
               <p className="text-xs font-semibold text-[#c4b5d8]">Total Earned</p>
               <p className="font-display text-lg font-extrabold text-white tabular-nums">
-                ${metrics.totalEarningsUsd.toFixed(2)}
+                {usdWalletReady ? `${metrics.totalEarningsUsd.toFixed(2)}` : '—'}
               </p>
             </div>
           </div>
@@ -980,33 +978,29 @@ export function StudioScreen({
             <div className="rounded-2xl border border-[#a855f7]/20 bg-[#12091e] px-3.5 py-2.5 flex items-center justify-between">
               <span className="text-[#a89bb8]">Pending Payouts</span>
               <span className="font-bold text-[#ffb800] tabular-nums">
-                ${ledgerSummary.pendingWithdrawalsUsd.toFixed(2)}
+                {usdWalletReady ? `${ledgerSummary.pendingWithdrawalsUsd.toFixed(2)}` : '—'}
               </span>
             </div>
             <div className="rounded-2xl border border-[#a855f7]/20 bg-[#12091e] px-3.5 py-2.5 flex items-center justify-between">
               <span className="text-[#a89bb8]">Platform Fees (15%)</span>
               <span className="font-bold text-[#fda4af] tabular-nums">
-                ${ledgerSummary.platformFeesUsd.toFixed(2)}
+                {usdWalletReady ? `${ledgerSummary.platformFeesUsd.toFixed(2)}` : '—'}
               </span>
             </div>
           </div>
 
-          {!paymentsLive && (
-            <div className="rounded-2xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3.5 py-2.5 text-[11px] text-[#fde68a]">
-              Live money movement is paused until payment provider credentials and webhooks are activated on the server.
-            </div>
-          )}
+          <div className="rounded-2xl border border-[#ffb800]/30 bg-[#ffb800]/10 px-3.5 py-2.5 text-[11px] text-[#fde68a]">
+            The USD creator wallet and card deposits are not connected to a real payment processor. TU Coins are separate and shown below when PayPal is enabled.
+          </div>
 
           <button
             type="button"
-            onClick={() => {
-              setToAds(false);
-              setShowDeposit(true);
-            }}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#a855f7]/35 bg-[#160d24] text-xs font-bold text-white hover:bg-[#221338] cursor-pointer"
+            disabled={!cardDepositsEnabled}
+            onClick={() => { if (cardDepositsEnabled) { setToAds(false); setShowDeposit(true); } }}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#a855f7]/35 bg-[#160d24] text-xs font-bold text-white hover:bg-[#221338] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <CreditCard className="h-4 w-4 text-[#ff79c6]" />
-            <span>{strings.depositCardBtn}</span>
+            <span>Card deposits not available yet</span>
           </button>
 
           {/* Transactions | Withdrawals Underline Tabs */}
@@ -1040,8 +1034,8 @@ export function StudioScreen({
           {(() => {
             const visibleTx =
               walletTab === 'withdrawals'
-                ? transactions.filter((t) => t.type === 'PAYOUT')
-                : transactions;
+                ? trustedTransactions.filter((t) => t.type === 'PAYOUT')
+                : trustedTransactions;
             if (visibleTx.length === 0) {
               return (
                 <div className="rounded-2xl border border-white/10 bg-[#12091e] px-4 py-8 text-center text-xs text-[#a89bb8]">
@@ -1140,7 +1134,8 @@ export function StudioScreen({
             </p>
             <button
               type="button"
-              onClick={() => setShowCreateAd(true)}
+              disabled={!adCampaignsEnabled}
+              onClick={() => { if (adCampaignsEnabled) setShowCreateAd(true); }}
               className="mt-4 h-12 w-full rounded-2xl bg-[#ec008c] font-display text-sm font-bold text-white tu-glow-pink transition hover:bg-[#ff1b99] cursor-pointer"
             >
               Create Ad Campaign
@@ -1187,16 +1182,16 @@ export function StudioScreen({
             ))}
           </div>
 
-          {campaigns.length === 0 ? (
+          {trustedCampaigns.length === 0 ? (
             <div className="rounded-2xl border border-white/10 bg-[#12091e] p-5 text-center text-xs text-[#a89bb8]">
               No active campaigns yet. Launch your first campaign above.
             </div>
           ) : (
             <div className="space-y-2 pt-2">
               <h3 className="font-display text-sm font-bold text-white">
-                Campaigns ({campaigns.length})
+                Campaigns ({trustedCampaigns.length})
               </h3>
-              {campaigns.map((c) => (
+              {trustedCampaigns.map((c) => (
                 <div key={c.id} className="flex items-center justify-between gap-3 rounded-2xl tu-card-purple p-3.5">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold text-white">{c.title}</p>
@@ -1751,14 +1746,14 @@ export function StudioScreen({
           {/* Transaction Ledger */}
           <div className="space-y-2 pt-1">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#a89bb8]">
-              Transaction History ({transactions.length})
+              Transaction History (not connected)
             </h3>
-            {transactions.length === 0 ? (
+            {trustedTransactions.length === 0 ? (
               <p className="rounded-xl border border-white/10 bg-[#0e0717] px-3.5 py-4 text-center text-xs text-[#a89bb8]">
-                No transactions recorded yet.
+                The USD creator ledger is not connected. No local/test transactions are shown.
               </p>
             ) : (
-              transactions.slice(0, 8).map((tx) => (
+              trustedTransactions.slice(0, 8).map((tx) => (
                 <button
                   key={tx.id}
                   type="button"
