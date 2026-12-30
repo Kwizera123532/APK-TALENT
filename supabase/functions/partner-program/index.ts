@@ -118,7 +118,7 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(req, 403, { error: 'Admin privileges required.' });
       }
       const authorization = req.headers.get('Authorization') ?? '';
-      const token = authorization.replace(/^Bearer\\s+/i, '');
+      const token = authorization.replace(/^Bearer\s+/i, '');
       let aal2 = false;
       try {
         const payload = token.split('.')[1]?.replace(/-/g, '+').replace(/_/g, '/');
@@ -128,7 +128,6 @@ Deno.serve(async (req: Request) => {
         }
       } catch { aal2 = false; }
       if (!aal2) return jsonResponse(req, 403, { error: 'Admin MFA verification (AAL2) is required.' });
-      }
       const applicationId = String(body.applicationId ?? '');
       const decision = String(body.decision ?? '');
       const reason = String(body.reason ?? '').trim().slice(0, 500);
