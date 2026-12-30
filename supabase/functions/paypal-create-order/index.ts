@@ -69,7 +69,7 @@ Deno.serve(async (req: Request) => {
   const rawEnv = (Deno.env.get('TU_PAYPAL_ENV') ?? 'sandbox').trim().toLowerCase();
   const paypalBase = rawEnv === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
 
-  if (!clientId || !clientSecret || !webhookId || !liveEnabled || paypalEnv !== 'live') {
+  if (!clientId || !clientSecret || !webhookId || !liveEnabled || rawEnv !== 'live') {
     return jsonResponse(req, 503, {
       ok: false,
       code: 'PAYPAL_NOT_READY',
