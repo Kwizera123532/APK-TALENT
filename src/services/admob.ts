@@ -20,6 +20,27 @@ let initialized = false;
 let consentAllowsAds = false;
 let initializationPromise: Promise<boolean> | null = null;
 let lastInterstitialShownAt = 0;
+const INTERSTITIAL_COOLDOWN_STORAGE_KEY = 'tu_admob_interstitial_last_shown_at';
+
+function readLastInterstitialShownAt(): number {
+  try {
+    const stored = Number(window.localStorage.getItem(INTERSTITIAL_COOLDOWN_STORAGE_KEY) ?? 0);
+    return Number.isFinite(stored) ? Math.max(lastInterstitialShownAt, stored) : lastInterstitialShownAt;
+  } catch {
+    return lastInterstitialShownAt;
+  }
+}
+
+function persistLastInterstitialShownAt(timestamp: number): void {
+  lastInterstitialShownAt = timestamp;
+  try {
+    // This stores only an ad-frequency timestamp, never account, post, or wallet data.
+    window.localStorage.setItem(INTERSTITIAL_COOLDOWN_STORAGE_KEY, String(timestamp));
+  } catch {
+    // In-memory cooldown remains active if persistent storage is unavailable.
+  }
+}
+
 let interstitialInFlight = false;
 let rewardedInFlight = false;
 
@@ -95,7 +116,8 @@ export async function showInterstitialAd(options: {
   if (!ready) return false;
 
   const now = Date.now();
-  if (now - lastInterstitialShownAt < admobConfig.interstitialCooldownMs) {
+  const lastShownAt = readLastInterstitialShownAt();
+  if (now - lastShownAt < admobConfig.interstitialCooldownMs) {
     return false;
   }
 
@@ -106,7 +128,7 @@ export async function showInterstitialAd(options: {
       isTesting: admobConfig.testMode,
     });
     await AdMob.showInterstitial();
-    lastInterstitialShownAt = Date.now();
+    persistLastInterstitialShownAt(Date.now());
     return true;
   } catch {
     return false;
