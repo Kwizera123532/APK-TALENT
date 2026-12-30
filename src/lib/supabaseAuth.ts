@@ -33,7 +33,7 @@ export interface SupabaseAuthResult {
   accessToken?: string;
   user?: User;
   preferredHandle?: string;
-  profile?: { handle: string; displayName: string; bio: string | null; avatarPath: string | null };
+  profile?: { handle: string; displayName: string; bio: string | null; avatarPath: string | null; category: string; websiteUrl: string | null; location: string | null };
   roleState?: ServerRoleState;
   assuranceLevel?: 'aal1' | 'aal2' | 'unknown';
   needsEmailConfirmation?: boolean;
@@ -240,7 +240,7 @@ export async function hydrateFromSupabaseSession(
   const roleState = await fetchServerVerifiedRole(client, user.id);
   const { data: profileRow, error: profileError } = await client
     .from('tu_profiles')
-    .select('handle, display_name, bio, avatar_path')
+    .select('handle, display_name, bio, avatar_path, category, website_url, location')
     .eq('user_id', user.id)
     .maybeSingle();
   const profile =
@@ -250,6 +250,9 @@ export async function hydrateFromSupabaseSession(
           displayName: String(profileRow.display_name ?? ''),
           bio: profileRow.bio == null ? null : String(profileRow.bio),
           avatarPath: profileRow.avatar_path == null ? null : String(profileRow.avatar_path),
+          category: String(profileRow.category ?? 'Creator'),
+          websiteUrl: profileRow.website_url == null ? null : String(profileRow.website_url),
+          location: profileRow.location == null ? null : String(profileRow.location),
         }
       : undefined;
   const authSession = mapSupabaseUserToAuthSession(user, session.expires_at ?? null);
