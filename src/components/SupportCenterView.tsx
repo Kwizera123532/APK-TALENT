@@ -139,9 +139,9 @@ export function SupportCenterView({
       if (sessionData.session?.user.id !== myUserId) return;
       const { data, error } = await client.from('tu_ai_support_messages')
         .select('id,role,content,model_name,created_at')
-        .eq('user_id', myUserId).order('created_at', { ascending: true }).limit(50);
+        .eq('user_id', myUserId).order('created_at', { ascending: false }).limit(50);
       if (error) throw error;
-      setRemoteAiMessages((data ?? []).map((row) => ({
+      setRemoteAiMessages((data ?? []).slice().reverse().map((row) => ({
         id: String(row.id),
         userId: myUserId,
         role: String(row.role ?? 'assistant') as AiSupportMessage['role'],
