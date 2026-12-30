@@ -143,6 +143,7 @@ import {
 } from './utils/guestAccess';
 import { canAccessAdminConsole } from './utils/securityPolicy';
 import { parseVideoIdFromLocation } from './utils/videoSharing';
+import { initializeAdMob, type PremiumAdStatus } from './services/admob';
 import {
   detectCardBrand,
   hashPin,
@@ -154,6 +155,8 @@ type MainTab = 'home' | 'discover' | 'studio' | 'profile' | 'inbox';
 
 export function App() {
   const [store, setStore] = useState<TalentStoreData>(() => loadStore());
+  const [premiumAdStatus, setPremiumAdStatus] = useState<PremiumAdStatus>('unknown');
+  const [, setAdMobReady] = useState(false);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
@@ -198,6 +201,51 @@ export function App() {
   useEffect(() => {
     saveStore(store);
   }, [store]);
+
+  useEffect(() => {
+    let active = true;
+    void initializeAdMob().then((ready) => {
+      if (active) setAdMobReady(ready);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const userId = store.session?.uid ?? '';
+    if (!userId) {
+      setPremiumAdStatus('free');
+      return;
+    }
+
+    let active = true;
+    setPremiumAdStatus('unknown');
+    const client = getSupabaseClient();
+    if (!client) return () => { active = false; };
+
+    void client
+      .from('tu_video_entitlements')
+      .select('status,premium_until')
+      .eq('user_id', userId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setPremiumAdStatus('unknown');
+          return;
+        }
+        const premiumUntil = data?.premium_until ? Date.parse(data.premium_until) : null;
+        const activePremium =
+          String(data?.status ?? '').toLowerCase() === 'active' &&
+          (premiumUntil === null || (Number.isFinite(premiumUntil) && premiumUntil > Date.now()));
+        setPremiumAdStatus(activePremium ? 'premium' : 'free');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [store.session?.uid]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', store.darkTheme);
@@ -1028,6 +1076,7 @@ export function App() {
               currentUserId={uid}
               supabaseAccessToken={supabaseAccessToken}
               isGuest={isGuest}
+              premiumAdStatus={premiumAdStatus}
               isOnline={isOnline}
               preferredLanguage={store.language}
               userInterests={uid ? (store.interestsByUid[uid] ?? []) : []}
