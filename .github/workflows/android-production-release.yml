@@ -222,9 +222,9 @@ jobs:
               """
               source = source[:android_close] + signing_block + "\n" + source[android_close:]
           else:
-              try:
-                  locate_block(source, "release", signing_open + 1)
-              except SystemExit:
+              signing_body = source[signing_open + 1:signing_close]
+              has_direct_release = re.search(r"(?m)^[ \\t]*release[ \\t]*\\{", signing_body)
+              if not has_direct_release:
                   release_signing = """
                   release {
                       storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
