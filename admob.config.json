@@ -1,0 +1,11 @@
+{
+  "testMode": true,
+  "android": {
+    "appId": "ca-app-pub-3940256099942544~3347511713",
+    "interstitialAdUnitId": "ca-app-pub-3940256099942544/1033173712",
+    "rewardedAdUnitId": "ca-app-pub-3940256099942544/5224354917",
+    "nativeAdUnitId": "ca-app-pub-3940256099942544/2247696110"
+  },
+  "nativeFeedInterval": 8,
+  "interstitialCooldownMs": 180000
+}
