@@ -115,6 +115,7 @@ export function CoinBankWalletPanel({
       const { data: sessionData } = await client.auth.getSession();
       if (sessionData.session?.user.id !== myUserId) {
         setRemoteCoinBalance(0);
+        setAdRewardBalance(0);
         setRemoteCoinLedger([]);
         setCreatorAvailableCents(0);
         setCreatorGiftEarningsCents(0);
@@ -140,6 +141,7 @@ export function CoinBankWalletPanel({
       })));
     } catch {
       setRemoteCoinBalance(0);
+      setAdRewardBalance(0);
       setRemoteCoinLedger([]);
       setCreatorAvailableCents(0);
       setCreatorGiftEarningsCents(0);
