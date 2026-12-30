@@ -8,8 +8,9 @@ import {
   sha256ShortHash,
   verifyAuthenticatedUser,
 } from '../_shared/security.ts';
+import { deleteR2Object } from '../_shared/r2Signer.ts';
 
-const OWNED_BUCKETS = ['tu-media', 'tu-stories', 'tu-avatars'] as const;
+const OWNED_BUCKETS = ['talent-unbound-media'] as const;
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -91,32 +92,70 @@ Deno.serve(async (req: Request) => {
   });
 
   let filesRemoved = 0;
+  let r2FilesRemoved = 0;
   let storiesRemoved = 0;
 
   try {
-    // 4. Purge owned media from private storage buckets (path-validated!)
-    for (const bucket of OWNED_BUCKETS) {
-      const { data: listData, error: listErr } = await admin.storage
-        .from(bucket)
-        .list(uid, { limit: 1000 });
+    // 4. Remove every R2 video object owned by this account before deleting post rows.
+    const { data: ownedPosts, error: postsErr } = await admin
+      .from('tu_posts').select('id, media_path').eq('author_id', uid).eq('media_type', 'VIDEO');
+    if (postsErr) throw new Error(`Could not enumerate owned video posts: ${postsErr.message}`);
 
-      if (listErr) {
-        throw new Error(`Storage list failed for bucket ${bucket}: ${listErr.message}`);
+    const r2Posts = (ownedPosts ?? []).filter((post) =>
+      typeof post.media_path === 'string' && post.media_path.startsWith('r2:')
+    );
+    if (r2Posts.length > 0) {
+      const accountId = (Deno.env.get('CLOUDFLARE_ACCOUNT_ID') ?? Deno.env.get('R2_ACCOUNT_ID') ?? '').trim();
+      const accessKeyId = (Deno.env.get('R2_ACCESS_KEY_ID') ?? '').trim();
+      const secretAccessKey = (Deno.env.get('R2_SECRET_ACCESS_KEY') ?? '').trim();
+      const bucketName = (Deno.env.get('R2_BUCKET_NAME') ?? '').trim();
+      if (!accountId || !accessKeyId || !secretAccessKey || !bucketName) {
+        throw new Error('R2 credentials are unavailable; account deletion was stopped before removing account data.');
       }
-      const paths = (listData ?? [])
-        .map((item) => `${uid}/${item.name}`)
-        .filter((p) => isValidStoragePath(p, uid));
-
-      if (paths.length > 0) {
-        const { error: rmErr } = await admin.storage.from(bucket).remove(paths);
-        if (rmErr) {
-          throw new Error(`Storage cleanup failed for bucket ${bucket}: ${rmErr.message}`);
+      for (const post of r2Posts) {
+        const objectKey = String(post.media_path).slice(3);
+        if (!objectKey.startsWith(`${uid}/videos/`) || objectKey.includes('..')) {
+          throw new Error('An owned R2 object path failed safety validation; account deletion was stopped.');
         }
-        filesRemoved += paths.length;
+        const removed = await deleteR2Object({ accountId, accessKeyId, secretAccessKey, bucketName, objectKey });
+        if (!removed.ok) throw new Error('Cloudflare R2 could not confirm deletion of an owned video.');
+        r2FilesRemoved += 1;
       }
     }
 
-    // 5. Delete Stories & dependent records respecting FK order
+    // 5. Recursively purge owned files from the actual private Supabase media bucket.
+    const collectFiles = async (bucket: string, prefix: string): Promise<string[]> => {
+      const paths: string[] = [];
+      let offset = 0;
+      while (true) {
+        const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: 1000, offset });
+        if (error) throw new Error(`Storage list failed for bucket ${bucket}: ${error.message}`);
+        const items = data ?? [];
+        for (const item of items) {
+          const fullPath = `${prefix}/${item.name}`;
+          if (item.id === null) {
+            paths.push(...await collectFiles(bucket, fullPath));
+          } else if (isValidStoragePath(fullPath, uid)) {
+            paths.push(fullPath);
+          }
+        }
+        if (items.length < 1000) break;
+        offset += items.length;
+      }
+      return paths;
+    };
+
+    for (const bucket of OWNED_BUCKETS) {
+      const paths = await collectFiles(bucket, uid);
+      for (let i = 0; i < paths.length; i += 100) {
+        const batch = paths.slice(i, i + 100);
+        const { error } = await admin.storage.from(bucket).remove(batch);
+        if (error) throw new Error(`Storage cleanup failed for bucket ${bucket}: ${error.message}`);
+        filesRemoved += batch.length;
+      }
+    }
+
+    // 6. Delete Stories & dependent records respecting FK order
     const { data: deletedStories, error: storyErr } = await admin
       .from('tu_stories')
       .delete()
@@ -126,11 +165,11 @@ Deno.serve(async (req: Request) => {
     storiesRemoved = deletedStories?.length ?? 0;
 
     // Anonymize financial/audit references (retention policy: preserve ledger integrity without PII)
-    await admin.from('tu_moderation_reports').update({ reporter_id: null }).eq('reporter_id', uid);
+    await admin.from('tu_reports').update({ reporter_id: null }).eq('reporter_id', uid);
     await admin.from('tu_wallet_ledger').update({ user_id: null }).eq('user_id', uid);
     await admin.from('tu_payout_requests').update({ user_id: null }).eq('user_id', uid);
 
-    // 6. Delete Supabase Auth user ONLY after all storage & DB cleanup succeeds
+    // 7. Delete Supabase Auth user ONLY after all storage & DB cleanup succeeds
     const { error: authDelErr } = await admin.auth.admin.deleteUser(uid);
     if (authDelErr) {
       throw new Error(`Auth user deletion failed: ${authDelErr.message}`);
@@ -138,6 +177,7 @@ Deno.serve(async (req: Request) => {
 
     const summary = {
       filesRemoved,
+      r2FilesRemoved,
       storiesRemoved,
       sessionsRevoked: 1,
     };
