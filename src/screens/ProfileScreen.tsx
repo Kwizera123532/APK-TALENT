@@ -457,7 +457,7 @@ export function ProfileScreen({
           : [];
 
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
+      <div className="tu-mobile-scroll h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -636,7 +636,7 @@ export function ProfileScreen({
     };
 
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
+      <div className="tu-mobile-scroll h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -748,7 +748,7 @@ export function ProfileScreen({
   // --- SUB-VIEW: MANAGE POSTS (Complete Post Deletion) ---
   if (subView === 'manage_posts') {
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
+      <div className="tu-mobile-scroll h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -821,7 +821,7 @@ export function ProfileScreen({
     ];
 
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
+      <div className="tu-mobile-scroll h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -908,7 +908,7 @@ export function ProfileScreen({
   // --- SUB-VIEW: SETTINGS & PRIVACY (Matches WA0007, WA0014, WA0015, WA0017 in Neon Theme) ---
   if (subView === 'settings') {
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
+      <div className="tu-mobile-scroll h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -1410,7 +1410,7 @@ export function ProfileScreen({
   if (subView === 'security') {
     const blocked = privateAccount?.blockedUids ?? [];
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
+      <div className="tu-mobile-scroll h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -1636,7 +1636,7 @@ export function ProfileScreen({
   if (subView === 'notifications') {
     const pushOn = privateAccount?.pushNotificationsEnabled ?? true;
     return (
-      <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
+      <div className="tu-mobile-scroll h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
         <div className="flex items-center justify-between px-4 pt-5 pb-3">
           <button
             type="button"
@@ -1731,7 +1731,7 @@ export function ProfileScreen({
           : [];
 
   return (
-    <div className="h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
+    <div className="tu-mobile-scroll h-full w-full overflow-y-auto overscroll-y-contain bg-black pb-28 text-white no-scrollbar">
       <div className="tu-header-glow relative px-4 pt-4 pb-5">
         <div className="flex items-center justify-between">
           <button
