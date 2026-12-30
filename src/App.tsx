@@ -886,7 +886,7 @@ export function App() {
   };
 
   return (
-    <div className="flex h-[100dvh] w-full items-center justify-center bg-[#06020b] text-white overflow-hidden overscroll-none">
+    <div className="flex h-[100dvh] min-h-[100dvh] w-full max-w-full items-center justify-center bg-[#06020b] text-white overflow-hidden overscroll-none">
       {/* Ambient desktop backdrop glow */}
       <div className="pointer-events-none fixed inset-0 hidden sm:block">
         <div className="absolute -left-24 top-1/4 h-[420px] w-[420px] rounded-full bg-[#6d28d9]/22 blur-[120px]" />
