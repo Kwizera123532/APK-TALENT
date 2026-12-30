@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSupabaseClient } from '../lib/supabaseClient';
 import {
   BANK_PAYOUT_SLA_LABEL,
@@ -82,6 +82,8 @@ export function CoinBankWalletPanel({
   const [remoteCoinBalance, setRemoteCoinBalance] = useState(0);
   const [remoteCoinLedger, setRemoteCoinLedger] = useState<RemoteCoinLedgerRow[]>([]);
   const [walletLoading, setWalletLoading] = useState(true);
+  const onToastRef = useRef(onToast);
+  useEffect(() => { onToastRef.current = onToast; }, [onToast]);
 
   const loadRemoteWallet = useCallback(async () => {
     if (!myUserId) {
@@ -154,11 +156,11 @@ export function CoinBankWalletPanel({
       if (!active) return;
       if (!result.ok) {
         setCheckoutError(result.error);
-        onToast(result.error);
+        onToastRef.current(result.error);
         return;
       }
       setCheckoutError(null);
-      onToast(result.duplicate
+      onToastRef.current(result.duplicate
         ? 'This PayPal payment was already credited to your TU Coin wallet.'
         : `PayPal payment confirmed. ${result.coinsCredited.toLocaleString()} TU Coins were credited.`);
       await loadRemoteWallet();
@@ -170,7 +172,7 @@ export function CoinBankWalletPanel({
     return () => {
       active = false;
     };
-  }, [loadRemoteWallet, onToast]);
+  }, [loadRemoteWallet]);
 
   // Financial actions are enabled only by the server's verified integration status.
   // Client-side platform settings are display data, never payment authorization.
