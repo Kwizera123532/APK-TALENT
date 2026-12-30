@@ -117,7 +117,6 @@ export function LiveScreen({
   posts,
   activeStreamId,
   liveMessagesByStream,
-  privateAccount,
   blockedUids,
   onSelectStream,
   onStartLiveStream,
