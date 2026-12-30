@@ -8,7 +8,8 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { getSupabaseClient } from '../lib/supabaseClient';
 import {
   BANK_PAYOUT_SLA_LABEL,
   computeBankWithdrawalBreakdown,
@@ -26,6 +27,7 @@ import {
 import {
   DEFAULT_COIN_PACKS,
   createPayPalCoinOrder,
+  capturePayPalCoinOrder,
   fetchCoinPacks,
   type BackendIntegrationStatus,
   type CoinPack,
@@ -52,6 +54,12 @@ interface CoinBankWalletPanelProps {
   onToast: (msg: string) => void;
 }
 
+type RemoteCoinLedgerRow = {
+  id: string;
+  coinsDelta: number;
+  reason: string;
+};
+
 export function CoinBankWalletPanel({
   myUserId,
   coinWallet,
@@ -74,6 +82,50 @@ export function CoinBankWalletPanel({
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [showStatusDetails, setShowStatusDetails] = useState(false);
+  const [remoteCoinBalance, setRemoteCoinBalance] = useState(0);
+  const [remoteCoinLedger, setRemoteCoinLedger] = useState<RemoteCoinLedgerRow[]>([]);
+  const [walletLoading, setWalletLoading] = useState(true);
+
+  const loadRemoteWallet = useCallback(async () => {
+    if (!myUserId) {
+      setRemoteCoinBalance(0);
+      setRemoteCoinLedger([]);
+      setWalletLoading(false);
+      return;
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      setRemoteCoinBalance(0);
+      setRemoteCoinLedger([]);
+      setWalletLoading(false);
+      return;
+    }
+    try {
+      const { data: sessionData } = await client.auth.getSession();
+      if (sessionData.session?.user.id !== myUserId) {
+        setRemoteCoinBalance(0);
+        setRemoteCoinLedger([]);
+        setWalletLoading(false);
+        return;
+      }
+      const [walletResult, ledgerResult] = await Promise.all([
+        client.from('tu_coin_wallets').select('balance_coins').eq('user_id', myUserId).maybeSingle(),
+        client.from('tu_coin_ledger').select('id,coins_delta,reason').eq('user_id', myUserId)
+          .order('created_at', { ascending: false }).limit(10),
+      ]);
+      setRemoteCoinBalance(walletResult.error ? 0 : Number(walletResult.data?.balance_coins ?? 0));
+      setRemoteCoinLedger(ledgerResult.error ? [] : (ledgerResult.data ?? []).map((entry) => ({
+        id: String(entry.id),
+        coinsDelta: Number(entry.coins_delta ?? 0),
+        reason: String(entry.reason ?? ''),
+      })));
+    } catch {
+      setRemoteCoinBalance(0);
+      setRemoteCoinLedger([]);
+    } finally {
+      setWalletLoading(false);
+    }
+  }, [myUserId]);
 
   useEffect(() => {
     let active = true;
@@ -84,6 +136,44 @@ export function CoinBankWalletPanel({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const returnUrl = new URL(window.location.href);
+    const orderId = returnUrl.searchParams.get('token');
+    if (!orderId) {
+      void loadRemoteWallet();
+      return;
+    }
+
+    // Remove the PayPal token from the address bar immediately; the capture is idempotent server-side.
+    returnUrl.searchParams.delete('token');
+    returnUrl.searchParams.delete('PayerID');
+    window.history.replaceState({}, '', returnUrl.toString());
+
+    let active = true;
+    setCheckoutBusy(true);
+    void capturePayPalCoinOrder(orderId).then(async (result) => {
+      if (!active) return;
+      if (!result.ok) {
+        setCheckoutError(result.error);
+        onToast(result.error);
+        return;
+      }
+      setCheckoutError(null);
+      onToast(result.duplicate
+        ? 'This PayPal payment was already credited to your TU Coin wallet.'
+        : `PayPal payment confirmed. ${result.coinsCredited.toLocaleString()} TU Coins were credited.`);
+      await loadRemoteWallet();
+    }).catch(() => {
+      if (active) setCheckoutError('PayPal confirmation could not be completed. Please contact support before paying again.');
+    }).finally(() => {
+      if (active) setCheckoutBusy(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadRemoteWallet, onToast]);
 
   const paymentsLive = Boolean(
     platformConfig.livePaymentsEnabled || liveStatus?.livePaymentsEnabled,
@@ -96,7 +186,7 @@ export function CoinBankWalletPanel({
   const numericAmount = Math.max(0, Number(grossAmount) || 0);
   const breakdown = computeBankWithdrawalBreakdown(numericAmount, 0);
 
-  const myCoinLedger = coinLedger.filter((e) => e.userId === myUserId);
+  const myCoinLedger = remoteCoinLedger;
   const myBankWithdrawals = bankWithdrawals.filter((w) => w.userId === myUserId);
   const selectedPack = packs.find((p) => p.id === selectedPackId) ?? packs[0];
 
@@ -212,7 +302,7 @@ export function CoinBankWalletPanel({
             </h3>
           </div>
           <span className="font-display text-lg font-extrabold text-[#fde047] tabular-nums">
-            {(coinWallet?.coinsBalance ?? 0).toLocaleString()} coins
+            {walletLoading ? 'Loading…' : remoteCoinBalance.toLocaleString()} coins
           </span>
         </div>
 
