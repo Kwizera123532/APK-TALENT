@@ -645,13 +645,15 @@ export function FeedScreen({
                       </button>
 
                       {/* Send a creator gift using server-authoritative TU Coins */}
-                      <button type="button" disabled={!isOnline}
-                        onClick={() => setGiftPostId(post.id)}
-                        className="flex min-h-[48px] min-w-[48px] flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40"
-                        aria-label="Send a gift">
-                        <Gift style={{ width: 'clamp(22px, 6.2vw, 28px)', height: 'clamp(22px, 6.2vw, 28px)' }} className="text-[#ff79c6] drop-shadow-lg" />
-                        <span className="font-bold text-white drop-shadow" style={{ fontSize: 'var(--tu-text-sm)' }}>Gift</span>
-                      </button>
+                      {post.mediaType === 'VIDEO' && (
+                        <button type="button" disabled={!isOnline}
+                          onClick={() => setGiftPostId(post.id)}
+                          className="flex min-h-[48px] min-w-[48px] flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40"
+                          aria-label="Send a gift">
+                          <Gift style={{ width: 'clamp(22px, 6.2vw, 28px)', height: 'clamp(22px, 6.2vw, 28px)' }} className="text-[#ff79c6] drop-shadow-lg" />
+                          <span className="font-bold text-white drop-shadow" style={{ fontSize: 'var(--tu-text-sm)' }}>Gift</span>
+                        </button>
+                      )}
 
                       {/* Save Offline / Bookmark */}
                       <button
