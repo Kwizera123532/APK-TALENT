@@ -532,16 +532,11 @@ export async function sendPasswordResetEmail(
     };
   }
   try {
-    const { data, error } = await client.functions.invoke('tu-password-reset', {
-      body: { action: 'request', email: normalized },
-    });
+    const { error } = await client.auth.resetPasswordForEmail(normalized);
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
-    if (!data?.ok) {
-      return { ok: false, error: data?.error ?? 'Could not send the six-digit reset code.' };
-    }
     return {
       ok: true,
-      message: data.message ?? 'A six-digit password reset code was sent. It expires in 5 minutes.',
+      message: 'If this account exists, a six-digit password recovery code has been sent. It expires in 5 minutes.',
     };
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };
@@ -571,21 +566,25 @@ export async function verifyPasswordResetOtpWithSupabase(
   }
 
   try {
-    const { data, error } = await client.functions.invoke('tu-password-reset', {
-      body: {
-        action: 'reset',
-        email,
-        token,
-        new_password: newPassword,
-      },
+    const { data, error } = await client.auth.verifyOtp({
+      email,
+      token,
+      type: 'recovery',
     });
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
-    if (!data?.ok) {
-      return { ok: false, error: data?.error ?? 'The password reset could not be completed.' };
+    if (!data.session) {
+      return { ok: false, error: 'The recovery code was accepted without creating a recovery session. Request a new code.' };
     }
+
+    const { error: updateError } = await client.auth.updateUser({ password: newPassword });
+    if (updateError) return { ok: false, error: mapSupabaseAuthError(updateError) };
+
+    // Recovery codes are not ordinary login codes. Sign out after the password
+    // change so the user must request a fresh sign-in OTP.
+    await client.auth.signOut();
     return {
       ok: true,
-      message: data.message ?? 'Password updated. Sign in using your new password.',
+      message: 'Password updated successfully. Request a fresh six-digit sign-in code.',
     };
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };
