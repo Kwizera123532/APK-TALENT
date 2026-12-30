@@ -21,6 +21,14 @@ double_confirm_changes = true
 otp_length = 6
 otp_expiry = 300
 
+[auth.email.template.confirmation]
+subject = "Your TALENT UNBOUND verification code"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Your TALENT UNBOUND password reset code"
+content_path = "./supabase/templates/recovery.html"
+
 [functions.delete-account]
 verify_jwt = true
 
