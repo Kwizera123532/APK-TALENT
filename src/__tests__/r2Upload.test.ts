@@ -653,6 +653,7 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
       seenUrls.length = 0;
       const authRes = await fetchProductionPostsFromSupabase({
         accessToken: 'valid.jwt.token.value',
+        includeOwnNonPublic: true,
       });
       expect(authRes.ok).toBe(true);
       if (authRes.ok) {
