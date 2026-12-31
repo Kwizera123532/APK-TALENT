@@ -533,7 +533,9 @@ export function AuthScreen({
           >
             <div className="space-y-1 text-center">
               <h2 className="font-display text-xl font-bold text-[#12091c] dark:text-white">
-                {mode === 'signup'
+                {mode === 'verify-email'
+                  ? (isSw ? 'Thibitisha barua pepe' : 'Verify your email')
+                  : mode === 'signup'
                   ? createAccountLabel
                   : mode === 'verify-email'
                   ? 'Verify code'
@@ -548,7 +550,9 @@ export function AuthScreen({
                         : 'Set New Password'}
               </h2>
               <p className="text-xs text-[#4c3d61] dark:text-[#a89bb8]">
-                {mode === 'signup'
+                {mode === 'verify-email'
+                  ? (isSw ? 'Weka kodi ya tarakimu 6 tuliyotuma kwenye barua pepe yako.' : 'Enter the 6-digit code sent to your email address.')
+                  : mode === 'signup'
                   ? isSw
                     ? 'Unda akaunti yako kwa barua pepe na nenosiri.'
                     : 'Create your Talent Unbound account with email and password.'
