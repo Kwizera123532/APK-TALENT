@@ -23,15 +23,6 @@ function validEmail(value: unknown): value is string {
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
-}
-
 async function digest(email: string, code: string, secret: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",
@@ -160,28 +151,18 @@ Deno.serve(async (req) => {
         return json({ error: "Enter the exact 6-digit verification code from your email." }, 400);
       }
 
-      const { data: row, error: readError } = await admin
-        .from("tu_login_otps")
-        .select("code_hash, expires_at, attempts")
-        .eq("email", email)
-        .maybeSingle();
-      if (readError) throw readError;
-      if (!row || new Date(row.expires_at).getTime() <= Date.now()) {
-        return json({ error: "That verification code has expired. Request a new code." }, 400);
-      }
-      if (Number(row.attempts) >= 5) {
-        return json({ error: "Too many incorrect attempts. Request a new code." }, 429);
-      }
-
       const expected = await digest(email, token, serviceKey);
-      if (!timingSafeEqual(expected, String(row.code_hash ?? ""))) {
-        await admin.from("tu_login_otps")
-          .update({ attempts: Math.min(Number(row.attempts) + 1, 5) })
-          .eq("email", email);
-        return json({ error: "That code is incorrect. Check your newest email and try again." }, 400);
+      // Atomic compare-and-consume: concurrent verification requests cannot reuse one OTP.
+      const { data: consumed, error: consumeError } = await admin.rpc(
+        "tu_consume_login_otp",
+        { p_email: email, p_code_hash: expected },
+      );
+      if (consumeError) throw consumeError;
+      if (consumed !== true) {
+        return json({
+          error: "That code is invalid, expired, already used, or has reached the attempt limit. Request a new code if needed.",
+        }, 400);
       }
-
-      await admin.from("tu_login_otps").delete().eq("email", email);
 
       const { data: linkData, error: linkError } = await admin.auth.admin.generateLink({
         type: "magiclink",
