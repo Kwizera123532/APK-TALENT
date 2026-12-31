@@ -659,7 +659,7 @@ export function App() {
   };
 
   const handleVerifySignupOtp = async (input: { email: string; token: string }): Promise<{ error?: string }> => {
-    const res = await verifyEmailOtpWithSupabase(input);
+    const res = await verifyEmailOtpWithSupabase({ ...input, type: 'signup' });
     if (!res.ok || !res.session) return { error: res.error ?? 'Could not verify email code.' };
     const verifiedSession = res.session;
     setSupabaseAccessToken(res.accessToken ?? null);
