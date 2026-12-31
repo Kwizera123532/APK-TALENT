@@ -774,10 +774,23 @@ describe('Simple Signup, Email/Username Login & Resend Password Reset', () => {
     expect(fn).toContain('constantTimingWork');
     expect(fn).not.toContain('console.log(');
 
+    const loginFn = await readProjectFile('supabase/functions/tu-email-login/index.ts');
+    expect(loginFn).toContain('tu_consume_login_otp');
+    expect(loginFn).toContain('p_code_hash: expected');
+
     const resetFn = await readProjectFile('supabase/functions/tu-password-reset/index.ts');
-    expect(resetFn).toContain('timingSafeEqual');
+    expect(resetFn).toContain('tu_consume_password_reset_otp');
+    expect(resetFn).toContain('p_code_hash: expected');
     expect(resetFn).toContain('TALENT UNBOUND <noreply@grseirefugeesports.org>');
     expect(resetFn).toContain('sent.status === 429');
+
+    const atomicOtpSql = await readProjectFile(
+      'supabase/migrations/20261230200000_tu_atomic_email_otp_consumption.sql',
+    );
+    expect(atomicOtpSql).toContain('delete from public.tu_login_otps');
+    expect(atomicOtpSql).toContain('delete from public.tu_password_reset_otps');
+    expect(atomicOtpSql).toContain('revoke all on function public.tu_consume_login_otp(text, text) from public, anon, authenticated');
+    expect(atomicOtpSql).toContain('grant execute on function public.tu_consume_password_reset_otp(text, text) to service_role');
   });
 });
 
