@@ -211,9 +211,7 @@ export function FeedScreen({
     feedTab === 'foryou'
       ? ranked.map((r) => r.post)
       : feedTab === 'following'
-        ? unblocked.filter(
-            (p) => followedUids.includes(p.authorId) || p.authorId === currentUserId,
-          )
+        ? unblocked.filter((p) => followedUids.includes(p.authorId))
         : feedTab === 'friends'
           ? unblocked.filter(
               (p) =>
