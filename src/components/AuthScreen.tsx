@@ -23,7 +23,7 @@ import {
 import { LegalModal, type LegalDocType } from './LegalModals';
 import { PWAInstallButton } from './PWAInstallButton';
 
-export type AuthScreenMode = 'welcome' | 'signup' | 'login' | 'forgot' | 'recovery';
+export type AuthScreenMode = 'welcome' | 'signup' | 'verify-email' | 'login' | 'forgot' | 'recovery';
 
 interface AuthScreenProps {
   currentLanguage: AppLanguage;
@@ -34,10 +34,9 @@ interface AuthScreenProps {
     identifier: string;
     password: string;
   }) => Promise<{ error?: string }>;
-  onRegisterAccount: (data: {
-    email: string;
-    password: string;
-  }) => Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }>;
+  onRegisterAccount: (data: { email: string; password: string }) => Promise<{ error?: string; needsEmailConfirmation?: boolean; message?: string }>;
+  onVerifySignupOtp: (data: { email: string; token: string }) => Promise<{ error?: string }>;
+  onResendSignupOtp: (email: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onRequestPasswordResetCode?: (
     email: string,
   ) => Promise<{ ok: boolean; message?: string; error?: string }>;
@@ -63,6 +62,8 @@ export function AuthScreen({
   initialMode = 'welcome',
   onSelectLanguage,
   onRegisterAccount,
+  onVerifySignupOtp,
+  onResendSignupOtp,
   onLoginAccount,
   onRequestPasswordResetCode,
   onConfirmPasswordResetCode,
@@ -77,6 +78,7 @@ export function AuthScreen({
   const [mode, setMode] = useState<AuthScreenMode>(initialMode);
   const [forgotStep, setForgotStep] = useState<'email' | 'code'>('email');
   const [resetCode, setResetCode] = useState('');
+  const [signupCode, setSignupCode] = useState('');
   const [resendCooldownSec, setResendCooldownSec] = useState(0);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocType>(null);
@@ -191,11 +193,27 @@ export function AuthScreen({
             res.message ??
               'Account created! Please check your email to confirm your address before logging in.',
           );
-          switchMode('login', true);
+          setMode('verify-email');
+          setSignupCode('');
+          setResendCooldownSec(60);
         }
       } finally {
         setSubmitting(false);
       }
+      return;
+    }
+
+    if (mode === 'verify-email') {
+      const token = signupCode.replace(/\D/g, '').slice(0, 6);
+      if (token.length !== 6) {
+        setError(isSw ? 'Weka kodi kamili ya tarakimu 6.' : 'Enter the complete 6-digit code from your email.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        const res = await onVerifySignupOtp({ email: email.trim().toLowerCase(), token });
+        if (res.error) setError(res.error);
+      } finally { setSubmitting(false); }
       return;
     }
 
@@ -364,16 +382,16 @@ export function AuthScreen({
     setInfoMessage(null);
     const candidate = identifier.trim().toLowerCase();
     if (!isValidEmailInput(candidate)) {
-      setError('Enter your registered email address first to resend confirmation.');
+      setError('Enter your registered email address first to resend the code.');
       return;
     }
     setSubmitting(true);
     try {
       const res = await onResendVerification(candidate);
       if (res.ok) {
-        setInfoMessage(res.message ?? 'Verification email sent. Check your inbox.');
+        setInfoMessage(res.message ?? 'A 6-digit verification code has been sent to your inbox.');
       } else {
-        setError(res.error ?? 'Could not resend verification email.');
+        setError(res.error ?? 'Could not resend verification code.');
       }
     } finally {
       setSubmitting(false);
@@ -515,7 +533,9 @@ export function AuthScreen({
           >
             <div className="space-y-1 text-center">
               <h2 className="font-display text-xl font-bold text-[#12091c] dark:text-white">
-                {mode === 'signup'
+                {mode === 'verify-email'
+                  ? (isSw ? 'Thibitisha barua pepe' : 'Verify your email')
+                  : mode === 'signup'
                   ? createAccountLabel
                   : mode === 'login'
                     ? logInLabel
@@ -528,7 +548,9 @@ export function AuthScreen({
                         : 'Set New Password'}
               </h2>
               <p className="text-xs text-[#4c3d61] dark:text-[#a89bb8]">
-                {mode === 'signup'
+                {mode === 'verify-email'
+                  ? (isSw ? 'Weka kodi ya tarakimu 6 tuliyotuma kwenye barua pepe yako.' : 'Enter the 6-digit code sent to your email address.')
+                  : mode === 'signup'
                   ? isSw
                     ? 'Unda akaunti yako kwa barua pepe na nenosiri.'
                     : 'Create your Talent Unbound account with email and password.'
@@ -569,6 +591,14 @@ export function AuthScreen({
                   placeholder="you@example.com"
                   className="min-h-[48px] w-full rounded-xl border border-[#7B2CBF]/30 bg-[#f6f2fa] px-3.5 py-3 text-sm text-[#12091c] placeholder-[#7d6c92] outline-none transition focus:border-[#FF2D95] focus:bg-white dark:border-[#7B2CBF]/45 dark:bg-[#1A0F2E] dark:text-white dark:focus:bg-[#24153D]"
                 />
+              </div>
+            )}
+
+            {mode === 'verify-email' && (
+              <div>
+                <label htmlFor="tu-signup-otp" className="mb-1.5 block text-xs font-semibold text-[#3c2a54] dark:text-[#d8c9ea]">6-digit email verification code</label>
+                <input id="tu-signup-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required autoFocus value={signupCode} onChange={(e) => setSignupCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" className="min-h-[54px] w-full rounded-xl border border-[#7B2CBF]/35 bg-[#f6f2fa] px-3.5 py-3 text-center font-display text-2xl font-bold tracking-[0.55em] text-[#12091c] dark:bg-[#1A0F2E] dark:text-white" />
+                <p className="mt-1 text-[11px] text-[#6f5d85] dark:text-[#a89bb8]">{email}</p>
               </div>
             )}
 
@@ -802,6 +832,22 @@ export function AuthScreen({
                         : 'Update Password'}
             </button>
 
+            {mode === 'verify-email' && (
+              <div className="flex items-center justify-between pt-1 text-xs">
+                <button type="button" disabled={submitting || resendCooldownSec > 0} onClick={async () => {
+                  setSubmitting(true); setError(null);
+                  try {
+                    const result = await onResendSignupOtp(email.trim().toLowerCase());
+                    if (result.ok) { setResendCooldownSec(60); setInfoMessage(result.message ?? 'A new code was sent.'); }
+                    else setError(result.error ?? 'Could not resend code.');
+                  } finally { setSubmitting(false); }
+                }} className="font-semibold text-[#7B2CBF] disabled:opacity-50">
+                  {resendCooldownSec > 0 ? 'Resend code (' + resendCooldownSec + 's)' : 'Resend code'}
+                </button>
+                <span>Expires in 1 hour</span>
+              </div>
+            )}
+
             {mode === 'login' && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
                 <button
@@ -823,7 +869,7 @@ export function AuthScreen({
                     onClick={() => void handleResendConfirmation()}
                     className="font-semibold text-[#4c3d61] hover:underline dark:text-[#a89bb8] dark:hover:text-white disabled:opacity-50 cursor-pointer"
                   >
-                    {isSw ? 'Tuma tena uthibitisho' : 'Resend confirmation'}
+                    {isSw ? 'Tuma tena kodi' : 'Resend code'}
                   </button>
                 )}
               </div>

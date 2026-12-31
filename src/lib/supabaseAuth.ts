@@ -385,7 +385,7 @@ export async function signUpWithSupabase(
           display_name: displayName,
           handle,
         },
-        emailRedirectTo: getSafeAuthRedirectUrl(),
+        
       },
     });
 
@@ -596,7 +596,7 @@ export async function sendEmailOtpWithSupabase(
       email: normalized,
       options: {
         shouldCreateUser: options?.shouldCreateUser ?? false,
-        emailRedirectTo: getSafeAuthRedirectUrl(),
+
       },
     });
     if (error) {
@@ -617,7 +617,7 @@ export async function sendEmailOtpWithSupabase(
  * server-verified role state from public.tu_user_roles.
  */
 export async function verifyEmailOtpWithSupabase(
-  input: { email: string; token: string },
+  input: { email: string; token: string; type?: 'signup' | 'email' },
   deps?: { client?: SupabaseClient | null },
 ): Promise<SupabaseAuthResult> {
   const email = input.email.trim().toLowerCase();
@@ -642,7 +642,7 @@ export async function verifyEmailOtpWithSupabase(
     const { data, error } = await client.auth.verifyOtp({
       email,
       token,
-      type: 'email',
+      type: input.type ?? 'email',
     });
     if (error) {
       return { ok: false, error: mapSupabaseAuthError(error) };
@@ -696,12 +696,12 @@ export async function resendVerificationEmail(
     const { error } = await client.auth.resend({
       type: 'signup',
       email: normalized,
-      options: { emailRedirectTo: getSafeAuthRedirectUrl() },
+      
     });
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
     return {
       ok: true,
-      message: 'Verification email sent. Check your inbox and spam folder.',
+      message: 'A 6-digit verification code has been sent. Check your inbox and spam folder.',
     };
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };
