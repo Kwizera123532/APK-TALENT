@@ -33,17 +33,6 @@ async function digest(email: string, code: string, secret: string) {
   return [...new Uint8Array(signature)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
-function timingSafeEqual(a: string, b: string): boolean {
-  const bytesA = encoder.encode(a);
-  const bytesB = encoder.encode(b);
-  if (bytesA.length !== bytesB.length) return false;
-  let diff = 0;
-  for (let i = 0; i < bytesA.length; i += 1) {
-    diff |= bytesA[i] ^ bytesB[i];
-  }
-  return diff === 0;
-}
-
 function newCode() {
   const limit = Math.floor(0x1_0000_0000 / 1_000_000) * 1_000_000;
   const word = new Uint32Array(1);
@@ -141,35 +130,24 @@ Deno.serve(async (req) => {
         return json({ error: "New password must be between 8 and 128 characters." }, 400);
       }
 
-      const { data: row, error: readError } = await admin
-        .from("tu_password_reset_otps")
-        .select("code_hash, expires_at, attempts")
-        .eq("email", email)
-        .maybeSingle();
-      if (readError) throw readError;
-      if (!row || new Date(row.expires_at).getTime() <= Date.now()) {
-        return json({ error: "That code has expired. Request a new one." }, 400);
-      }
-      if (row.attempts >= 5) {
-        return json({ error: "Too many incorrect attempts. Request a new code." }, 429);
-      }
-
-      const expected = await digest(email, token, serviceKey);
-      if (!timingSafeEqual(expected, String(row.code_hash ?? ""))) {
-        await admin.from("tu_password_reset_otps")
-          .update({ attempts: Math.min(Number(row.attempts) + 1, 5) })
-          .eq("email", email);
-        return json({ error: "That code is incorrect. Check your email and try again." }, 400);
-      }
-
       const { data: userId, error: userError } = await admin.rpc(
         "tu_auth_user_id_by_email",
         { p_email: email },
       );
       if (userError) throw userError;
-      if (!userId) {
-        await admin.from("tu_password_reset_otps").delete().eq("email", email);
-        return json({ error: genericMessage }, 400);
+      if (!userId) return json({ error: genericMessage }, 400);
+
+      const expected = await digest(email, token, serviceKey);
+      // Consume the reset OTP atomically before changing credentials; only one request can win.
+      const { data: consumed, error: consumeError } = await admin.rpc(
+        "tu_consume_password_reset_otp",
+        { p_email: email, p_code_hash: expected },
+      );
+      if (consumeError) throw consumeError;
+      if (consumed !== true) {
+        return json({
+          error: "That code is invalid, expired, already used, or has reached the attempt limit. Request a new code if needed.",
+        }, 400);
       }
 
       const { error: updateError } = await admin.auth.admin.updateUserById(userId, {
@@ -177,8 +155,6 @@ Deno.serve(async (req) => {
         email_confirm: true,
       });
       if (updateError) throw updateError;
-
-      await admin.from("tu_password_reset_otps").delete().eq("email", email);
       return json({ ok: true, message: "Password updated successfully. Log in with your new password." });
     }
 
