@@ -617,7 +617,7 @@ export async function sendEmailOtpWithSupabase(
  * server-verified role state from public.tu_user_roles.
  */
 export async function verifyEmailOtpWithSupabase(
-  input: { email: string; token: string },
+  input: { email: string; token: string; type?: 'signup' | 'email' },
   deps?: { client?: SupabaseClient | null },
 ): Promise<SupabaseAuthResult> {
   const email = input.email.trim().toLowerCase();
@@ -642,7 +642,7 @@ export async function verifyEmailOtpWithSupabase(
     const { data, error } = await client.auth.verifyOtp({
       email,
       token,
-      type: 'signup',
+      type: input.type ?? 'email',
     });
     if (error) {
       return { ok: false, error: mapSupabaseAuthError(error) };
