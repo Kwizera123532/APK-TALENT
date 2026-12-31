@@ -445,7 +445,7 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
     expect(merged[0]?.caption).toBe('Fresh post updated');
   });
 
-  it('sends Bearer JWT on authenticated feed fetches and falls back to anon public on 401', async () => {
+  it('loads the public feed first, then falls back to public-only after an expired authenticated request', async () => {
     const procEnv = (
       globalThis as unknown as { process?: { env: Record<string, string | undefined> } }
     ).process?.env;
@@ -461,7 +461,7 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
       callCount += 1;
       const headers = (init?.headers ?? {}) as Record<string, string>;
       seenCalls.push({ url: String(input), auth: headers.Authorization });
-      if (callCount === 1) {
+      if (callCount === 2) {
         return new Response(JSON.stringify({ message: 'JWT expired' }), { status: 401 });
       }
       return new Response(
@@ -490,14 +490,17 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
         expect(res.posts.length).toBe(1);
         expect(res.posts[0]?.id).toBe('pub-1');
       }
-      expect(seenCalls.length).toBe(2);
-      expect(seenCalls[0]?.auth).toBe('Bearer expired.jwt.token.value');
-      expect(seenCalls[0]?.url).toContain('moderation_status.eq.ACTIVE');
-      expect(seenCalls[0]?.url).not.toContain('visibility=eq.public');
-      expect(seenCalls[1]?.auth).toBeUndefined();
-      expect(seenCalls[1]?.url).toContain('visibility=eq.public');
-      expect(seenCalls[1]?.url).not.toContain('moderation_status');
-      expect(seenCalls[1]?.url).not.toContain('removed_by_moderation');
+      expect(seenCalls.length).toBe(3);
+      expect(seenCalls[0]?.auth).toBeUndefined();
+      expect(seenCalls[0]?.url).toContain('visibility=eq.public');
+      expect(seenCalls[0]?.url).not.toContain('moderation_status');
+      expect(seenCalls[1]?.auth).toBe('Bearer expired.jwt.token.value');
+      expect(seenCalls[1]?.url).toContain('moderation_status.eq.ACTIVE');
+      expect(seenCalls[1]?.url).not.toContain('visibility=eq.public');
+      expect(seenCalls[2]?.auth).toBeUndefined();
+      expect(seenCalls[2]?.url).toContain('visibility=eq.public');
+      expect(seenCalls[2]?.url).not.toContain('moderation_status');
+      expect(seenCalls[2]?.url).not.toContain('removed_by_moderation');
     } finally {
       globalThis.fetch = prevFetch;
       if (procEnv) {
@@ -655,11 +658,14 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
       if (authRes.ok) {
         expect(authRes.posts.map((p) => p.id).join(',')).toBe('live-active-1');
       }
-      expect(seenUrls.length).toBe(3);
-      expect(seenUrls[0]).toContain('moderation_status.eq.ACTIVE');
-      expect(seenUrls[1]).toContain('removed_by_moderation');
-      expect(seenUrls[2]).not.toContain('moderation_status');
-      expect(seenUrls[2]).not.toContain('removed_by_moderation');
+      expect(seenUrls.length).toBe(4);
+      expect(seenUrls[0]).toContain('visibility=eq.public');
+      expect(seenUrls[0]).not.toContain('moderation_status');
+      expect(seenUrls[1]).toContain('moderation_status.eq.ACTIVE');
+      expect(seenUrls[2]).toContain('removed_by_moderation');
+      expect(seenUrls[3]).toContain('visibility=eq.public');
+      expect(seenUrls[3]).not.toContain('moderation_status');
+      expect(seenUrls[3]).not.toContain('removed_by_moderation');
 
       const mappedRemoved = mapTuPostRowToSocialPost({
         id: 'mod-1',
@@ -676,6 +682,64 @@ describe('Private Cloudflare R2 Limits & Security (tu-r2-media)', () => {
         removed_at: '2026-12-30T00:00:00Z',
       });
       expect(mappedRemovedAt.removedByModeration).toBe(true);
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (procEnv) {
+        if (prevEnvKey === undefined) {
+          delete procEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
+        } else {
+          procEnv.VITE_SUPABASE_PUBLISHABLE_KEY = prevEnvKey;
+        }
+      }
+    }
+  });
+
+  it('keeps already-loaded public posts when authenticated RLS is denied on tu_follows', async () => {
+    const procEnv = (
+      globalThis as unknown as { process?: { env: Record<string, string | undefined> } }
+    ).process?.env;
+    const prevFetch = globalThis.fetch;
+    const prevEnvKey = procEnv?.VITE_SUPABASE_PUBLISHABLE_KEY;
+    if (procEnv) {
+      procEnv.VITE_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test_key_1234567890';
+    }
+    const seenCalls: Array<{ url: string; auth?: string }> = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      seenCalls.push({ url: String(input), auth: headers.Authorization });
+      if (!headers.Authorization) {
+        return new Response(
+          JSON.stringify([{
+            id: 'public-before-follows',
+            author_id: 'creator-1',
+            caption: 'Public video survives follow RLS failure',
+            media_type: 'TEXT',
+            visibility: 'public',
+            created_at: '2026-12-30T10:00:00Z',
+          }]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ code: '42501', message: 'permission denied for table tu_follows' }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    try {
+      const res = await fetchProductionPostsFromSupabase({
+        accessToken: 'valid.jwt.token.value',
+        includeOwnNonPublic: true,
+      });
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.posts.map((post) => post.id).join(',')).toBe('public-before-follows');
+      }
+      expect(seenCalls.length).toBe(2);
+      expect(seenCalls[0]?.auth).toBeUndefined();
+      expect(seenCalls[0]?.url).toContain('visibility=eq.public');
+      expect(seenCalls[1]?.auth).toBe('Bearer valid.jwt.token.value');
     } finally {
       globalThis.fetch = prevFetch;
       if (procEnv) {
