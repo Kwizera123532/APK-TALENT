@@ -429,7 +429,7 @@ jobs:
       - name: Upload signed AAB and installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: talent-unbound-android-release-${{ inputs.version_name || '1.0.5' }}-${{ inputs.version_code || '6' }}
+          name: talent-unbound-android-release-${{ inputs.version_name || '1.0.6' }}-${{ inputs.version_code || '7' }}
           path: |
             android/app/build/outputs/bundle/release/app-release.aab
             android/app/build/outputs/apk/release/app-release.apk
