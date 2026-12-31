@@ -537,8 +537,6 @@ export function AuthScreen({
                   ? (isSw ? 'Thibitisha barua pepe' : 'Verify your email')
                   : mode === 'signup'
                   ? createAccountLabel
-                  : mode === 'verify-email'
-                  ? 'Verify code'
                   : mode === 'login'
                     ? logInLabel
                     : mode === 'forgot'
