@@ -596,7 +596,7 @@ export async function sendEmailOtpWithSupabase(
       email: normalized,
       options: {
         shouldCreateUser: options?.shouldCreateUser ?? false,
-        emailRedirectTo: getSafeAuthRedirectUrl(),
+
       },
     });
     if (error) {
@@ -701,7 +701,7 @@ export async function resendVerificationEmail(
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
     return {
       ok: true,
-      message: 'Verification email sent. Check your inbox and spam folder.',
+      message: 'A 6-digit verification code has been sent. Check your inbox and spam folder.',
     };
   } catch (err) {
     return { ok: false, error: mapSupabaseAuthError(err) };
