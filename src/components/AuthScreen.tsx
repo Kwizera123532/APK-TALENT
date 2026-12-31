@@ -382,16 +382,16 @@ export function AuthScreen({
     setInfoMessage(null);
     const candidate = identifier.trim().toLowerCase();
     if (!isValidEmailInput(candidate)) {
-      setError('Enter your registered email address first to resend confirmation.');
+      setError('Enter your registered email address first to resend the code.');
       return;
     }
     setSubmitting(true);
     try {
       const res = await onResendVerification(candidate);
       if (res.ok) {
-        setInfoMessage(res.message ?? 'Verification email sent. Check your inbox.');
+        setInfoMessage(res.message ?? 'A 6-digit verification code has been sent to your inbox.');
       } else {
-        setError(res.error ?? 'Could not resend verification email.');
+        setError(res.error ?? 'Could not resend verification code.');
       }
     } finally {
       setSubmitting(false);
@@ -867,7 +867,7 @@ export function AuthScreen({
                     onClick={() => void handleResendConfirmation()}
                     className="font-semibold text-[#4c3d61] hover:underline dark:text-[#a89bb8] dark:hover:text-white disabled:opacity-50 cursor-pointer"
                   >
-                    {isSw ? 'Tuma tena uthibitisho' : 'Resend confirmation'}
+                    {isSw ? 'Tuma tena kodi' : 'Resend code'}
                   </button>
                 )}
               </div>
