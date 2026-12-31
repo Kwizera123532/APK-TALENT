@@ -1655,6 +1655,8 @@ export function App() {
                 initialMode={showPasswordRecovery ? 'recovery' : authMode}
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
+                onVerifySignupOtp={handleVerifySignupOtp}
+                onResendSignupOtp={handleResendSignupOtp}
                 onLoginAccount={handleLoginAccount}
                 onRequestPasswordResetCode={handleRequestPasswordResetCode}
                 onConfirmPasswordResetCode={handleConfirmPasswordResetCode}
