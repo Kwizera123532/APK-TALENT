@@ -385,7 +385,7 @@ export async function signUpWithSupabase(
           display_name: displayName,
           handle,
         },
-        emailRedirectTo: getSafeAuthRedirectUrl(),
+        
       },
     });
 
@@ -642,7 +642,7 @@ export async function verifyEmailOtpWithSupabase(
     const { data, error } = await client.auth.verifyOtp({
       email,
       token,
-      type: 'email',
+      type: 'signup',
     });
     if (error) {
       return { ok: false, error: mapSupabaseAuthError(error) };
@@ -696,7 +696,7 @@ export async function resendVerificationEmail(
     const { error } = await client.auth.resend({
       type: 'signup',
       email: normalized,
-      options: { emailRedirectTo: getSafeAuthRedirectUrl() },
+      
     });
     if (error) return { ok: false, error: mapSupabaseAuthError(error) };
     return {
