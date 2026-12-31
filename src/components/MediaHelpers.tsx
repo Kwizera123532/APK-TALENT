@@ -1,5 +1,5 @@
 import { BadgeCheck, CircleDollarSign } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { OFFICIAL_APP_ICON } from '../types/talent';
 import {
   getCachedSignedPlaybackUrl,
@@ -151,6 +151,7 @@ export function PostMediaGraphic({
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [retriedRefresh, setRetriedRefresh] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [signedMediaUrl, setSignedMediaUrl] = useState<string | null>(() =>
     mediaKey ? getCachedSignedPlaybackUrl(mediaKey) : null,
   );
@@ -221,6 +222,31 @@ export function PostMediaGraphic({
     signedThumbUrl && isSafeHttpUrl(signedThumbUrl) ? signedThumbUrl : undefined;
   const src =
     (mediaKey ? safeSignedUrl : safeDirectUrl) || resolveBundledDrawable(localDrawableKey);
+  const shouldPlay = isActive && !paused;
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    // Inactive slides are muted and paused before another slide can produce audio.
+    video.muted = muted || !isActive;
+    if (!shouldPlay) {
+      video.pause();
+      return;
+    }
+    void video.play().catch(() => {
+      // Autoplay may be blocked until the first user gesture; keep the feed responsive.
+    });
+  }, [isActive, muted, paused, shouldPlay, src, mediaType]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    return () => {
+      if (!video) return;
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    };
+  }, [src]);
 
   if (mediaKey && !safeSignedUrl && !failed) {
     return (
@@ -301,8 +327,6 @@ export function PostMediaGraphic({
     setFailed(true);
   };
 
-  const shouldPlay = isActive && !paused;
-
   if (isPlayableVideo) {
     const videoEl = (
       <video
@@ -310,17 +334,10 @@ export function PostMediaGraphic({
         poster={safeThumbUrl}
         autoPlay={shouldPlay}
         loop
-        muted={muted}
+        muted={muted || !isActive}
         playsInline
         preload={preload}
-        ref={(el) => {
-          if (!el) return;
-          if (!shouldPlay) {
-            el.pause();
-          } else {
-            el.play().catch(() => {});
-          }
-        }}
+        ref={videoRef}
         onError={handleVideoError}
         className={`object-cover object-center pointer-events-none select-none ${className}`}
       />

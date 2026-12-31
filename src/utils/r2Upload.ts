@@ -624,8 +624,46 @@ export async function fetchProductionPostsFromSupabase(options?: {
         return { ok: true, posts };
       }
 
-      lastStatus = res.status;
       const errInfo = await readErrorDetail(res);
+
+      // A broken/missing follow-table grant can make the authenticated tu_posts
+      // RLS policy fail while evaluating its visibility subquery. Preserve the
+      // public feed by retrying only public columns as anon; RLS still limits
+      // the fallback to public, active posts.
+      const isFollowDependencyDenied =
+        res.status === 403 &&
+        /tu_follows/i.test(`${errInfo.code} ${errInfo.detail}`);
+      if (isFollowDependencyDenied) {
+        console.warn(
+          '[Talent Unbound] tu_follows permission blocked the authenticated feed query; retrying public-only feed.',
+          errInfo.code,
+          errInfo.detail,
+        );
+        const publicFallback = await executeFetch(null, false, PUBLIC_TU_POST_COLUMNS, '');
+        if (publicFallback.ok) {
+          const fallbackRows = (await publicFallback.json()) as unknown;
+          const fallbackPosts = Array.isArray(fallbackRows)
+            ? fallbackRows
+                .filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object'))
+                .map(mapTuPostRowToSocialPost)
+                .filter(
+                  (post) =>
+                    Boolean(post.id) &&
+                    !post.removedByModeration &&
+                    post.visibility === 'public' &&
+                    (!post.mediaKey || post.mediaVerified),
+                )
+            : [];
+          return { ok: true, posts: fallbackPosts };
+        }
+        const fallbackError = await readErrorDetail(publicFallback);
+        lastStatus = publicFallback.status;
+        lastDetail = fallbackError.detail || errInfo.detail;
+        lastCode = fallbackError.code || errInfo.code;
+        break;
+      }
+
+      lastStatus = res.status;
       lastDetail = errInfo.detail;
       lastCode = errInfo.code;
 

@@ -149,6 +149,10 @@ export function FeedScreen({
   const [sheetDragY, setSheetDragY] = useState(0);
   const sheetDragStartRef = useRef<number | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const tapTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tapTargetPostRef = useRef<string | null>(null);
+  const heartTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [heartAnimationPostId, setHeartAnimationPostId] = useState<string | null>(null);
 
   const sourcePosts: SocialPost[] =
     isOnline || posts.length > 0
@@ -207,9 +211,7 @@ export function FeedScreen({
     feedTab === 'foryou'
       ? ranked.map((r) => r.post)
       : feedTab === 'following'
-        ? unblocked.filter(
-            (p) => followedUids.includes(p.authorId) || p.authorId === currentUserId,
-          )
+        ? unblocked.filter((p) => followedUids.includes(p.authorId))
         : feedTab === 'friends'
           ? unblocked.filter(
               (p) =>
@@ -219,7 +221,8 @@ export function FeedScreen({
             )
           : unblocked;
 
-  const rawDisplayPosts = filteredPosts.length > 0 ? filteredPosts : unblocked;
+  // An empty Following/Friends result must stay empty; never fall back to For You content.
+  const rawDisplayPosts = filteredPosts;
   const displayPosts =
     pinnedTopPostId && feedTab === 'foryou'
       ? (() => {
@@ -232,6 +235,7 @@ export function FeedScreen({
     cachedOfflinePosts.filter((p) => p.savedOffline).map((p) => p.postId),
   );
   const activeLive = liveStreams.find((s) => s.status === 'LIVE');
+  const displayPostsKey = displayPosts.map((post) => post.id).join('|');
 
   useEffect(() => {
     if (!resetSignal) return;
@@ -239,6 +243,11 @@ export function FeedScreen({
     setActiveSlideIndex(0);
     scrollerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [resetSignal]);
+
+  useEffect(() => {
+    setActiveSlideIndex(0);
+    scrollerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+  }, [feedTab]);
 
   useEffect(() => {
     const root = scrollerRef.current;
@@ -267,10 +276,44 @@ export function FeedScreen({
     );
     slides.forEach((s) => observer.observe(s));
     return () => observer.disconnect();
-  }, [displayPosts.length, feedTab]);
+  }, [displayPostsKey, feedTab]);
+
+  const handleMediaTap = (postId: string) => {
+    if (tapTimeoutRef.current && tapTargetPostRef.current === postId) {
+      clearTimeout(tapTimeoutRef.current);
+      tapTimeoutRef.current = null;
+      tapTargetPostRef.current = null;
+      if (!likedPostIds.includes(postId)) onLikePost(postId);
+      setHeartAnimationPostId(postId);
+      if (heartTimeoutRef.current) clearTimeout(heartTimeoutRef.current);
+      heartTimeoutRef.current = setTimeout(() => {
+        setHeartAnimationPostId(null);
+        heartTimeoutRef.current = null;
+      }, 700);
+      return;
+    }
+
+    if (tapTimeoutRef.current) {
+      clearTimeout(tapTimeoutRef.current);
+      tapTimeoutRef.current = null;
+      tapTargetPostRef.current = null;
+    }
+
+    tapTargetPostRef.current = postId;
+    tapTimeoutRef.current = setTimeout(() => {
+      setPausedPostIds((prev) => ({ ...prev, [postId]: !prev[postId] }));
+      tapTimeoutRef.current = null;
+      tapTargetPostRef.current = null;
+    }, 260);
+  };
+
+  useEffect(() => () => {
+    if (tapTimeoutRef.current) clearTimeout(tapTimeoutRef.current);
+    if (heartTimeoutRef.current) clearTimeout(heartTimeoutRef.current);
+  }, []);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-black text-white select-none">
+    <div className="relative h-full min-h-0 w-full overflow-hidden bg-black text-white select-none">
       {/* Top Floating TikTok Overlay Header (safe-area below selfie camera/notch; pointer-events pass through except buttons) */}
       <div className="tu-safe-top-bar pointer-events-none fixed inset-x-0 top-0 z-20 bg-gradient-to-b from-black/85 via-black/40 to-transparent pb-5 min-[601px]:absolute">
         <div className="tu-feed-overlay-frame">
@@ -393,9 +436,21 @@ export function FeedScreen({
       </div>
 
       {/* Vertical Full-Screen Snap Feed */}
-      <div ref={scrollerRef} className="tu-feed-scroller no-scrollbar">
+      <div
+        ref={scrollerRef}
+        className="tu-feed-scroller no-scrollbar"
+        onScroll={(event) => {
+          const node = event.currentTarget;
+          const pageHeight = Math.max(1, node.clientHeight);
+          const nextIndex = Math.max(
+            0,
+            Math.min(displayPosts.length - 1, Math.round(node.scrollTop / pageHeight)),
+          );
+          setActiveSlideIndex((current) => current === nextIndex ? current : nextIndex);
+        }}
+      >
         {displayPosts.length === 0 ? (
-          <div className="flex h-full w-full flex-col items-center justify-center px-6 pt-24 pb-[calc(var(--tu-nav-total)+24px)] text-center">
+          <div className="flex h-full min-h-full w-full flex-[0_0_100%] flex-col items-center justify-center px-6 pt-24 pb-[calc(var(--tu-nav-total)+24px)] text-center">
             <div className="mb-4 h-20 w-20 overflow-hidden rounded-[22px] border border-[#ff2aa3]/55 bg-black p-0.5 tu-glow-icon">
               <img
                 src="/pwa-192x192.png"
@@ -410,7 +465,7 @@ export function FeedScreen({
                   {preferredLanguage === 'sw' ? 'Inapakia video...' : 'Loading feed...'}
                 </p>
               </>
-            ) : feedError ? (
+            ) : feedError && feedTab === 'foryou' ? (
               <>
                 <p className="font-display text-xl font-extrabold text-white">
                   {preferredLanguage === 'sw' ? 'Feed haijafunguka' : 'Could not load feed'}
@@ -431,16 +486,28 @@ export function FeedScreen({
             ) : (
               <>
                 <p className="font-display text-xl font-extrabold text-white">
-                  {preferredLanguage === 'sw' ? 'Hakuna video bado' : 'No videos yet'}
+                  {feedTab === 'following'
+                    ? preferredLanguage === 'sw' ? 'Bado hujafuata creator' : 'No videos from creators you follow yet'
+                    : feedTab === 'friends'
+                      ? preferredLanguage === 'sw' ? 'Hakuna video za marafiki bado' : 'No friends videos yet'
+                      : preferredLanguage === 'sw' ? 'Hakuna video bado' : 'No videos yet'}
                 </p>
                 <p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-[#a89bb8]">
-                  {isGuest
+                  {feedTab === 'following'
                     ? preferredLanguage === 'sw'
-                      ? 'Unda akaunti yako halisi na uwe wa kwanza kuchapisha video kwenye Talent Unbound.'
-                      : 'Create your real account and be the first to publish on Talent Unbound.'
-                    : preferredLanguage === 'sw'
-                      ? 'Bonyeza kitufe cha + hapa chini kuchapisha video yako ya kwanza.'
-                      : 'Tap the + button below to publish your first video.'}
+                      ? 'Video kutoka kwa creators unaowafuata zitaonekana hapa.'
+                      : 'Videos from creators you follow will appear here.'
+                    : feedTab === 'friends'
+                      ? preferredLanguage === 'sw'
+                        ? 'Video za marafiki zako zitaonekana hapa.'
+                        : 'Videos from your friends will appear here.'
+                      : isGuest
+                        ? preferredLanguage === 'sw'
+                          ? 'Unda akaunti yako halisi na uwe wa kwanza kuchapisha video kwenye Talent Unbound.'
+                          : 'Create your real account and be the first to publish on Talent Unbound.'
+                        : preferredLanguage === 'sw'
+                          ? 'Bonyeza kitufe cha + hapa chini kuchapisha video yako ya kwanza.'
+                          : 'Tap the + button below to publish your first video.'}
                 </p>
                 <div className="mt-5 flex w-full max-w-[260px] flex-col gap-2.5">
                   {isGuest && onOpenAuth ? (
@@ -494,11 +561,12 @@ export function FeedScreen({
             const isSaved = savedSet.has(post.id);
             const isSlideActive = idx === activeSlideIndex;
             const slidePreload: 'none' | 'metadata' | 'auto' =
-              idx === activeSlideIndex
+              idx === activeSlideIndex || idx === activeSlideIndex + 1
                 ? 'auto'
-                : idx === activeSlideIndex + 1
-                  ? 'metadata'
-                  : 'none';
+                : 'none';
+            // Keep only the active slide and its immediate neighbours mounted.
+            // This preloads the next video and releases distant media players.
+            const shouldMountMedia = Math.abs(idx - activeSlideIndex) <= 1;
             const hashtags =
               post.hashtags && post.hashtags.length > 0
                 ? post.hashtags
@@ -513,30 +581,34 @@ export function FeedScreen({
                 {/* Full-Bleed Media (tap to pause/resume; 9:16 centered with blurred sides on wide screens) */}
                 <button
                   type="button"
-                  onClick={() =>
-                    setPausedPostIds((prev) => ({
-                      ...prev,
-                      [post.id]: !prev[post.id],
-                    }))
-                  }
-                  className="block h-full w-full cursor-pointer text-left"
+                  onClick={() => handleMediaTap(post.id)}
+                  className="relative block h-full w-full cursor-pointer text-left"
                   aria-label={pausedPostIds[post.id] ? 'Resume video' : 'Pause video'}
                 >
-                  <PostMediaGraphic
-                    mediaUrl={post.mediaUrl}
-                    mediaKey={post.mediaKey ?? null}
-                    thumbnailKey={post.thumbnailKey ?? null}
-                    accessToken={supabaseAccessToken}
-                    localDrawableKey={post.localDrawableKey}
-                    alt={post.caption}
-                    mediaType={post.mediaType}
-                    muted={isMuted}
-                    paused={Boolean(pausedPostIds[post.id])}
-                    isActive={isSlideActive}
-                    preload={slidePreload}
-                    ambientBackdrop
-                    className="h-full w-full object-cover object-center"
-                  />
+                  {shouldMountMedia ? (
+                    <PostMediaGraphic
+                      mediaUrl={post.mediaUrl}
+                      mediaKey={post.mediaKey ?? null}
+                      thumbnailKey={post.thumbnailKey ?? null}
+                      accessToken={supabaseAccessToken}
+                      localDrawableKey={post.localDrawableKey}
+                      alt={post.caption}
+                      mediaType={post.mediaType}
+                      muted={isMuted}
+                      paused={Boolean(pausedPostIds[post.id])}
+                      isActive={isSlideActive}
+                      preload={slidePreload}
+                      ambientBackdrop
+                      className="h-full w-full object-cover object-center"
+                    />
+                  ) : (
+                    <span className="block h-full w-full bg-black" aria-hidden="true" />
+                  )}
+                  {heartAnimationPostId === post.id && (
+                    <span className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                      <Heart className="h-24 w-24 animate-tu-heart-pop fill-[#ec008c] text-[#ec008c] drop-shadow-lg" />
+                    </span>
+                  )}
                   {pausedPostIds[post.id] && (
                     <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20">
                       <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 backdrop-blur-sm border border-white/20">
