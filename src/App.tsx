@@ -122,6 +122,7 @@ import {
   signInWithEmailOrUsernameWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
+  verifyEmailOtpWithSupabase,
   updateRecoveredPasswordWithSupabase,
 } from './lib/supabaseAuth';
 import {
@@ -655,6 +656,30 @@ export function App() {
       return next;
     });
     return {};
+  };
+
+  const handleVerifySignupOtp = async (input: { email: string; token: string }): Promise<{ error?: string }> => {
+    const res = await verifyEmailOtpWithSupabase(input);
+    if (!res.ok || !res.session) return { error: res.error ?? 'Could not verify email code.' };
+    const verifiedSession = res.session;
+    setSupabaseAccessToken(res.accessToken ?? null);
+    setAuthAssuranceLevel(res.assuranceLevel ?? 'unknown');
+    setAuthPromptOpen(false);
+    setTwoFactorUnlocked(true);
+    setStore((prev) => bootstrapSession(prev, verifiedSession, true, res.preferredHandle, {
+      verifiedBootstrapRole: res.roleState?.role ?? 'CREATOR',
+      verifiedCreator: res.roleState?.verifiedCreator ?? false,
+      suspended: res.roleState?.suspended ?? false,
+      syncServerRole: true,
+    }));
+    return {};
+  };
+
+  const handleResendSignupOtp = async (email: string) => {
+    const client = getSupabaseClient();
+    if (!client) return { ok: false, error: getSupabaseAuthConfigError() ?? 'Supabase Auth unavailable.' };
+    const { error } = await client.auth.resend({ type: 'signup', email: email.trim().toLowerCase() });
+    return error ? { ok: false, error: 'Could not resend code. Please wait and try again.' } : { ok: true, message: 'A fresh 6-digit code has been sent.' };
   };
 
   const handleLoginAccount = async (input: {
@@ -1274,6 +1299,8 @@ export function App() {
                 initialMode={showPasswordRecovery ? 'recovery' : authMode}
                 onSelectLanguage={setLanguage}
                 onRegisterAccount={handleRegisterAccount}
+                onVerifySignupOtp={handleVerifySignupOtp}
+                onResendSignupOtp={handleResendSignupOtp}
                 onLoginAccount={handleLoginAccount}
                 onRequestPasswordResetCode={handleRequestPasswordResetCode}
                 onConfirmPasswordResetCode={handleConfirmPasswordResetCode}
