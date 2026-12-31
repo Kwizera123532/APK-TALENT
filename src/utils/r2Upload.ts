@@ -578,7 +578,41 @@ export async function fetchProductionPostsFromSupabase(options?: {
     }
   };
 
+  const mapFeedRows = (rows: unknown, allowNonPublic: boolean): SocialPost[] =>
+    Array.isArray(rows)
+      ? rows
+          .filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object'))
+          .map(mapTuPostRowToSocialPost)
+          .filter(
+            (post) =>
+              Boolean(post.id) &&
+              !post.removedByModeration &&
+              (allowNonPublic || post.visibility === 'public') &&
+              (!post.mediaKey || post.mediaVerified),
+          )
+      : [];
+
   try {
+    // Fetch the public feed first with the guest-safe column list. This request
+    // does not evaluate authenticated follow-visibility subqueries, so a broken
+    // tu_follows permission can never prevent public videos from appearing.
+    let publicFeedPosts: SocialPost[] | null = null;
+    const publicFeedResponse = await executeFetch(null, false, PUBLIC_TU_POST_COLUMNS, '');
+    if (publicFeedResponse.ok) {
+      publicFeedPosts = mapFeedRows(await publicFeedResponse.json(), false);
+      if (!useAuth || !includeNonPublic) {
+        return { ok: true, posts: publicFeedPosts };
+      }
+    } else {
+      const publicFeedError = await readErrorDetail(publicFeedResponse);
+      console.warn(
+        '[Talent Unbound] Public feed request failed; trying authenticated feed request.',
+        publicFeedResponse.status,
+        publicFeedError.code,
+        publicFeedError.detail,
+      );
+    }
+
     let activeJwt: string | null = useAuth ? cleanJwt : null;
     let activeNonPublic = includeNonPublic;
     let lastStatus = 0;
@@ -607,21 +641,18 @@ export async function fetchProductionPostsFromSupabase(options?: {
       }
 
       if (res.ok) {
-        const rows = (await res.json()) as unknown;
-        if (!Array.isArray(rows)) {
-          return { ok: true, posts: [] };
+        const authenticatedPosts = mapFeedRows(await res.json(), activeNonPublic);
+        if (!publicFeedPosts) {
+          return { ok: true, posts: authenticatedPosts };
         }
-        const posts = rows
-          .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
-          .map(mapTuPostRowToSocialPost)
-          .filter(
-            (p) =>
-              Boolean(p.id) &&
-              !p.removedByModeration &&
-              (activeNonPublic || p.visibility === 'public') &&
-              (!p.mediaKey || p.mediaVerified),
-          );
-        return { ok: true, posts };
+        const combined = new Map<string, SocialPost>();
+        for (const post of [...publicFeedPosts, ...authenticatedPosts]) {
+          if (!combined.has(post.id)) combined.set(post.id, post);
+        }
+        return {
+          ok: true,
+          posts: [...combined.values()].sort((a, b) => b.createdAt - a.createdAt),
+        };
       }
 
       const errInfo = await readErrorDetail(res);
@@ -634,6 +665,14 @@ export async function fetchProductionPostsFromSupabase(options?: {
         res.status === 403 &&
         /tu_follows/i.test(`${errInfo.code} ${errInfo.detail}`);
       if (isFollowDependencyDenied) {
+        if (publicFeedPosts) {
+          console.warn(
+            '[Talent Unbound] tu_follows permission blocked the optional authenticated feed; keeping the already-loaded public feed.',
+            errInfo.code,
+            errInfo.detail,
+          );
+          return { ok: true, posts: publicFeedPosts };
+        }
         console.warn(
           '[Talent Unbound] tu_follows permission blocked the authenticated feed query; retrying public-only feed.',
           errInfo.code,
@@ -679,6 +718,16 @@ export async function fetchProductionPostsFromSupabase(options?: {
         continue;
       }
       break;
+    }
+
+    if (publicFeedPosts) {
+      console.warn(
+        '[Talent Unbound] Authenticated feed enrichment failed; keeping the public feed.',
+        lastStatus,
+        lastCode,
+        lastDetail,
+      );
+      return { ok: true, posts: publicFeedPosts };
     }
 
     const isInvalidApiKey = lastStatus === 401 && /invalid api key/i.test(lastDetail);
