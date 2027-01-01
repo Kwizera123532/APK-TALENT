@@ -869,3 +869,64 @@ button:active {
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Talent Unbound production visual pass: consistent midnight creator interface */
+:root {
+  color-scheme: dark;
+  --tu-bg: #05030c;
+  --tu-surface: #0b0618;
+  --tu-surface-elevated: #1a0f2e;
+  --tu-surface-bright: #24153d;
+  --tu-outline: rgba(168, 85, 247, .28);
+  --tu-text-primary: #fff;
+  --tu-text-secondary: #b9a9cc;
+  --tu-primary: #ff2d95;
+  --tu-primary-hover: #ff5eae;
+  --tu-primary-container: rgba(255,45,149,.16);
+  --tu-on-primary-container: #ff9dcc;
+  --tu-secondary: #7b2cbf;
+  --tu-secondary-container: rgba(123,44,191,.2);
+}
+html, body, #root { background: #05030c; color: #fff; }
+.tu-app-shell { background: #05030c; color: #fff; }
+.tu-card-purple, .tu-wallet-hero {
+  background: linear-gradient(145deg, rgba(36,21,61,.96), rgba(11,6,24,.98));
+  border: 1px solid rgba(168,85,247,.28);
+  box-shadow: 0 14px 42px rgba(0,0,0,.28), inset 0 1px rgba(255,255,255,.035);
+}
+.tu-header-glow {
+  background:
+    radial-gradient(ellipse 85% 70% at 88% 0%, rgba(255,45,149,.28), transparent 72%),
+    radial-gradient(ellipse 85% 70% at 8% 0%, rgba(123,44,191,.34), transparent 72%),
+    linear-gradient(180deg,#160a27 0%,#05030c 100%);
+}
+.tu-bottom-bar {
+  background: rgba(8,4,17,.94);
+  border-top: 1px solid rgba(255,45,149,.2);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+.tu-floating-nav {
+  background: rgba(18,10,31,.9);
+  border-color: rgba(168,85,247,.3);
+}
+.tu-create-btn {
+  background: linear-gradient(135deg,#ff2d95,#7b2cbf);
+  color: #fff;
+  box-shadow: 0 0 24px rgba(255,45,149,.3);
+}
+.tu-theme-surface { background: #05030c; color: #fff; }
+.tu-theme-surface input, .tu-theme-surface textarea, .tu-theme-surface select,
+input, textarea, select {
+  accent-color: #ff2d95;
+}
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid #ff2d95;
+  outline-offset: 3px;
+}
+button { transition: background-color .18s ease, border-color .18s ease, transform .18s ease, box-shadow .18s ease; }
+button:active { transform: scale(.975); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
